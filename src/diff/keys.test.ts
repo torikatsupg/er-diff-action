@@ -37,7 +37,7 @@ describe('buildKeySignature', () => {
       'CREATE TABLE u (id INTEGER PRIMARY KEY); CREATE TABLE c (a INT REFERENCES u, b INT REFERENCES u); CREATE INDEX ca ON c (a);',
     )
 
-    // FK becoming FK1 and a new index are not key changes, a new FK is.
+    // Another foreign key in the table and a new index are not key changes, a new FK is.
     expect(signatureOf(one, 'a')).toBe(signatureOf(two, 'a'))
     expect(signatureOf(one, 'b')).not.toBe(signatureOf(two, 'b'))
   })

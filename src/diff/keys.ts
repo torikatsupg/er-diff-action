@@ -2,9 +2,8 @@ import type { Column, ForeignKey, Index, NameRules, Table } from '../schema/type
 import { KEY_KIND, PARTIAL_MARK } from './const.ts'
 
 /**
- * What a column's keys mean, independent of the numbers the boxes give them (FK1,
- * FK2, ...): used to decide whether a column's keys changed, so a key added or
- * removed elsewhere in the table does not mark the column. A foreign key means its
+ * What a column's keys mean: used to decide whether a column's keys changed, so a
+ * key added or removed elsewhere in the table does not mark the column. A foreign key means its
  * columns and the table it points at; a unique key means its columns. Ordinary
  * indexes are not keys and are left out.
  */

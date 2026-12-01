@@ -160,7 +160,7 @@ describe('diffSchemas', () => {
     )
     const c = getTableDiff(diff, 'c')
 
-    // The added FK1 on a moves d from FK1 to FK2 and e from FK2 to FK3.
+    // The foreign key added on a does not change what the keys of d and e mean.
     expect(c.columns.has('d')).toBe(false)
     expect(summarizeColumn(c, 'e')).toEqual({ status: STATUS.CHANGED, changed: { type: true } })
     expect(c.notes).toEqual([

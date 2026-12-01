@@ -100,10 +100,10 @@ const findRow = (text: string, table: string, column: string) => {
   return found
 }
 
-/** The text of a row's key marker cell, the second cell, with removed markers as "-FK1" and added ones as "+FK2". */
+/** The text of a row's key marker cell, the second cell, with removed markers as "-FK" and added ones as "+FK". */
 const findKeyCell = (row: string) =>
   (row.split('<TD')[2] ?? '')
-    .replaceAll(`<FONT COLOR="${KEY_CHANGE_TEXT.removed}"><S>`, '-')
+    .replaceAll(`<FONT COLOR="${KEY_CHANGE_TEXT.removed}">`, '-')
     .replaceAll(`<FONT COLOR="${KEY_CHANGE_TEXT.added}">`, '+')
     .replace(/<[^>]*>/g, '')
     .replace(/^[^>]*>/, '')
@@ -165,10 +165,10 @@ describe('buildDot', () => {
         collapse: false,
       })
     }
-    const REQUIRED = `<B><FONT COLOR="${KEY_CHANGE_TEXT.removed}"><S>?</S></FONT></B>`
+    const REQUIRED = `<B><FONT COLOR="${KEY_CHANGE_TEXT.removed}">?</FONT></B>`
     const NULLABLE = `<B><FONT COLOR="${KEY_CHANGE_TEXT.added}">?</FONT></B>`
 
-    it('marks a column that became NOT NULL with a red struck-through "?" and one that became nullable with a green "?"', async () => {
+    it('marks a column that became NOT NULL with a red "?" and one that became nullable with a green "?"', async () => {
       const text = await drawTypes('a TEXT, b TEXT NOT NULL', 'a TEXT NOT NULL, b TEXT')
 
       expect(findRow(text, 't', 'a')).toContain(`>TEXT${REQUIRED}<`)
@@ -188,28 +188,43 @@ describe('buildDot', () => {
       expect(findRow(text, 't', 'd')).toContain('>INTEGER? → TEXT? <')
     })
 
-    it('renders the "?" bold, coloured and struck through in the SVG', async () => {
+    it('renders the "?" bold and coloured in the SVG, without a strikethrough', async () => {
       const renderer = await createTestRenderer()
       const svg = renderer.renderSvg(
         await drawTypes('a TEXT, b TEXT NOT NULL', 'a TEXT NOT NULL, b TEXT'),
       )
 
       expect(svg).toMatch(
-        new RegExp(
-          `font-weight="bold" text-decoration="line-through"[^>]*fill="${KEY_CHANGE_TEXT.removed}">\\?<`,
-        ),
+        new RegExp(`font-weight="bold"[^>]*fill="${KEY_CHANGE_TEXT.removed}">\\?<`),
       )
       expect(svg).toMatch(new RegExp(`font-weight="bold"[^>]*fill="${KEY_CHANGE_TEXT.added}">\\?<`))
+      expect(svg).not.toContain('line-through')
     })
   })
 
-  it('marks keys as PK, FK, UQ and IX, numbering keys of the same kind', () => {
+  it('marks keys as PK, FK, UQ and IX without numbers, each once per column', async () => {
+    const twoKeys = await loadSqlite(`
+      CREATE TABLE u (id INTEGER PRIMARY KEY);
+      CREATE TABLE v (id INTEGER PRIMARY KEY);
+      CREATE TABLE c (id INTEGER PRIMARY KEY, a INT REFERENCES u, b INT, FOREIGN KEY (a, b) REFERENCES v);`)
+    const text = buildDot({
+      before: twoKeys,
+      after: twoKeys,
+      diff: diffSchemas(twoKeys, twoKeys),
+      selected: new Set(['c']),
+      title: 'T',
+      collapse: false,
+    })
+
     expect(findRow(dot, 'fresh', 'book_id')).toContain('FK UQ')
-    expect(findRow(dot, 'books', 'author_id')).toContain('>FK1<')
+    expect(findRow(dot, 'books', 'author_id')).toContain('>FK<')
     expect(findRow(dot, 'books', 'id')).toContain('>PK<')
+    // a is in two foreign keys and shows FK once.
+    expect(findKeyCell(findRow(text, 'c', 'a'))).toBe('FK')
+    expect(findKeyCell(findRow(text, 'c', 'b'))).toBe('FK')
   })
 
-  it('shows a key that only got another number as the new marker, on any row', async () => {
+  it('does not mark a key that another key in the table shifted, on any row', async () => {
     const sql = (columns: string) => `
       CREATE TABLE u (id INTEGER PRIMARY KEY);
       CREATE TABLE v (id INTEGER PRIMARY KEY);
@@ -229,8 +244,7 @@ describe('buildDot', () => {
     const d = findRow(shifted, 'c', 'd')
     const e = findRow(shifted, 'c', 'e')
 
-    // The added FK1 on a moves d from FK1 to FK2 and e from FK2 to FK3.
-    expect([findKeyCell(d), findKeyCell(e)]).toEqual(['FK2', 'FK3'])
+    expect([findKeyCell(d), findKeyCell(e)]).toEqual(['FK', 'FK'])
     expect(d).not.toContain('BGCOLOR')
     // e is yellow for its type, and its marker does not read as a key change.
     expect(e).toContain(COLORS.changed.fill)
@@ -253,7 +267,7 @@ describe('buildDot', () => {
       return (column: string) => findRow(text, table, column)
     }
 
-    it('shows an added key in green and a removed one in red, struck through, with its old label', async () => {
+    it('shows a marker the column gained in green and one it lost in red', async () => {
       const added = await drawColumns(
         'CREATE TABLE c (id INTEGER PRIMARY KEY, d INT);',
         'CREATE TABLE c (id INTEGER PRIMARY KEY, d INT UNIQUE);',
@@ -267,12 +281,11 @@ describe('buildDot', () => {
 
       expect(findKeyCell(added('d'))).toBe('+UQ')
       expect(added('d')).toContain(COLORS.changed.fill)
-      // UQ2 before, UQ after: the old label is the one that is struck through.
-      expect(findKeyCell(removed('d'))).toBe('-UQ1')
+      expect(findKeyCell(removed('d'))).toBe('-UQ')
       expect(findKeyCell(removed('e'))).toBe('UQ')
     })
 
-    it('matches keys by meaning when a foreign key is replaced and an index renumbered', async () => {
+    it('shows a marker whose every key was replaced by another in red, then green', async () => {
       const sql = (key: string, indexes: string) => `
         CREATE TABLE organizations (id TEXT PRIMARY KEY);
         CREATE TABLE stores (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations (id),
@@ -291,26 +304,32 @@ describe('buildDot', () => {
         'options',
       )
 
-      // FK → organizations is gone and FK1 → stores is new; IX became IX1 and is kept.
-      expect(findKeyCell(row('organization_id'))).toBe('-FK +FK1 IX1')
-      expect(findKeyCell(row('store_id'))).toBe('+FK1 +IX2')
+      // The foreign key to organizations became one to stores; the index on organization_id stays.
+      expect(findKeyCell(row('organization_id'))).toBe('-FK +FK IX')
+      expect(findKeyCell(row('store_id'))).toBe('+FK +IX')
     })
 
-    it('shows one of two keys with the same meaning as removed when the other stays', async () => {
+    it('shows one plain marker when a key with it stays, whatever else came or went', async () => {
       const row = await drawColumns(
         `CREATE TABLE u (id INTEGER PRIMARY KEY);
-         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT UNIQUE,
-           FOREIGN KEY (d) REFERENCES u);
+         CREATE TABLE v (id INTEGER PRIMARY KEY);
+         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT UNIQUE, f INT REFERENCES u,
+           FOREIGN KEY (d) REFERENCES v);
          CREATE UNIQUE INDEX c_e ON c (e);`,
         `CREATE TABLE u (id INTEGER PRIMARY KEY);
-         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT UNIQUE);`,
+         CREATE TABLE v (id INTEGER PRIMARY KEY);
+         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT UNIQUE, f INT REFERENCES u,
+           FOREIGN KEY (f) REFERENCES v);`,
         'c',
       )
 
+      // d lost its key to v, e a second unique index, f gained a key to v.
       expect(row('d')).toContain(COLORS.changed.fill)
-      expect(findKeyCell(row('d'))).toBe('FK -FK2')
+      expect(findKeyCell(row('d'))).toBe('FK')
       expect(row('e')).toContain(COLORS.changed.fill)
-      expect(findKeyCell(row('e'))).toBe('UQ -UQ2')
+      expect(findKeyCell(row('e'))).toBe('UQ')
+      expect(row('f')).toContain(COLORS.changed.fill)
+      expect(findKeyCell(row('f'))).toBe('FK')
     })
 
     it('shows a primary key that was added or dropped on the column', async () => {
@@ -329,7 +348,7 @@ describe('buildDot', () => {
       expect(findKeyCell(dropped('id'))).toBe('-PK')
     })
 
-    it('renders the colours and the strikethrough in the SVG', async () => {
+    it('renders the colours without a strikethrough in the SVG', async () => {
       const old = await loadSqlite('CREATE TABLE c (id INTEGER PRIMARY KEY, d INT UNIQUE, e INT);')
       const next = await loadSqlite('CREATE TABLE c (id INTEGER PRIMARY KEY, d INT, e INT UNIQUE);')
       const renderer = await createTestRenderer()
@@ -344,10 +363,9 @@ describe('buildDot', () => {
         }),
       )
 
-      expect(svg).toMatch(
-        new RegExp(`text-decoration="line-through"[^>]*fill="${KEY_CHANGE_TEXT.removed}">UQ<`),
-      )
+      expect(svg).toMatch(new RegExp(`fill="${KEY_CHANGE_TEXT.removed}">UQ<`))
       expect(svg).toMatch(new RegExp(`fill="${KEY_CHANGE_TEXT.added}">UQ<`))
+      expect(svg).not.toContain('line-through')
     })
 
     it('leaves the markers of removed, added and unchanged columns as they were', async () => {
@@ -360,15 +378,15 @@ describe('buildDot', () => {
         'c',
       )
 
-      expect(findKeyCell(row('f'))).toBe('FK3')
+      expect(findKeyCell(row('f'))).toBe('FK')
       expect(row('f')).toContain(COLORS.removed.fill)
-      expect(findKeyCell(row('g'))).toBe('FK3')
+      expect(findKeyCell(row('g'))).toBe('FK')
       expect(row('g')).toContain(COLORS.added.fill)
       // An ordinary index is not a key change, so e stays muted and shows only its new markers.
-      expect(findKeyCell(row('e'))).toBe('FK2')
+      expect(findKeyCell(row('e'))).toBe('FK')
       expect(row('e')).not.toContain('BGCOLOR')
       expect(row('e')).not.toContain('FONT COLOR')
-      expect(findKeyCell(row('d'))).toBe('FK1')
+      expect(findKeyCell(row('d'))).toBe('FK')
     })
   })
 
@@ -406,8 +424,8 @@ describe('buildDot', () => {
     const pubId = findRow(dot, 'books', 'pub_id')
 
     expect(pubId).toContain(COLORS.changed.fill)
-    // FK2 on both sides, but it points at another table.
-    expect(findKeyCell(pubId)).toBe('-FK2 +FK2')
+    // A foreign key on both sides, but it points at another table.
+    expect(findKeyCell(pubId)).toBe('-FK +FK')
   })
 
   it('mutes unchanged tables and rows', () => {
@@ -424,14 +442,14 @@ describe('buildDot', () => {
     const books = listRows(dot, 'books').join('')
 
     expect(books).toContain('- IX (title)')
-    expect(books).toContain('~ FK1 to authors: ON DELETE NO ACTION → CASCADE')
+    expect(books).toContain('~ FK (author_id) to authors: ON DELETE NO ACTION → CASCADE')
     expect(books).toMatch(
       new RegExp(
-        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ FK1`,
+        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ FK \\(author_id\\)`,
       ),
     )
-    expect(books).toContain('- FK2 to publishers')
-    expect(books).toContain('+ FK2 to imprints')
+    expect(books).toContain('- FK (pub_id) to publishers')
+    expect(books).toContain('+ FK (pub_id) to imprints')
   })
 
   it('draws a paired index as one yellow row and keeps the rows of unpaired indexes', async () => {
@@ -459,17 +477,48 @@ describe('buildDot', () => {
       'items',
     ).join('')
 
-    // Only the new label: IX2 renumbered to IX1 says nothing about the change.
-    expect(items).toContain('~ IX1: columns (org) → (org, store)')
+    expect(items).toContain('~ IX: columns (org) → (org, store)')
     expect(items).toMatch(
       new RegExp(
-        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ IX1:`,
+        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ IX:`,
       ),
     )
-    expect(items).not.toContain('- IX2 (org)')
-    expect(items).not.toContain('+ IX1 (org, store)')
-    expect(items).toContain('- IX1 (note)')
-    expect(items).toContain('+ IX2 (sku)')
+    expect(items).not.toContain('- IX (org)')
+    expect(items).not.toContain('+ IX (org, store)')
+    expect(items).toContain('- IX (note)')
+    expect(items).toContain('+ IX (sku)')
+  })
+
+  it('names a paired index by its kind, adding its columns when only its WHERE clause changed', async () => {
+    const drawIndexes = async (beforeSql: string, afterSql: string) => {
+      const prev = await loadSqlite(`CREATE TABLE t (a INT, b INT, name TEXT); ${beforeSql}`)
+      const next = await loadSqlite(`CREATE TABLE t (a INT, b INT, name TEXT); ${afterSql}`)
+
+      return listRows(
+        buildDot({
+          before: prev,
+          after: next,
+          diff: diffSchemas(prev, next),
+          selected: new Set(['t']),
+          title: 'T',
+          collapse: true,
+        }),
+        't',
+      ).join('')
+    }
+
+    expect(
+      await drawIndexes(
+        'CREATE UNIQUE INDEX t_u ON t (a, name);',
+        'CREATE UNIQUE INDEX t_u ON t (b, name);',
+      ),
+    ).toContain('~ UQ: columns (a, name) → (b, name)')
+    expect(
+      await drawIndexes(
+        'CREATE INDEX t_a ON t (a) WHERE b > 0;',
+        'CREATE INDEX t_a ON t (a) WHERE b > 1;',
+      ),
+    ).toContain('~ IX* (a): WHERE b &gt; 0 → b &gt; 1')
   })
 
   it('shows the text of partial and expression indexes that the column rows cannot show', async () => {
@@ -487,8 +536,8 @@ describe('buildDot', () => {
       collapse: true,
     })
 
-    expect(unchanged).toContain('IX1* (email) WHERE deleted_at IS NULL')
-    expect(unchanged).toContain('IX2 (lower(email))')
+    expect(unchanged).toContain('IX* (email) WHERE deleted_at IS NULL')
+    expect(unchanged).toContain('IX (lower(email))')
   })
 
   it('collapses unchanged non-key columns of large tables', () => {
@@ -541,12 +590,12 @@ describe('buildDot', () => {
       ),
     )
     expect(findEdges(books, imprints ?? '')[0]).toMatch(
-      new RegExp(`color="${COLORS.added.line}", penwidth=2.2, taillabel=`),
+      new RegExp(`color="${COLORS.added.line}", penwidth=2.2, xlabel=`),
     )
     // ON DELETE changed between the same two tables: one line.
     expect(findEdges(books, authors ?? '')).toHaveLength(1)
     expect(findEdges(books, authors ?? '')[0]).toMatch(
-      new RegExp(`color="${COLORS.changed.line}", penwidth=2.2, taillabel=`),
+      new RegExp(`color="${COLORS.changed.line}", penwidth=2.2, xlabel=`),
     )
     // Unchanged lines carry no names.
     expect(dot).not.toContain('shape=plain, label=<<TABLE BORDER="0"')
@@ -557,20 +606,19 @@ describe('buildDot', () => {
     ).toBe(true)
   })
 
-  it('names each coloured line by its foreign key at the child end, in the colour of the line', () => {
+  it('names each coloured line by the columns of its foreign key, in the colour of the line', () => {
     const books = findNodeId(dot, 'books')
     const findEdge = (table: string) =>
       listEdges(dot).find((line) => line.startsWith(`  ${books} -> ${findNodeId(dot, table)} `))
     const label = (name: string, color: string) =>
-      `taillabel="${name}", labelfontcolor="${color}", labelfontsize=9`
+      `xlabel="${name}", fontcolor="${color}", fontsize=9`
 
-    // The removed line has the old label, FK2 of the base.
-    expect(findEdge('publishers')).toContain(label('FK2', COLORS.removed.line))
-    expect(findEdge('imprints')).toContain(label('FK2', COLORS.added.line))
-    expect(findEdge('authors')).toContain(label('FK1', COLORS.changed.line))
+    expect(findEdge('publishers')).toContain(label('pub_id', COLORS.removed.line))
+    expect(findEdge('imprints')).toContain(label('pub_id', COLORS.added.line))
+    expect(findEdge('authors')).toContain(label('author_id', COLORS.changed.line))
     expect(
       listEdges(dot).find((line) => line.startsWith(`  ${findNodeId(dot, 'fresh')} -> `)),
-    ).toContain(label('FK', COLORS.added.line))
+    ).toContain(label('book_id', COLORS.added.line))
     expect(
       listEdges(dot)
         .filter((line) => !line.includes('color='))
@@ -578,27 +626,30 @@ describe('buildDot', () => {
     ).not.toContain('label')
   })
 
-  it('names a removed line by the label it had in the base', async () => {
-    const sql = (columns: string) => `
-      CREATE TABLE u (id INTEGER PRIMARY KEY);
-      CREATE TABLE v (id INTEGER PRIMARY KEY);
-      CREATE TABLE c (id INTEGER PRIMARY KEY, ${columns});`
-    const old = await loadSqlite(sql('a INT REFERENCES u, b INT REFERENCES v'))
-    const next = await loadSqlite(sql('b INT REFERENCES v'))
-    const text = buildDot({
-      before: old,
-      after: next,
-      diff: diffSchemas(old, next),
-      selected: new Set(['c', 'u', 'v']),
-      title: 'T',
-      collapse: true,
-    })
-    const removed = listEdges(text).find((line) =>
-      line.startsWith(`  ${findNodeId(text, 'c')} -> ${findNodeId(text, 'u')} `),
+  it('names a line of several columns by all of them, and a removed line by its old columns', async () => {
+    const sql = (key: string) => `
+      CREATE TABLE p (a INT, b INT, PRIMARY KEY (a, b));
+      CREATE TABLE c (id INTEGER PRIMARY KEY, a INT, b INT, ${key});`
+    const old = await loadSqlite(sql('FOREIGN KEY (a, b) REFERENCES p'))
+    const next = await loadSqlite(sql('FOREIGN KEY (b, a) REFERENCES p (b, a)'))
+    const gone = await loadSqlite(
+      'CREATE TABLE p (a INT, b INT, PRIMARY KEY (a, b)); CREATE TABLE c (id INTEGER PRIMARY KEY, a INT, b INT);',
     )
+    const findLine = (before: typeof old, after: typeof old) => {
+      const text = buildDot({
+        before,
+        after,
+        diff: diffSchemas(before, after),
+        selected: new Set(['c', 'p']),
+        title: 'T',
+        collapse: true,
+      })
 
-    // FK1 in the base; the head has only FK, the one to v.
-    expect(removed).toContain(`taillabel="FK1", labelfontcolor="${COLORS.removed.line}"`)
+      return listEdges(text).find((line) => line.startsWith(`  ${findNodeId(text, 'c')} -> `))
+    }
+
+    expect(findLine(old, next)).toContain(`xlabel="(b, a)", fontcolor="${COLORS.changed.line}"`)
+    expect(findLine(old, gone)).toContain(`xlabel="(a, b)", fontcolor="${COLORS.removed.line}"`)
   })
 
   it('draws a moved foreign key as one yellow line to the new parent, naming the old parent below', async () => {
@@ -626,9 +677,9 @@ describe('buildDot', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain(`${options} -> ${findNodeId(text, 'stores')} `)
     expect(lines[0]).toContain(`color="${COLORS.changed.line}"`)
-    expect(lines[0]).toContain(`taillabel="FK1", labelfontcolor="${COLORS.changed.line}"`)
+    expect(lines[0]).toContain(`xlabel="(organization_id, store_id)"`)
     expect(listRows(text, 'options').join('')).toContain(
-      '~ FK1 to stores: moved from organizations',
+      '~ FK (organization_id, store_id) to stores: moved from organizations',
     )
   })
 

@@ -40,23 +40,28 @@ describe('buildKeyLabels', () => {
     })
   })
 
-  it('numbers composite and repeated keys so columns that belong together share a number', async () => {
+  it('does not number composite or repeated keys, and lists every key a column takes part in', async () => {
     const schema = await loadSqlite(`
       CREATE TABLE p (a INT, b INT, PRIMARY KEY (a, b));
       CREATE TABLE u (id INTEGER PRIMARY KEY);
       CREATE TABLE c (a INT, b INT, created_by INT REFERENCES u, x INT, y INT,
-        FOREIGN KEY (a, b) REFERENCES p, UNIQUE (x, y), UNIQUE (a));
+        FOREIGN KEY (a, b) REFERENCES p, FOREIGN KEY (a) REFERENCES u, UNIQUE (x, y), UNIQUE (a));
       CREATE INDEX c_x ON c (x) WHERE x > 0;`)
     const labels = buildKeyLabels(getTable(schema, 'c'), sqliteNames)
 
+    // a takes part in two foreign keys; each is a mark, and the box draws FK once.
     expect(listLabels(labels)).toEqual({
-      a: ['FK1', 'UQ1'],
-      b: ['FK1'],
-      created_by: ['FK2'],
-      x: ['UQ2', 'IX*'],
-      y: ['UQ2'],
+      a: ['FK', 'FK', 'UQ'],
+      b: ['FK'],
+      created_by: ['FK'],
+      x: ['UQ', 'IX*'],
+      y: ['UQ'],
     })
-    expect(labels.foreignKeys).toEqual(['FK1', 'FK2'])
+    expect(labels.columns.get('a')?.map((m) => m.meaning)).toEqual([
+      'FK(a,b) to p',
+      'FK(a) to u',
+      'UQ(a)',
+    ])
     expect(listLabels(buildKeyLabels(getTable(schema, 'p'), sqliteNames))).toEqual({
       a: ['PK'],
       b: ['PK'],
@@ -72,9 +77,8 @@ describe('buildKeyLabels', () => {
 
     expect(listLabels(labels)).toEqual({
       id: ['PK'],
-      email: ['UQ1*'],
+      email: ['UQ*'],
       deleted_at: [],
     })
-    expect(labels.indexes).toEqual(['UQ1*', 'UQ2'])
   })
 })
