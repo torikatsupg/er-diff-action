@@ -13,8 +13,6 @@ import {
   PG_INDEX_WHERE,
   PG_OBJECT_TYPE,
   PG_OUTSIDE_TRANSACTION,
-  PG_PLAIN_IDENTIFIER,
-  PG_QUOTED_PARTS,
   PG_RELATION_TYPE,
   PG_RELKIND,
   PG_SCHEMA,
@@ -24,12 +22,11 @@ import {
   SQL_CHAR,
 } from './const.ts'
 import { MigrationError } from './migrationError.ts'
-import { createNameRules } from './name.ts'
 import { buildSchema, normalizeType } from './schema.ts'
-import { collapseWhitespace, matchParen, renameColumnInSql } from './sql.ts'
+import { collapseWhitespace, matchParen } from './sql.ts'
 import type {
   Action,
-  Index,
+  ColumnRename,
   IndexParts,
   MigrationFile,
   OtherObject,
@@ -40,14 +37,21 @@ import type {
   PgReferencedRow,
   PgRelation,
   PgRelationRow,
+  PgStatementRow,
   PgTriggerRow,
   PgViewRow,
   RawTable,
-  Rename,
   RenameStep,
 } from './type.ts'
 
-export const loadPostgres = async (files: readonly MigrationFile[]) => {
+/**
+ * `renames` are column renames run after the migrations, so PostgreSQL rewrites
+ * the keys, foreign keys and indexes that use the columns (applyRenames).
+ */
+export const loadPostgres = async (
+  files: readonly MigrationFile[],
+  renames: readonly ColumnRename[] = [],
+) => {
   // Loaded on demand so a SQLite run does not pay for starting PGlite.
   const { PGlite } = await import('@electric-sql/pglite')
   const db = new PGlite()
@@ -62,6 +66,9 @@ export const loadPostgres = async (files: readonly MigrationFile[]) => {
       } catch (err) {
         throw new MigrationError(file.name, err instanceof Error ? err.message : String(err))
       }
+    }
+    for (const rename of renames) {
+      await renameColumn(db, rename)
     }
 
     return await readPostgres(db)
@@ -87,21 +94,31 @@ export const findPostgresRenames = async (
   return statements.flat().flatMap(({ stmt }) => readRename(stmt))
 }
 
-/** An index of the base with a column renamed, as PostgreSQL would now define it. */
-export const renamePostgresIndexColumn = (index: Index, rename: Rename): Index => {
-  const names = createNameRules(DIALECT.POSTGRES)
-  const open = findKeysParen(index.definition)
-  // Only what follows the keys' "(" names columns; the access method comes before.
-  const definition =
-    open < 0
-      ? index.definition
-      : index.definition.slice(0, open) +
-        renameColumnInSql(index.definition.slice(open), rename, names, PG_PLAIN_IDENTIFIER)
+/**
+ * The table is found by its display name, and format() quotes every name, so
+ * no name reaches the SQL text unquoted. A rename that PostgreSQL refuses on
+ * the base (an inherited column, for example) is left out: the column then
+ * stays a removed and an added one.
+ */
+const renameColumn = async (db: PGlite, rename: ColumnRename) => {
+  const [statement] = await queryRows<PgStatementRow>(
+    db,
+    `
+    SELECT format('ALTER TABLE %I.%I RENAME COLUMN %I TO %I', n.nspname, c.relname, $2::text, $3::text) AS sql
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ${PG_SYSTEM_SCHEMAS}
+      AND CASE WHEN n.nspname = '${PG_SCHEMA.PUBLIC}' THEN c.relname ELSE n.nspname || '${QUALIFIED_SEPARATOR}' || c.relname END = $1`,
+    [rename.table, rename.from, rename.to],
+  )
 
-  return {
-    ...index,
-    columns: index.columns?.map((c) => (names.isSame(c, rename.from) ? rename.to : c)) ?? null,
-    ...parseIndexDefinition(definition),
+  if (!statement) {
+    return
+  }
+
+  try {
+    await db.exec(statement.sql)
+  } catch {
+    // The base keeps the old name; see above.
   }
 }
 
@@ -207,8 +224,11 @@ const readPostgres = async (db: PGlite) => {
   )
 }
 
-const queryRows = async <T extends Record<string, unknown>>(db: PGlite, sql: string) =>
-  (await db.query<T>(sql)).rows
+const queryRows = async <T extends Record<string, unknown>>(
+  db: PGlite,
+  sql: string,
+  params: readonly unknown[] = [],
+) => (await db.query<T>(sql, [...params])).rows
 
 const readViews = async (db: PGlite) => {
   const rows = await queryRows<PgViewRow>(
@@ -344,6 +364,7 @@ const readTable = (catalog: PgCatalog, oid: number, relation: PgRelation) => {
       .filter((idx) => idx.oid === oid)
       .map((idx) => {
         const key = toNumbers(idx.key).slice(0, idx.keyCount)
+        const parts = parseIndexParts(idx.def)
 
         return {
           name: idx.name,
@@ -352,7 +373,10 @@ const readTable = (catalog: PgCatalog, oid: number, relation: PgRelation) => {
             : toAttributeList(key, relation.attnames),
           unique: idx.uniq,
           partial: idx.partial,
-          ...parseIndexDefinition(idx.def),
+          definition: idx.def,
+          keys: parts.keys,
+          where: parts.where,
+          signature: idx.def.replace(PG_INDEX_NAMES, 'CREATE $1INDEX ON '),
         }
       }),
   } satisfies RawTable
@@ -431,47 +455,14 @@ const toNumbers = (value: unknown) => {
     .map(Number)
 }
 
-const parseIndexDefinition = (definition: string) => {
-  const parts = parseIndexParts(definition)
-
-  return {
-    definition,
-    keys: parts.keys,
-    where: parts.where,
-    signature: toSignature(definition),
-  }
-}
-
 const parseIndexParts = (def: string): IndexParts => {
-  const open = findKeysParen(def)
+  const using = def.search(PG_INDEX_USING)
+  const open = def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using)
   const close = matchParen(def, open)
   const where = PG_INDEX_WHERE.exec(def.slice(close + 1))?.[1]
 
   return { keys: def.slice(open + 1, close), where: where ?? null }
 }
-
-const findKeysParen = (def: string) => {
-  const using = def.search(PG_INDEX_USING)
-
-  return def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using)
-}
-
-/**
- * The definition without the index and table names, and with identifiers
- * unquoted: PostgreSQL quotes a name only when it must, and a renamed column
- * is written by renamePostgresIndexColumn, which does not know every keyword.
- */
-const toSignature = (def: string) =>
-  def
-    .replace(PG_INDEX_NAMES, 'CREATE $1INDEX ON ')
-    .split(PG_QUOTED_PARTS)
-    // split keeps the captured quoted parts at the odd positions.
-    .map((part, i) =>
-      i % 2 && part.startsWith(SQL_CHAR.DOUBLE_QUOTE)
-        ? part.slice(1, -1).replaceAll('""', '"')
-        : part,
-    )
-    .join('')
 
 const readRename = (stmt: Node | undefined): RenameStep[] => {
   const rename = stmt !== undefined && 'RenameStmt' in stmt ? stmt.RenameStmt : undefined

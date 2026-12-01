@@ -1,6 +1,5 @@
 import { PAREN_PADDING } from '../schema/const.ts'
 import { compareNames, createNameRules } from '../schema/name.ts'
-import { renameIndexColumn } from '../schema/renames.ts'
 import { collapseWhitespace, splitList } from '../schema/sql.ts'
 import type {
   Column,
@@ -56,10 +55,12 @@ export const diffSchemas = (before: Schema, after: Schema): SchemaDiff => {
 }
 
 /**
- * Applies table and column renames to the base schema, so a renamed table or
- * column is compared with itself, and the keys, foreign keys and indexes that
- * use it follow the rename. `renames` are the ones that took effect
- * (filterEffectiveRenames).
+ * Applies table renames to the base schema, so a renamed table is compared with
+ * itself and foreign keys that point at it keep pointing at it, and marks the
+ * renamed columns. `before` was loaded with the column renames run on the
+ * database (loadSchema), which rewrote the keys, foreign keys and indexes that
+ * use them; a column whose rename the database refused keeps its old name and
+ * is not marked. `renames` are the ones that took effect (filterEffectiveRenames).
  */
 export const applyRenames = (before: Schema, renames: Renames): Schema => {
   if (renames.tables.length === 0 && renames.columns.length === 0) {
@@ -70,10 +71,8 @@ export const applyRenames = (before: Schema, renames: Renames): Schema => {
   const renameTable = (name: string) =>
     renames.tables.find((r) => names.isSame(r.from, name))?.to ?? name
   // Column renames name the table as it is in the base.
-  const listColumnRenames = (table: string) =>
-    renames.columns.filter((r) => names.isSame(r.table, table))
-  const renameColumn = (table: string, column: string) =>
-    listColumnRenames(table).find((r) => names.isSame(r.from, column))?.to ?? column
+  const findColumnRename = (table: string, column: string) =>
+    renames.columns.find((r) => names.isSame(r.table, table) && names.isSame(r.to, column))
   const entries = [...before.tables.values()].map((t): [string, Table] => {
     const name = renameTable(t.name)
     // A rename recorded by an earlier step is replaced by the one applied now.
@@ -86,23 +85,11 @@ export const applyRenames = (before: Schema, renames: Renames): Schema => {
         name,
         ...(name === t.name ? {} : { renamedFrom: t.name }),
         columns: t.columns.map((c) => {
-          const columnName = renameColumn(t.name, c.name)
+          const rename = findColumnRename(t.name, c.name)
 
-          return columnName === c.name ? c : { ...c, name: columnName, renamedFrom: c.name }
+          return rename ? { ...c, renamedFrom: rename.from } : c
         }),
-        foreignKeys: t.foreignKeys.map((fk) => ({
-          ...fk,
-          columns: fk.columns.map((c) => renameColumn(t.name, c)),
-          refTable: renameTable(fk.refTable),
-          refColumns: fk.refColumns.map((c) => renameColumn(fk.refTable, c)),
-        })),
-        indexes: t.indexes.map((index) =>
-          listColumnRenames(t.name).reduce(
-            (renamed, rename) => renameIndexColumn(renamed, rename, before.dialect),
-            index,
-          ),
-        ),
-        uniques: t.uniques.map((set) => set.map((c) => renameColumn(t.name, c))),
+        foreignKeys: t.foreignKeys.map((fk) => ({ ...fk, refTable: renameTable(fk.refTable) })),
       },
     ]
   })

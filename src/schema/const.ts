@@ -32,10 +32,9 @@ export const SQL_CHAR = {
   COMMA: ',',
 } as const
 
-export const IDENTIFIER_START = /[A-Za-z_\u0080-\uffff]/
-export const IDENTIFIER_PART = /[A-Za-z0-9_$\u0080-\uffff]/
+export const IDENTIFIER_START = /[A-Za-z_]/
+export const IDENTIFIER_PART = /[A-Za-z0-9_$]/
 export const WHITESPACE = /\s/
-export const DIGIT = /[0-9]/
 
 export const SQL_TOKEN = {
   LINE_COMMENT: '--',
@@ -63,26 +62,6 @@ export const QUALIFIED_SEPARATOR = '.'
 export const SQLITE_INDEX_WHERE = /\bWHERE\b([\s\S]*)$/i
 export const TRAILING_SEMICOLON = /;$/
 
-/** Pieces of SQL text that a column rename looks at (renameColumnInSql). */
-export const SQL_PIECE = {
-  /** An identifier written without quotes. */
-  WORD: 'word',
-  /** A quoted identifier. */
-  QUOTED: 'quoted',
-  SPACE: 'space',
-  /** A string literal, a comment or a punctuation character. */
-  OTHER: 'other',
-} as const
-
-/** Pieces around a name that make it something other than a column: a call, a qualifier, a field or a type. */
-export const NOT_COLUMN_BEFORE = new Set(['.', ':'])
-export const NOT_COLUMN_AFTER = new Set(['(', '.'])
-export const COLLATE_KEYWORD = 'COLLATE'
-
-/** Names a dialect writes without quotes; any other name is quoted when a rename writes it. */
-export const SQLITE_PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_$]*$/
-export const PG_PLAIN_IDENTIFIER = /^[a-z_][a-z0-9_]*$/
-
 /** The kinds of rename a migration can make (findRenames). */
 export const RENAME_KIND = {
   TABLE: 'table',
@@ -96,6 +75,8 @@ export const QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]
 /** The words of the statements that write a file: ATTACH and VACUUM INTO. */
 export const SQLITE_FILE_KEYWORD = /ATTACH|VACUUM/i
 export const SQLITE_RENAME_KEYWORD = /RENAME/i
+/** A name SQLite reads without quotes, unless it is a keyword. */
+export const SQLITE_PLAIN_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 export const SQLITE_FILE_WRITE = /^(?:ATTACH\b|VACUUM\b[\s\S]*\bINTO\b)/i
 export const SQLITE_LEADING_FILLER = /^(?:\s+|;|--[^\n]*(?:\n|$)|\/\*[\s\S]*?(?:\*\/|$))*/
 
@@ -179,7 +160,5 @@ export const PG_OBJECT_TYPE = {
   TABLE: 'OBJECT_TABLE',
   COLUMN: 'OBJECT_COLUMN',
 } as const
-/** String literals and quoted identifiers of the definitions PostgreSQL writes. */
-export const PG_QUOTED_PARTS = /('(?:[^']|'')*'|"(?:[^"]|"")*")/
 export const PG_INDEX_USING = / USING \w+ \(/
 export const PG_INDEX_WHERE = / WHERE \(?([\s\S]*?)\)?$/

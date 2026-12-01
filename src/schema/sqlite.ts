@@ -16,7 +16,7 @@ import {
   SQLITE_INDEX_ORIGIN,
   SQLITE_INDEX_WHERE,
   SQLITE_LEADING_FILLER,
-  SQLITE_PLAIN_IDENTIFIER,
+  SQLITE_PLAIN_NAME,
   SQLITE_RENAME_KEYWORD,
   SQLITE_ROWID_TYPE,
   SQLITE_TABLE_TYPE,
@@ -26,22 +26,16 @@ import {
 import { MigrationError } from './migrationError.ts'
 import { createNameRules } from './name.ts'
 import { buildSchema, normalizeAction, normalizeType } from './schema.ts'
-import {
-  collapseWhitespace,
-  findChecks,
-  matchParen,
-  quoteIdentifier,
-  renameColumnInSql,
-} from './sql.ts'
+import { collapseWhitespace, findChecks, matchParen } from './sql.ts'
 import type {
   Column,
+  ColumnRename,
   ForeignKey,
   Index,
   IndexParts,
   MigrationFile,
   NameRules,
   OtherObject,
-  Rename,
   RenameStep,
   SqliteForeignKey,
   SqliteQueries,
@@ -51,7 +45,14 @@ import type {
 
 type Row = Record<string, SQLOutputValue>
 
-export const loadSqlite = async (files: readonly MigrationFile[]) => {
+/**
+ * `renames` are column renames run after the migrations, so SQLite rewrites the
+ * keys, foreign keys and indexes that use the columns (applyRenames).
+ */
+export const loadSqlite = async (
+  files: readonly MigrationFile[],
+  renames: readonly ColumnRename[] = [],
+) => {
   const db = new DatabaseSync(':memory:', {
     // Match the defaults of the sqlite3 command line shell, which migrations
     // are usually written against.
@@ -66,6 +67,9 @@ export const loadSqlite = async (files: readonly MigrationFile[]) => {
       } catch (err) {
         throw new MigrationError(file.name, err instanceof Error ? err.message : String(err))
       }
+    }
+    for (const rename of renames) {
+      renameColumn(db, rename)
     }
 
     return readSqlite(db)
@@ -115,23 +119,37 @@ export const findSqliteRenames = (
   }
 }
 
-/** An index of the base with a column renamed, as SQLite would have rewritten it. */
-export const renameSqliteIndexColumn = (index: Index, rename: Rename): Index => {
-  const names = createNameRules(DIALECT.SQLITE)
-  const open = index.definition.indexOf(SQL_CHAR.OPEN_PAREN)
-  // Only the keys and the WHERE clause name columns; the index and table names come before.
-  const definition =
-    open < 0
-      ? index.definition
-      : index.definition.slice(0, open) +
-        renameColumnInSql(index.definition.slice(open), rename, names, SQLITE_PLAIN_IDENTIFIER)
+/**
+ * SQLite writes the new name into the views, triggers and CHECK constraints it
+ * rewrites as the rename spells it, and migrations usually spell a plain name
+ * without quotes; a keyword fails that way and is tried quoted. A rename that
+ * SQLite refuses on the base (a view there that no longer resolves, for
+ * example) is left out: the column then stays a removed and an added one.
+ */
+const renameColumn = (db: DatabaseSync, rename: ColumnRename) => {
+  const quoted = quoteName(rename.to)
+  const spellings = SQLITE_PLAIN_NAME.test(rename.to) ? [rename.to, quoted] : [quoted]
+  const prefix = `ALTER TABLE ${quoteName(rename.table)} RENAME COLUMN ${quoteName(rename.from)} TO `
 
-  return {
-    ...index,
-    columns: index.columns?.map((c) => (names.isSame(c, rename.from) ? rename.to : c)) ?? null,
-    ...parseIndexDefinition(definition, index.unique),
+  for (const to of spellings) {
+    if (tryStatement(db, prefix + to)) {
+      return
+    }
   }
 }
+
+/** prepare compiles one statement only, so a name cannot add another. */
+const tryStatement = (db: DatabaseSync, sql: string) => {
+  try {
+    db.prepare(sql).run()
+    return true
+  } catch {
+    return false
+  }
+}
+
+const quoteName = (name: string) =>
+  `${SQL_CHAR.DOUBLE_QUOTE}${name.replaceAll(SQL_CHAR.DOUBLE_QUOTE, SQL_CHAR.DOUBLE_QUOTE.repeat(2))}${SQL_CHAR.DOUBLE_QUOTE}`
 
 const applySql = (db: DatabaseSync, sql: string) => {
   // SQL keywords cannot be escaped, so text that never spells ATTACH or VACUUM runs whole.
@@ -292,7 +310,9 @@ const readIndexes = (queries: SqliteQueries, tableName: string) =>
         .all(indexName)
         .map((r) => (r.name === null ? null : String(r.name)))
       const columns = keyColumns.flatMap((c) => (c === null ? [] : [c]))
-      const quoted = columns.map((c) => quoteIdentifier(c, SQLITE_PLAIN_IDENTIFIER))
+      const sql = findSql(queries, indexName)
+      const parts =
+        sql === null ? { keys: keyColumns.join(', '), where: null } : parseIndexParts(sql)
       const isUnique = isFlagOn(idx.unique)
 
       return {
@@ -300,23 +320,12 @@ const readIndexes = (queries: SqliteQueries, tableName: string) =>
         columns: columns.length === keyColumns.length ? columns : null,
         unique: isUnique,
         partial: isFlagOn(idx.partial),
-        ...parseIndexDefinition(
-          findSql(queries, indexName) ?? `UNIQUE (${quoted.join(', ')})`,
-          isUnique,
-        ),
+        definition: sql ?? `UNIQUE (${keyColumns.join(', ')})`,
+        keys: parts.keys,
+        where: parts.where,
+        signature: `${isUnique ? 'unique' : 'index'} (${toSqlKey(parts.keys)})${parts.where ? ` where ${toSqlKey(parts.where)}` : ''}`,
       }
     })
-
-const parseIndexDefinition = (definition: string, isUnique: boolean) => {
-  const parts = parseIndexParts(definition)
-
-  return {
-    definition,
-    keys: parts.keys,
-    where: parts.where,
-    signature: `${isUnique ? 'unique' : 'index'} (${toSqlKey(parts.keys)})${parts.where ? ` where ${toSqlKey(parts.where)}` : ''}`,
-  }
-}
 
 const parseIndexParts = (sql: string): IndexParts => {
   const open = sql.indexOf('(')

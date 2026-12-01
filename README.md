@@ -265,10 +265,9 @@ put into the diagram or the comment.
   rename of a new table) is what it is in the database: a removed table and an
   added table. In the same way, a column renamed with
   `ALTER TABLE t RENAME COLUMN old TO new` is shown as one yellow row
-  `old → new`, its keys, foreign keys and indexes follow it, and it is listed
-  for review. A column that a rebuilt table copies under another name is a
-  removed and an added column. Views, triggers and CHECK constraints that use a
-  renamed column are listed for review as the database rewrote them.
+  `old → new`, its keys, foreign keys, indexes, views and CHECK constraints
+  follow it, and it is listed for review. A column that a rebuilt table copies
+  under another name is a removed and an added column.
 - Views, materialized views, triggers, CHECK constraints, generated columns and
   virtual tables are not drawn in this version. Their additions and removals
   are listed in the changes to review.

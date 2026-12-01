@@ -1,7 +1,9 @@
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { applyRenames, diffSchemas } from '../diff/diff.ts'
+import { compareMigrations } from '../diff/compare.ts'
+import { COMPARISON } from '../diff/const.ts'
+import { diffSchemas } from '../diff/diff.ts'
 import type { SchemaDiff } from '../diff/type.ts'
 import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
@@ -446,20 +448,30 @@ describe('buildDot', () => {
   })
 
   it('draws a renamed column as one yellow row, old → new, with its keys unchanged', async () => {
-    const base = await loadSqlite(
-      'CREATE TABLE authors (id INTEGER PRIMARY KEY); CREATE TABLE books (id INTEGER PRIMARY KEY, author INT REFERENCES authors, title TEXT);',
+    const base = [
+      {
+        name: '001.sql',
+        sql: 'CREATE TABLE authors (id INTEGER PRIMARY KEY); CREATE TABLE books (id INTEGER PRIMARY KEY, author INT REFERENCES authors, title TEXT);',
+      },
+    ]
+    const comparison = await compareMigrations(
+      {
+        base,
+        head: [
+          ...base,
+          { name: '002.sql', sql: 'ALTER TABLE books RENAME COLUMN author TO author_id;' },
+        ],
+      },
+      DIALECT.SQLITE,
     )
-    const next = await loadSqlite(
-      'CREATE TABLE authors (id INTEGER PRIMARY KEY); CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INT REFERENCES authors, title TEXT);',
-    )
-    const renamed = applyRenames(base, {
-      tables: [],
-      columns: [{ table: 'books', from: 'author', to: 'author_id' }],
-    })
+    if (comparison.kind === COMPARISON.FAILED) {
+      throw comparison.error
+    }
+
     const text = buildDot({
-      before: renamed,
-      after: next,
-      diff: diffSchemas(renamed, next),
+      before: comparison.before,
+      after: comparison.after,
+      diff: comparison.diff,
       selected: new Set(['authors', 'books']),
       title: 'T',
       collapse: true,

@@ -1,11 +1,10 @@
 import { DIALECT, RENAME_KIND } from './const.ts'
 import { createNameRules } from './name.ts'
-import { findPostgresRenames, renamePostgresIndexColumn } from './postgres.ts'
-import { findSqliteRenames, renameSqliteIndexColumn } from './sqlite.ts'
+import { findPostgresRenames } from './postgres.ts'
+import { findSqliteRenames } from './sqlite.ts'
 import type {
   ColumnRename,
   Dialect,
-  Index,
   MigrationFile,
   NameRules,
   Rename,
@@ -51,7 +50,8 @@ export const findRenames = async (
  * old name exists only before and the new name only after. A table that is
  * created under a temporary name and renamed into place (the SQLite way of
  * changing a table) is not a rename of any table of the base, and neither is a
- * column renamed in it.
+ * column renamed in it. Each column rename kept starts from a base column and
+ * ends on a name the base does not have, so they can run on the base in any order.
  */
 export const filterEffectiveRenames = (renames: Renames, before: Schema, after: Schema) => {
   const names = createNameRules(after.dialect)
@@ -66,7 +66,7 @@ export const filterEffectiveRenames = (renames: Renames, before: Schema, after: 
 
     return isExplained ? [{ from, to }] : []
   })
-  const columns = renames.columns.flatMap((rename): ColumnRename[] => {
+  const explained = renames.columns.flatMap((rename): ColumnRename[] => {
     const old = names.findTable(before.tables, rename.table)
     const now = names.findTable(
       after.tables,
@@ -83,15 +83,19 @@ export const filterEffectiveRenames = (renames: Renames, before: Schema, after: 
 
     return isExplained ? [{ table: old.name, from: from.name, to: to.name }] : []
   })
+  // Two renames from or to one name of a table cannot both have happened as written.
+  const columns = explained.filter(
+    (rename) =>
+      !explained.some(
+        (other) =>
+          other !== rename &&
+          names.isSame(other.table, rename.table) &&
+          (names.isSame(other.from, rename.from) || names.isSame(other.to, rename.to)),
+      ),
+  )
 
   return { tables, columns }
 }
-
-/** An index of the base with a column renamed, as the database would have rewritten it. */
-export const renameIndexColumn = (index: Index, rename: Rename, dialect: Dialect) =>
-  dialect === DIALECT.SQLITE
-    ? renameSqliteIndexColumn(index, rename)
-    : renamePostgresIndexColumn(index, rename)
 
 const joinStep = (joined: RenameChains, step: RenameStep, names: NameRules): RenameChains => {
   if (step.kind === RENAME_KIND.TABLE) {

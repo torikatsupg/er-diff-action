@@ -114,4 +114,56 @@ describe('compareMigrations', () => {
       t: ['column b removed', 'column c added'],
     })
   })
+
+  it('postgres: leaves type names and other indexes as they are when a column takes the name of a word in them', async () => {
+    const comparison = await compare(
+      DIALECT.POSTGRES,
+      `CREATE TABLE ev (time text, created_at timestamptz);
+       CREATE INDEX ev_c ON ev (created_at) WHERE created_at > '2020-01-01';`,
+      'ALTER TABLE ev RENAME COLUMN time TO label;',
+    )
+
+    expect(listNotes(comparison)).toEqual({ ev: ['column label: renamed from time'] })
+    expect(comparison.risks.map((r) => r.text)).toEqual(['Renames column ev.time to label'])
+  })
+
+  it('postgres: renames a column of a table outside the public schema, with names that need quotes', async () => {
+    const comparison = await compare(
+      DIALECT.POSTGRES,
+      'CREATE SCHEMA app; CREATE TABLE app."Staff" ("Full Name" text UNIQUE);',
+      'ALTER TABLE app."Staff" RENAME COLUMN "Full Name" TO "a""b";',
+    )
+
+    expect(listNotes(comparison)).toEqual({ 'app.Staff': ['column a"b: renamed from Full Name'] })
+  })
+
+  it('sqlite: shows a removed and an added column when SQLite refuses the rename on the base', async () => {
+    const comparison = await compare(
+      DIALECT.SQLITE,
+      'CREATE TABLE t (id INTEGER PRIMARY KEY, a INT); CREATE VIEW v AS SELECT * FROM missing;',
+      'DROP VIEW v; ALTER TABLE t RENAME COLUMN a TO b;',
+    )
+
+    expect(listNotes(comparison)).toEqual({ t: ['column a removed', 'column b added'] })
+  })
+
+  it.each([DIALECT.SQLITE, DIALECT.POSTGRES])(
+    '%s: views and CHECK constraints that use a renamed column follow it',
+    async (dialect) => {
+      const comparison = await compare(
+        dialect,
+        `CREATE TABLE t (id int PRIMARY KEY, a int CHECK (a > 0), "x y" int CHECK ("x y" > 0));
+       CREATE VIEW v AS SELECT a, "x y" FROM t;`,
+        'ALTER TABLE t RENAME COLUMN a TO b; ALTER TABLE t RENAME COLUMN "x y" TO "order";',
+      )
+
+      expect(listNotes(comparison)).toEqual({
+        t: ['column b: renamed from a', 'column order: renamed from x y'],
+      })
+      expect(comparison.risks.map((r) => r.text)).toEqual([
+        'Renames column t.a to b',
+        'Renames column t.x y to order',
+      ])
+    },
+  )
 })

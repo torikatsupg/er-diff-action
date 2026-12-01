@@ -36,13 +36,15 @@ SQLite prepares a statement only on the schema that the statements before it bui
 
 `filterEffectiveRenames` keeps a rename only when the two schemas explain it: the old name exists only in the base and the new name only in the head. A column renamed in a table that the pull request created, such as the copy in SQLite's create, copy, drop and rename of a table, is not a rename of a base column.
 
-`applyRenames` in `src/diff/diff.ts` renames the tables and columns of the base schema, so each is compared with itself. The key columns, foreign keys on both ends and unique column sets follow a renamed column.
+The column renames kept start from a base column and end on a name the base does not have, and two renames from or to one name of a table are both dropped. So they can run on the base in any order.
 
-An index is compared by its `signature`. So `renameIndexColumn` rewrites the keys and the WHERE clause the database wrote (`renameColumnInSql`), as the database itself does on a rename, and builds the signature again. A name that calls a function, qualifies another name, follows `.` or `::`, or names a collation is not the column.
+`compareMigrations` loads the base again and runs the column renames on that database (`loadSchema` with `renames`). The database itself then rewrites the keys, foreign keys, indexes, views, triggers and CHECK constraints that use each column, so they compare equal to the head. Nothing is rewritten as text.
 
-The PostgreSQL signature has its identifiers unquoted. PostgreSQL quotes a renamed keyword such as `order`, and the rewrite does not know the keywords.
+Each rename runs as one statement. SQLite gets the names double-quoted, and the new name bare first when it is a plain name, because SQLite writes it into what it rewrites as the rename spells it. PostgreSQL builds the statement with `format('%I')` from the table found by its display name. A rename the database refuses on the base is left out, and the column stays a removed and an added one.
 
-Views, triggers, CHECK constraints and generated columns that use a renamed column are not rewritten. The database rewrote their definitions, so they are listed among the changes to review (a SQLite CHECK constraint, named by its expression, as removed and added).
+`applyRenames` in `src/diff/diff.ts` then renames the tables of the base, so each is compared with itself, and marks each renamed column with `renamedFrom`.
+
+A rename inside a transaction that the migration rolls back is still found. Only `filterEffectiveRenames` stands in its way, as for table renames.
 
 ## 5. What stays hand-written
 

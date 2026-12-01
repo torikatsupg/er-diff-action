@@ -1,6 +1,6 @@
 import type { StatementSync } from 'node:sqlite'
 import type { ValueOf } from '../utils/types.ts'
-import type { ACTION, DIALECT, OTHER_KIND, RENAME_KIND, SQL_PIECE } from './const.ts'
+import type { ACTION, DIALECT, OTHER_KIND, RENAME_KIND } from './const.ts'
 
 /*
  * The common shape every dialect reads its schema into. The diff, the diagram
@@ -124,13 +124,6 @@ export type RenameChains = {
   columns: ColumnRenameChain[]
 }
 
-/** A piece of SQL text, with the name it stands for when it is an identifier. */
-export type SqlPiece = {
-  kind: ValueOf<typeof SQL_PIECE>
-  text: string
-  name: string
-}
-
 /** A foreign key as SQLite lists it; `to` is null for each column of an implicit reference. */
 export type SqliteForeignKey = {
   columns: string[]
@@ -221,6 +214,11 @@ export type PgIndexRow = {
   uniq: boolean
   partial: boolean
   def: string
+}
+
+/** A statement PostgreSQL built with format(), its names quoted. */
+export type PgStatementRow = {
+  sql: string
 }
 
 export type PgTriggerRow = {

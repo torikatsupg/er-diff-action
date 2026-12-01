@@ -32,7 +32,13 @@ export const compareMigrations = async (sides: MigrationSides, dialect: Dialect)
     base.schema,
     head.schema,
   )
-  const before = applyRenames(base.schema, renames)
+  // The database renames the columns of the base itself, rewriting the keys,
+  // foreign keys and indexes that use them. The base already loaded once, so it loads again.
+  const renamed =
+    renames.columns.length === 0
+      ? base.schema
+      : await loadSchema(dialect, sides.base, renames.columns)
+  const before = applyRenames(renamed, renames)
   const after = head.schema
   const diff = diffSchemas(before, after)
 
