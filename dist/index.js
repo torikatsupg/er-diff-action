@@ -32794,7 +32794,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 13;
+var FORMAT = 14;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -33425,11 +33425,25 @@ var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
     }
     return hasActions ? [drawFooterRow([name2, ...listActions(fk)].join(" "), void 0)] : [];
   });
-  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).map((index) => {
+  const changedIndexes = diff?.indexes.changed ?? [];
+  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).filter((index) => !changedIndexes.some((change) => change.before === index)).map((index) => {
     const name2 = pickLabel(labelsBefore?.indexes, before?.indexes, index);
     return drawFooterRow(`${name2} ${describeKeys(index)}`, STATUS.REMOVED);
   });
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
+    const change = changedIndexes.find((candidate) => candidate.after === index);
+    if (change) {
+      const names = [
+        pickLabel(labelsBefore?.indexes, before?.indexes, change.before),
+        pickLabel(labelsAfter?.indexes, after?.indexes, index)
+      ].join(" \u2192 ");
+      return [
+        drawFooterRow(
+          `${names}: ${describeKeys(change.before)} \u2192 ${describeKeys(index)}`,
+          STATUS.CHANGED
+        )
+      ];
+    }
     const text = `${pickLabel(labelsAfter?.indexes, after?.indexes, index)} ${describeKeys(index)}`;
     if (diff?.indexes.added.includes(index)) {
       return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(text, STATUS.ADDED)];
