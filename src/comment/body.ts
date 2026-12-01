@@ -1,5 +1,6 @@
 import { STATUS } from '../diff/const.ts'
 import type { OtherObject } from '../schema/type.ts'
+import { SHORT_SHA_LENGTH } from '../utils/const.ts'
 import { escapeHtml } from '../utils/escapeHtml.ts'
 import {
   BACKTICK,
@@ -14,7 +15,7 @@ import {
   NOT_FOUND,
   RISK_OVERHEAD,
   RISK_SHARE,
-  SHORT_SHA_LENGTH,
+  STORED_DIAGRAM,
 } from './const.ts'
 import type {
   ChangesBodyInput,
@@ -22,6 +23,7 @@ import type {
   ErrorBodyInput,
   FittedList,
   ImageFailureReason,
+  StoredDiagram,
 } from './type.ts'
 
 export const buildChangesBody = ({
@@ -30,9 +32,7 @@ export const buildChangesBody = ({
   patterns,
   diff,
   risks,
-  image,
-  imageFailure,
-  omittedReason,
+  diagram,
   baseSha,
   headSha,
   runUrl,
@@ -53,7 +53,7 @@ export const buildChangesBody = ({
       (others > 0 ? `, ${others} other object(s) changed.` : '.'),
     '',
   ]
-  const imageLines = [...describeImage(image, imageFailure, omittedReason), '']
+  const imageLines = [describeDiagram(diagram), '']
   const tail = [`<sub>Made by er-diff-action in [this workflow run](${runUrl}).</sub>`]
   const changes = [
     ...tables.flatMap((table) =>
@@ -107,19 +107,15 @@ export const buildErrorBody = ({ marker, side, sha, file, error }: ErrorBodyInpu
   )
 }
 
-const describeImage = (
-  image: DiagramImage | null,
-  imageFailure: ImageFailureReason | null,
-  omittedReason: string | null,
-) => {
-  if (image) {
-    return [embedImage(image)]
+const describeDiagram = (diagram: StoredDiagram) => {
+  switch (diagram.kind) {
+    case STORED_DIAGRAM.STORED:
+      return embedImage(diagram.image)
+    case STORED_DIAGRAM.FAILED:
+      return describeImageFailure(diagram.failure)
+    case STORED_DIAGRAM.OMITTED:
+      return `The diagram was left out: ${escapeMarkdown(diagram.reason)}`
   }
-  if (imageFailure) {
-    return [describeImageFailure(imageFailure)]
-  }
-
-  return omittedReason ? [`The diagram was left out: ${escapeMarkdown(omittedReason)}`] : []
 }
 
 const embedImage = ({ url, width, height }: DiagramImage) => {

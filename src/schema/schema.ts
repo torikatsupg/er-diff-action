@@ -53,12 +53,6 @@ export const buildSchema = (
   }
 }
 
-export const createEmptySchema = (dialect: Dialect): Schema => ({
-  dialect,
-  tables: new Map(),
-  others: [],
-})
-
 /** The type as the database reports it, trimmed; another spelling is a change. */
 export const normalizeType = (type: unknown) => String(type ?? '').trim()
 

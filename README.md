@@ -328,7 +328,7 @@ To redraw the image in this README, check out that branch, copy the migrations
 without and with `003` into two directories, and run:
 
 ```sh
-pnpm run render-local sqlite <before dir> <after dir> <output dir>
+pnpm run render-local [--dialect sqlite|postgres] <before dir> <after dir> <output dir>
 ```
 
 ## Contributing

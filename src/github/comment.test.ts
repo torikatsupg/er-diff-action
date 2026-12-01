@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { formatMarker, parseMarker } from '../comment/marker.ts'
+import { formatMarker } from '../comment/marker.ts'
 import { always } from '../utils/function.ts'
 import { findComment, writeComment } from './comment.ts'
 import type { Octokit } from './type.ts'
@@ -12,10 +12,8 @@ const MARKER = formatMarker({
 const WHERE = {
   owner: 'o',
   repo: 'r',
-  issueNumber: 1,
+  pullNumber: 1,
 }
-const hasMarker = (body: string) => parseMarker(body, 'default') != null
-
 type FakeComment = { id: number; body: string; user: { type: string } }
 
 const fakeOctokit = (methods: object) => ({ rest: { issues: methods } }) as unknown as Octokit
@@ -49,7 +47,7 @@ describe('findComment', () => {
       },
     })
 
-    const found = await findComment(octokit, WHERE, hasMarker)
+    const found = await findComment(octokit, WHERE, 'default')
 
     expect(found?.id).toBe(200)
     expect(requested).toEqual([1, 2])
@@ -73,14 +71,14 @@ describe('findComment', () => {
       },
     })
 
-    expect(await findComment(octokit, WHERE, hasMarker)).toBeNull()
+    expect(await findComment(octokit, WHERE, 'default')).toBeNull()
     expect(requested).toEqual([1])
   })
 })
 
 describe('writeComment', () => {
   beforeEach(() => {
-    // core.setOutput and core.warning print workflow commands to stdout.
+    // core.warning prints a workflow command to stdout.
     vi.spyOn(process.stdout, 'write').mockImplementation(always(true))
   })
 

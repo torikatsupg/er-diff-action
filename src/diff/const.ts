@@ -4,6 +4,24 @@ export const STATUS = {
   CHANGED: 'changed',
 } as const
 
+/** The two sides compared, as the comment names them. */
+export const SIDE = {
+  BASE: 'base',
+  PULL_REQUEST: 'pull request',
+} as const
+
+/** How compareMigrations ended. */
+export const COMPARISON = {
+  COMPARED: 'compared',
+  FAILED: 'failed',
+} as const
+
+/** How applying one side's migrations ended, inside compareMigrations. */
+export const SIDE_LOAD = {
+  LOADED: 'loaded',
+  FAILED: 'failed',
+} as const
+
 export const CARDINALITY = {
   ONE: 'one',
   ZERO_OR_ONE: 'zeroOrOne',

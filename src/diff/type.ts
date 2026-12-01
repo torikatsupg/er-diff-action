@@ -1,8 +1,19 @@
-import type { Column, ForeignKey, Index, OtherObject, Table } from '../schema/type.ts'
+import type { MigrationError } from '../schema/migrationError.ts'
+import type {
+  Column,
+  ForeignKey,
+  Index,
+  MigrationFile,
+  OtherObject,
+  Schema,
+  Table,
+} from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { CARDINALITY, RISK_KIND, STATUS } from './const.ts'
+import type { CARDINALITY, COMPARISON, RISK_KIND, SIDE, STATUS } from './const.ts'
 
 export type Status = ValueOf<typeof STATUS>
+
+export type Side = ValueOf<typeof SIDE>
 
 type Cardinality = ValueOf<typeof CARDINALITY>
 
@@ -94,4 +105,25 @@ export type ColumnResult = {
   diff: ColumnDiff
   note: string
   isRemoved: boolean
+}
+
+/** The migrations of both sides, in the order they are applied. */
+export type MigrationSides = {
+  base: readonly MigrationFile[]
+  head: readonly MigrationFile[]
+}
+
+export type MigrationFailure = {
+  kind: typeof COMPARISON.FAILED
+  side: Side
+  error: MigrationError
+}
+
+export type Comparison = {
+  kind: typeof COMPARISON.COMPARED
+  /** The base schema with the table renames of the pull request applied. */
+  before: Schema
+  after: Schema
+  diff: SchemaDiff
+  risks: Risk[]
 }

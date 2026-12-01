@@ -1,9 +1,7 @@
-import type { Risk, SchemaDiff } from '../diff/type.ts'
+import type { Risk, SchemaDiff, Side } from '../diff/type.ts'
 import type { Dialect } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { IMAGE_FAILURE, SIDE } from './const.ts'
-
-export type Side = ValueOf<typeof SIDE>
+import type { IMAGE_FAILURE, STORED_DIAGRAM } from './const.ts'
 
 export type ImageFailureReason = ValueOf<typeof IMAGE_FAILURE>
 
@@ -13,6 +11,23 @@ export type DiagramImage = {
   width: number
   height: number
 }
+
+/** The stored image, why storing it failed, or why the diagram was left out. */
+export type StoredDiagram =
+  | {
+      kind: typeof STORED_DIAGRAM.STORED
+      image: DiagramImage
+      /** When the stored image expires (ISO 8601, UTC). */
+      expires: string
+    }
+  | {
+      kind: typeof STORED_DIAGRAM.FAILED
+      failure: ImageFailureReason
+    }
+  | {
+      kind: typeof STORED_DIAGRAM.OMITTED
+      reason: string
+    }
 
 export type Marker = {
   /** The fingerprint of what the comment shows; null when the next run must draw it again. */
@@ -35,10 +50,7 @@ export type ChangesBodyInput = {
   patterns: readonly string[]
   diff: SchemaDiff
   risks: readonly Risk[]
-  /** Null when the diagram was left out or could not be stored. */
-  image: DiagramImage | null
-  imageFailure: ImageFailureReason | null
-  omittedReason: string | null
+  diagram: StoredDiagram
   baseSha: string
   headSha: string
   runUrl: string

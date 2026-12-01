@@ -1,5 +1,12 @@
 import { CARDINALITY, KEY_KIND, STATUS } from '../diff/const.ts'
 
+/** How far a diagram got: planned as DOT, rendered as PNG, or left out. */
+export const DIAGRAM = {
+  PLANNED: 'planned',
+  RENDERED: 'rendered',
+  OMITTED: 'omitted',
+} as const
+
 export const SCOPE = {
   /** Changed tables and the tables directly linked to them by foreign keys. */
   RELATED: 'related',

@@ -16,7 +16,13 @@ export const HTTP_STATUS = {
   UNPROCESSABLE: 422,
 } as const
 
+export const PULL_REQUEST_EVENT = 'pull_request'
+
 export const OUTPUT = {
+  CHANGED: 'changed',
+  SKIPPED: 'skipped',
+  RISKY_CHANGES: 'risky-changes',
+  IMAGE_URL: 'image-url',
   COMMENT_URL: 'comment-url',
 } as const
 
