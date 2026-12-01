@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diffSchemas } from '../src/diff.js';
+import { applyRenames, diffSchemas } from '../src/diff.js';
 import { emptySchema } from '../src/model.js';
 import { pgSchema, schema } from './helpers.js';
 
@@ -113,15 +113,20 @@ test('indexes and unique constraints added and removed', async () => {
   assert.ok(t.columns.get('a').changed.keys, 'a is UQ on both sides, but in another key');
 });
 
-test('a removed and an added table with the same columns are marked as possibly renamed', async () => {
-  const d = diffSchemas(
-    await schema('CREATE TABLE staff (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE other (id INT);'),
-    await schema('CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE other (id INT);'),
-  );
-  assert.equal(d.tables.get('staff').renamedTo, 'employees');
-  assert.equal(d.tables.get('employees').renamedFrom, 'staff');
-  const different = diffSchemas(await schema('CREATE TABLE staff (id INT, name TEXT);'), await schema('CREATE TABLE employees (id INT, full_name TEXT);'));
-  assert.equal(different.tables.get('staff').renamedTo, undefined);
+test('a renamed table is compared with itself, and references to it follow the rename', async () => {
+  const before = await schema('CREATE TABLE staff (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE shifts (id INT, staff_id INT REFERENCES staff);');
+  const after = await schema('CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT, email TEXT); CREATE TABLE shifts (id INT, staff_id INT REFERENCES employees);');
+  const d = diffSchemas(applyRenames(before, [{ from: 'staff', to: 'employees' }]), after);
+  assert.deepEqual([...d.tables.keys()], ['employees']);
+  const t = d.tables.get('employees');
+  assert.equal(t.status, 'changed');
+  assert.equal(t.renamedFrom, 'staff');
+  assert.deepEqual(t.notes, ['table renamed from staff', 'column email added']);
+  // Without the rename, the same schemas are a removed and an added table.
+  const plain = diffSchemas(before, after);
+  assert.equal(plain.tables.get('staff').status, 'removed');
+  assert.equal(plain.tables.get('employees').status, 'added');
+  assert.equal(plain.tables.get('employees').renamedFrom, undefined);
 });
 
 test('views, triggers and checks are diffed separately', async () => {

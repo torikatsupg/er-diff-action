@@ -6,7 +6,7 @@ When a pull request changes SQL migrations, this action applies the migrations
 of the base and of the pull request to two empty databases, compares the
 schemas, and keeps one pull request comment with:
 
-1. a list of **changes to review** (drops, NOT NULL without a default, type
+1. a list of **changes to review** (drops, table renames, NOT NULL without a default, type
    changes, new unique constraints and foreign keys, ON DELETE CASCADE, dropped
    indexes, and added or removed views, triggers and other objects),
 2. a link to **one ER diagram (PNG)** that overlays the schema before and after
@@ -190,11 +190,12 @@ put into the diagram or the comment.
   reference without a foreign key constraint (for example, a `user_id` column
   with no `REFERENCES`) is not drawn. Relationships are not guessed from names
   and cannot be declared in a configuration file.
-- Tables are matched by name (case-insensitive). A renamed table appears as a
-  removed table and an added table, and a renamed column as a removed column
-  and an added column: SQL migrations do not record renames in a way that can be
-  told apart from dropping and creating. When a removed and an added table have
-  the same columns, both are marked "possibly renamed".
+- Tables are matched by name (case-insensitive). A table renamed with
+  `ALTER TABLE old RENAME TO new` in a migration the pull request adds or
+  changes is shown as one table with a yellow header `old → new`, and listed for
+  review. Any other way of renaming (for example SQLite's create, copy, drop and
+  rename of a new table) is what it is in the database: a removed table and an
+  added table. Renamed columns appear as a removed and an added column.
 - Views, materialized views, triggers, CHECK constraints, generated columns and
   virtual tables are not drawn in this version. Their additions and removals
   are listed in the changes to review.

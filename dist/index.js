@@ -108223,7 +108223,7 @@ var SASQueryParameters = class {
     }
     return void 0;
   }
-  constructor(version3, signature, permissionsOrOptions, services, resourceTypes, protocol, startsOn, expiresOn2, ipRange, identifier, resource, cacheControl, contentDisposition, contentEncoding, contentLanguage, contentType2, userDelegationKey, preauthorizedAgentObjectId, correlationId, encryptionScope2, delegatedUserObjectId, requestHeaderKeys, requestQueryParameterKeys, directoryDepth) {
+  constructor(version3, signature, permissionsOrOptions, services, resourceTypes, protocol, startsOn, expiresOn2, ipRange, identifier2, resource, cacheControl, contentDisposition, contentEncoding, contentLanguage, contentType2, userDelegationKey, preauthorizedAgentObjectId, correlationId, encryptionScope2, delegatedUserObjectId, requestHeaderKeys, requestQueryParameterKeys, directoryDepth) {
     this.version = version3;
     this.signature = signature;
     if (permissionsOrOptions !== void 0 && typeof permissionsOrOptions !== "string") {
@@ -108267,7 +108267,7 @@ var SASQueryParameters = class {
       this.ipRangeInner = ipRange;
       this.delegatedUserObjectId = delegatedUserObjectId;
       this.encryptionScope = encryptionScope2;
-      this.identifier = identifier;
+      this.identifier = identifier2;
       this.resource = resource;
       this.cacheControl = cacheControl;
       this.contentDisposition = contentDisposition;
@@ -116119,6 +116119,10 @@ function diffSchemas(before, after) {
       td.indexes.added.push(...a3.indexes);
       td.notes.push("table added");
     } else if (a3 && b4) {
+      if (b4.renamedFrom) {
+        td.renamedFrom = b4.renamedFrom;
+        td.notes.push(`table renamed from ${b4.renamedFrom}`);
+      }
       diffColumns(b4, a3, td);
       diffRelations(b4, a3, td);
       diffIndexes(b4, a3, td);
@@ -116126,7 +116130,6 @@ function diffSchemas(before, after) {
     }
     tables.set(key, td);
   }
-  findTableRenames(before, after, tables);
   const others = diffOthers(before.others, after.others);
   return {
     tables,
@@ -116247,21 +116250,21 @@ function diffIndexes(b4, a3, td) {
   for (const i2 of td.indexes.removed) td.notes.push(`${describeIndex(i2)} removed`);
   for (const i2 of td.indexes.added) td.notes.push(`${describeIndex(i2)} added`);
 }
-function findTableRenames(before, after, tables) {
-  const shape = (t2) => t2.columns.map((c4) => `${c4.name.toLowerCase()}:${c4.type}`).join(",");
-  const removed = [...tables.values()].filter((t2) => t2.status === "removed").map((t2) => findTable(before.tables, t2.name));
-  const added = [...tables.values()].filter((t2) => t2.status === "added").map((t2) => findTable(after.tables, t2.name));
-  for (const r3 of removed) {
-    const candidates = added.filter((x8) => shape(x8) === shape(r3));
-    if (candidates.length !== 1) continue;
-    if (removed.filter((x8) => shape(x8) === shape(candidates[0])).length !== 1) continue;
-    const rd = tables.get(r3.name.toLowerCase());
-    const ad = tables.get(candidates[0].name.toLowerCase());
-    rd.renamedTo = ad.name;
-    ad.renamedFrom = rd.name;
-    rd.notes[0] = `table removed (possibly renamed to ${ad.name})`;
-    ad.notes[0] = `table added (possibly renamed from ${rd.name})`;
+function applyRenames(before, renames) {
+  if (renames.length === 0) return before;
+  const rename2 = (name2) => renames.find((r3) => eqName(r3.from, name2))?.to ?? name2;
+  const tables = /* @__PURE__ */ new Map();
+  for (const t2 of before.tables.values()) {
+    const name2 = rename2(t2.name);
+    tables.set(name2, {
+      ...t2,
+      name: name2,
+      renamedFrom: name2 === t2.name ? void 0 : t2.name,
+      foreignKeys: t2.foreignKeys.map((fk) => ({ ...fk, refTable: rename2(fk.refTable) }))
+    });
   }
+  const sorted = new Map([...tables.entries()].sort((a3, b4) => compareNames(a3[0], b4[0])));
+  return { ...before, tables: sorted, others: before.others.map((o5) => ({ ...o5, table: o5.table && rename2(o5.table) })) };
 }
 function diffOthers(before, after) {
   const key = (o5) => `${o5.kind}|${o5.table ?? ""}|${o5.name}`.toLowerCase();
@@ -116420,12 +116423,14 @@ function tableLabel(n3) {
   const { b: b4, a: a3, td, rows, lb, la, visible } = n3;
   const t2 = a3 ?? b4;
   const tableStatus = td?.status === "added" || td?.status === "removed" ? td.status : void 0;
-  const header = tableStatus ? COLORS[tableStatus].fill : td ? HEADER : MUTED.header;
+  const headStatus = tableStatus ?? (td?.renamedFrom ? "changed" : void 0);
+  const header = headStatus ? COLORS[headStatus].fill : td ? HEADER : MUTED.header;
   const border = tableStatus ? COLORS[tableStatus].line : td ? BORDER : MUTED.border;
-  const mark = tableStatus ? `${COLORS[tableStatus].mark} ` : "";
+  const mark = headStatus ? `${COLORS[headStatus].mark} ` : "";
+  const title = td?.renamedFrom ? `${td.renamedFrom} \u2192 ${t2.name}` : t2.name;
   const out2 = [];
   out2.push(
-    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">` + font(`<B>${escapeHtml2(mark + t2.name)}</B>`, td ? TEXT : void 0) + "</TD></TR>"
+    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">` + font(`<B>${escapeHtml2(mark + title)}</B>`, td ? TEXT : void 0) + "</TD></TR>"
   );
   rows.forEach((r3, i2) => {
     if (!visible.has(i2)) return;
@@ -116484,8 +116489,6 @@ function footer({ b: b4, a: a3, td, lb, la }) {
     if (td.status === "added") break;
     out2.push(row(`${la.indexes[a3.indexes.indexOf(idx)]} ${indexText(idx)}`, "added"));
   }
-  if (td?.renamedTo) out2.push(row(`possibly renamed to ${td.renamedTo}`));
-  if (td?.renamedFrom) out2.push(row(`possibly renamed from ${td.renamedFrom}`));
   return out2;
 }
 function indexText(idx) {
@@ -116675,7 +116678,7 @@ var ID = /^[A-Za-z0-9._-]{1,64}$/;
 var KEY = /^[0-9a-f]{64}$/;
 var DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 var STATES = ["ok", "nochange", "oversize", "error", "conflict"];
-var FORMAT = 7;
+var FORMAT = 8;
 function formatMarker({ id, key, state: state3, expires = null }) {
   if (!ID.test(id)) throw new Error(`Invalid marker id: ${id}`);
   if (key != null && !KEY.test(key)) throw new Error("Invalid key in marker");
@@ -116715,6 +116718,91 @@ function isUpToDate(previous, key, now = /* @__PURE__ */ new Date()) {
 }
 function expiryFrom(retentionDays, now = /* @__PURE__ */ new Date()) {
   return new Date(now.getTime() + retentionDays * 864e5).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+// src/renames.js
+function statements(sql) {
+  const out2 = [];
+  let cur = "";
+  let i2 = 0;
+  const n3 = sql.length;
+  while (i2 < n3) {
+    const ch = sql[i2];
+    if (ch === "-" && sql[i2 + 1] === "-") {
+      const end = sql.indexOf("\n", i2);
+      i2 = end < 0 ? n3 : end + 1;
+      cur += " ";
+    } else if (ch === "/" && sql[i2 + 1] === "*") {
+      const end = sql.indexOf("*/", i2 + 2);
+      i2 = end < 0 ? n3 : end + 2;
+      cur += " ";
+    } else if (ch === "'" || ch === '"' || ch === "`") {
+      const start2 = i2;
+      i2 += 1;
+      while (i2 < n3) {
+        if (sql[i2] === ch && sql[i2 + 1] === ch) i2 += 2;
+        else if (sql[i2] === ch) {
+          i2 += 1;
+          break;
+        } else i2 += 1;
+      }
+      cur += sql.slice(start2, i2);
+    } else if (ch === "[") {
+      const end = sql.indexOf("]", i2);
+      const stop2 = end < 0 ? n3 : end + 1;
+      cur += sql.slice(i2, stop2);
+      i2 = stop2;
+    } else if (ch === "$" && /^\$[A-Za-z_]*\$/.test(sql.slice(i2))) {
+      const tag = sql.slice(i2).match(/^\$[A-Za-z_]*\$/)[0];
+      const end = sql.indexOf(tag, i2 + tag.length);
+      i2 = end < 0 ? n3 : end + tag.length;
+      cur += " ";
+    } else if (ch === ";") {
+      if (cur.trim()) out2.push(cur.trim());
+      cur = "";
+      i2 += 1;
+    } else {
+      cur += ch;
+      i2 += 1;
+    }
+  }
+  if (cur.trim()) out2.push(cur.trim());
+  return out2;
+}
+var IDENT = String.raw`(?:"(?:[^"]|"")+"|\x60(?:[^\x60]|\x60\x60)+\x60|\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_$]*)`;
+var NAME = String.raw`(${IDENT}(?:\s*\.\s*${IDENT})?)`;
+var RENAME_TABLE = new RegExp(
+  String.raw`^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${NAME}\s+RENAME\s+TO\s+${NAME}\s*$`,
+  "i"
+);
+function identifier(raw, dialect) {
+  const parts = raw.split(/\s*\.\s*(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((p5) => {
+    if (/^".*"$/.test(p5)) return p5.slice(1, -1).replace(/""/g, '"');
+    if (/^`.*`$/.test(p5)) return p5.slice(1, -1).replace(/``/g, "`");
+    if (/^\[.*\]$/.test(p5)) return p5.slice(1, -1);
+    return dialect === "postgres" ? p5.toLowerCase() : p5;
+  });
+  if (parts.length === 2 && (parts[0] === "public" || parts[0] === "main")) return parts[1];
+  return parts.join(".");
+}
+function findRenames(files, dialect) {
+  const chains = [];
+  for (const file of files) {
+    for (const stmt of statements(file.sql)) {
+      const m7 = stmt.replace(/\s+/g, " ").match(RENAME_TABLE);
+      if (!m7) continue;
+      const from = identifier(m7[1], dialect);
+      let to = identifier(m7[2], dialect);
+      if (dialect === "postgres" && from.includes(".") && !to.includes(".")) to = `${from.split(".")[0]}.${to}`;
+      const chain = chains.find((c4) => eqName(c4.to, from));
+      if (chain) chain.to = to;
+      else chains.push({ from, to });
+    }
+  }
+  return chains.filter((c4) => !eqName(c4.from, c4.to));
+}
+function effectiveRenames(renames, before, after) {
+  return renames.map((r3) => ({ from: findTable(before.tables, r3.from)?.name, to: findTable(after.tables, r3.to)?.name })).filter((r3) => r3.from && r3.to && !findTable(after.tables, r3.from) && !findTable(before.tables, r3.to));
 }
 
 // src/render.js
@@ -120362,9 +120450,11 @@ function findRisks(before, after, diff) {
   const risks = [];
   for (const td of diff.tables.values()) {
     if (td.status === "removed") {
-      const rename2 = td.renamedTo ? ` (possibly renamed to ${td.renamedTo})` : "";
-      risks.push({ kind: "table removed", table: td.name, text: `Drops table ${td.name}${rename2}` });
+      risks.push({ kind: "table removed", table: td.name, text: `Drops table ${td.name}` });
       continue;
+    }
+    if (td.renamedFrom) {
+      risks.push({ kind: "table renamed", table: td.name, text: `Renames table ${td.renamedFrom} to ${td.name}` });
     }
     if (td.status === "added") continue;
     const b4 = findTable(before.tables, td.name);
@@ -120557,8 +120647,11 @@ async function run2(assets) {
       throw err2;
     }
   };
-  const before = await load("base", baseSha, baseFiles);
+  const original = await load("base", baseSha, baseFiles);
   const after = await load("pull request", headSha, headFiles);
+  const touched = headFiles.filter((f5) => !baseFiles.some((b4) => b4.path === f5.path && b4.sha === f5.sha));
+  const renames = effectiveRenames(findRenames(await readFiles(cwd, touched), inputs.dialect), original, after);
+  const before = applyRenames(original, renames);
   const diff = diffSchemas(before, after);
   if (!diff.hasChanges) return noChanges();
   setOutput("changed", "true");

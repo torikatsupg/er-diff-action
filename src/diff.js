@@ -24,8 +24,8 @@ import { compareNames, eqName, findTable } from './model.js';
  * @property {import('./model.js').ForeignKey} after
  * @property {string[]} what  Each change as "old → new".
  * @property {{removed: import('./model.js').Index[], added: import('./model.js').Index[]}} indexes
- * @property {string} [renamedFrom]  For an added table: a removed table with the same columns.
- * @property {string} [renamedTo]
+ * @property {string} [renamedFrom]  The table's name in the base, when a migration renamed it
+ *                                   (ALTER TABLE ... RENAME TO); see applyRenames().
  * @property {string[]} notes  Human readable descriptions of what changed.
  *
  * @typedef {object} OthersDiff
@@ -92,6 +92,10 @@ export function diffSchemas(before, after) {
       td.indexes.added.push(...a.indexes);
       td.notes.push('table added');
     } else if (a && b) {
+      if (b.renamedFrom) {
+        td.renamedFrom = b.renamedFrom;
+        td.notes.push(`table renamed from ${b.renamedFrom}`);
+      }
       diffColumns(b, a, td);
       diffRelations(b, a, td);
       diffIndexes(b, a, td);
@@ -99,7 +103,6 @@ export function diffSchemas(before, after) {
     }
     tables.set(key, td);
   }
-  findTableRenames(before, after, tables);
   const others = diffOthers(before.others, after.others);
   return {
     tables,
@@ -263,26 +266,28 @@ function diffIndexes(b, a, td) {
 }
 
 /**
- * A removed and an added table with the same columns may be a rename.
+ * Applies table renames to the base schema, so a renamed table is compared
+ * with itself and foreign keys that point at it keep pointing at it.
+ *
  * @param {import('./model.js').Schema} before
- * @param {import('./model.js').Schema} after
- * @param {Map<string, TableDiff>} tables
+ * @param {{from: string, to: string}[]} renames  From effectiveRenames().
+ * @returns {import('./model.js').Schema}
  */
-function findTableRenames(before, after, tables) {
-  const shape = (t) => t.columns.map((c) => `${c.name.toLowerCase()}:${c.type}`).join(',');
-  const removed = [...tables.values()].filter((t) => t.status === 'removed').map((t) => findTable(before.tables, t.name));
-  const added = [...tables.values()].filter((t) => t.status === 'added').map((t) => findTable(after.tables, t.name));
-  for (const r of removed) {
-    const candidates = added.filter((x) => shape(x) === shape(r));
-    if (candidates.length !== 1) continue;
-    if (removed.filter((x) => shape(x) === shape(candidates[0])).length !== 1) continue;
-    const rd = tables.get(r.name.toLowerCase());
-    const ad = tables.get(candidates[0].name.toLowerCase());
-    rd.renamedTo = ad.name;
-    ad.renamedFrom = rd.name;
-    rd.notes[0] = `table removed (possibly renamed to ${ad.name})`;
-    ad.notes[0] = `table added (possibly renamed from ${rd.name})`;
+export function applyRenames(before, renames) {
+  if (renames.length === 0) return before;
+  const rename = (name) => renames.find((r) => eqName(r.from, name))?.to ?? name;
+  const tables = new Map();
+  for (const t of before.tables.values()) {
+    const name = rename(t.name);
+    tables.set(name, {
+      ...t,
+      name,
+      renamedFrom: name === t.name ? undefined : t.name,
+      foreignKeys: t.foreignKeys.map((fk) => ({ ...fk, refTable: rename(fk.refTable) })),
+    });
   }
+  const sorted = new Map([...tables.entries()].sort((a, b) => compareNames(a[0], b[0])));
+  return { ...before, tables: sorted, others: before.others.map((o) => ({ ...o, table: o.table && rename(o.table) })) };
 }
 
 /**

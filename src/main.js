@@ -5,12 +5,13 @@ import * as github from '@actions/github';
 import { uploadImage } from './artifacts.js';
 import { buildChangesBody, buildConflictBody, buildErrorBody, buildNoChangesBody, findComment } from './comment.js';
 import { DIALECTS, loadSchema } from './dialects/index.js';
-import { diffSchemas } from './diff.js';
+import { applyRenames, diffSchemas } from './diff.js';
 import { buildDot } from './dot.js';
 import { fingerprint, listFiles, readFiles, sameFiles, selectFiles } from './files.js';
 import { parents } from './git.js';
 import { expiryFrom, FORMAT, formatMarker, isUpToDate, parseMarker } from './marker.js';
 import { MigrationError } from './model.js';
+import { effectiveRenames, findRenames } from './renames.js';
 import { createRenderer } from './render.js';
 import { findRisks } from './risk.js';
 import { selectTables } from './select.js';
@@ -123,8 +124,13 @@ export async function run(assets) {
       throw err;
     }
   };
-  const before = await load('base', baseSha, baseFiles);
+  const original = await load('base', baseSha, baseFiles);
   const after = await load('pull request', headSha, headFiles);
+  // Table renames are taken from ALTER TABLE ... RENAME TO in the migrations
+  // the pull request adds or changes; anything else is compared by name.
+  const touched = headFiles.filter((f) => !baseFiles.some((b) => b.path === f.path && b.sha === f.sha));
+  const renames = effectiveRenames(findRenames(await readFiles(cwd, touched), inputs.dialect), original, after);
+  const before = applyRenames(original, renames);
   const diff = diffSchemas(before, after);
   if (!diff.hasChanges) return noChanges();
   core.setOutput('changed', 'true');
