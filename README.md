@@ -26,6 +26,8 @@ The diagram uses crow's foot notation and has no legend.
   one, zero or one, one or more, zero or more), derived from the foreign key's
   NOT NULL and uniqueness. Which columns take part is shown by the markers in
   the boxes: `PK`, `FK`, `UQ` (unique index or constraint) and `IX` (index).
+  `UQ*` / `IX*` mark a partial index (with a WHERE clause); partial and
+  expression indexes are also listed under the columns with their definition.
   When a table has several keys of a kind, or a composite one, they are numbered
   (`FK1`, `FK2`) so the columns that belong together share a number.
 - `?` after a type means the column allows NULL. Defaults are shown after the type.
@@ -202,9 +204,20 @@ put into the diagram or the comment.
 - Text is drawn with the bundled Liberation Sans font only; no CJK or other
   fonts are bundled. Names in other scripts (for example Japanese) may be drawn
   as boxes or garbled.
+- The schema is taken as the database reports it. Types are compared as the
+  database spells them (SQLite keeps most declared types as written; PostgreSQL
+  returns its canonical names). Names are compared case-insensitively in SQLite
+  and exactly in PostgreSQL, where `"Users"` and `users` are different tables.
 - SQLite: migrations run in an in-memory database with foreign key enforcement
   off and double-quoted string literals on, like the `sqlite3` shell. Primary
-  key columns count as NOT NULL.
+  key columns are NOT NULL only where SQLite guarantees it (`INTEGER PRIMARY
+  KEY` and `WITHOUT ROWID` tables); other primary keys of ordinary tables accept
+  NULL in SQLite and are shown with `?`.
+- A foreign key is the same constraint on both sides when it has the same name
+  (PostgreSQL) or, unnamed (SQLite), the same columns, and points at the same
+  table; then a change is one yellow line. Otherwise it is a constraint removed
+  and one added. Indexes are compared by what they do (method, keys, order,
+  collation, INCLUDE, WHERE), not by name.
 - PostgreSQL: migrations run in PGlite (PostgreSQL compiled to WebAssembly) with
   no extensions loaded, so `CREATE EXTENSION` fails. Tables in the `public`
   schema are shown without the schema name; others as `schema.table`.
@@ -235,17 +248,20 @@ put into the diagram or the comment.
 ## Development
 
 ```sh
-npm ci
-npm test                 # unit tests (node:test)
-npm run build            # bundle into dist/ with esbuild; commit dist/
-npm run render-local -- sqlite path/to/before path/to/after out/ [ortho|curved]
+pnpm install
+pnpm test                 # unit tests (vitest)
+pnpm run check            # lint, type check, tests and build; CI runs this
+pnpm run build            # bundle into dist/ with esbuild; commit dist/
+pnpm run render-local sqlite path/to/before path/to/after out/ [ortho|curved]
 ```
 
-Requires Node.js 22.13 or later (`node:sqlite`). The action itself runs on the
+The source is TypeScript and runs on Node.js without a compile step (type
+stripping), so it needs Node.js 22.18 or later. The action itself runs on the
 `node24` runtime. `dist/` contains the bundle, the WebAssembly files of resvg
-and PGlite, and the font.
+and PGlite, and the font. The coding standards are in
+[`docs/coding-standards.md`](docs/coding-standards.md).
 
-`npm audit` reports moderate advisories for `glob` and `minimatch` through
+`pnpm audit --prod` reports moderate advisories for `glob` and `minimatch` through
 `@actions/artifact` → `archiver`. `actions/upload-artifact` ships the same
 dependencies. This action does not create zip archives, and it never passes
 user input to those packages.

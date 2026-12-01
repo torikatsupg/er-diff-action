@@ -1,0 +1,343 @@
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { diffSchemas } from '../diff/diff.ts'
+import type { SchemaDiff } from '../diff/type.ts'
+import { DIALECT } from '../schema/const.ts'
+import { loadSchema } from '../schema/load.ts'
+import { createEmptySchema } from '../schema/schema.ts'
+import type { Schema } from '../schema/type.ts'
+import { COLORS, DIRECTION, EDGE_STYLE, MUTED } from './const.ts'
+import { buildDot } from './dot.ts'
+import { createRenderer } from './render.ts'
+
+const loadSqlite = (...sql: string[]) =>
+  loadSchema(
+    DIALECT.SQLITE,
+    sql.map((text, i) => ({ name: `${String(i).padStart(3, '0')}.sql`, sql: text })),
+  )
+
+const ALL = new Set(['authors', 'books', 'gone', 'fresh', 'publishers', 'imprints', 'wide'])
+
+const WIDE_COLUMNS = Array.from({ length: 12 }, (_, i) => `c${i} TEXT`).join(', ')
+
+const wideTable = (extra: string) =>
+  `CREATE TABLE wide (id INTEGER PRIMARY KEY, ${WIDE_COLUMNS}${extra});`
+
+const createTestRenderer = () =>
+  createRenderer({
+    wasmPath: path.join(
+      path.dirname(createRequire(import.meta.url).resolve('@resvg/resvg-wasm')),
+      'index_bg.wasm',
+    ),
+    fontPaths: [
+      path.resolve(import.meta.dirname, '../../fonts/LiberationSans-Regular.ttf'),
+      path.resolve(import.meta.dirname, '../../fonts/LiberationSans-Bold.ttf'),
+    ],
+  })
+
+let before: Schema
+let after: Schema
+let diff: SchemaDiff
+let dot: string
+
+const draw = (options: Partial<Parameters<typeof buildDot>[0]> = {}) =>
+  buildDot({
+    before,
+    after,
+    diff,
+    selected: ALL,
+    title: 'T',
+    edgeStyle: EDGE_STYLE.ORTHO,
+    direction: DIRECTION.VERTICAL,
+    collapse: true,
+    ...options,
+  })
+
+beforeAll(async () => {
+  before = await loadSqlite(`
+    CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE publishers (id INTEGER PRIMARY KEY);
+    CREATE TABLE books (id INTEGER PRIMARY KEY, price INTEGER, old_col TEXT, title TEXT,
+      author_id INTEGER NOT NULL REFERENCES authors, pub_id INT REFERENCES publishers);
+    CREATE INDEX books_title ON books (title);
+    CREATE TABLE gone (id INTEGER PRIMARY KEY, book_id INT REFERENCES books);
+    ${wideTable('')}`)
+  after = await loadSqlite(`
+    CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE publishers (id INTEGER PRIMARY KEY);
+    CREATE TABLE imprints (id INTEGER PRIMARY KEY);
+    CREATE TABLE books (id INTEGER PRIMARY KEY, price TEXT NOT NULL DEFAULT 0, title TEXT, new_col TEXT,
+      author_id INTEGER NOT NULL REFERENCES authors ON DELETE CASCADE, pub_id INT REFERENCES imprints);
+    CREATE TABLE fresh (id INTEGER PRIMARY KEY, book_id INT NOT NULL UNIQUE REFERENCES books);
+    ${wideTable(', c99 INT')}`)
+  diff = diffSchemas(before, after)
+  dot = draw()
+})
+
+/** The line of a table's node: its label is on one line. */
+const findNodeLine = (text: string, table: string) => {
+  const found = text
+    .split('\n')
+    .find((line) => new RegExp(`<B>([-+] )?${table}\\s*</B>`).test(line))
+  if (!found) {
+    throw new Error(`no node for table ${table}`)
+  }
+
+  return found
+}
+
+/** The HTML of one table node, split into rows; the first is the header. */
+const listRows = (text: string, table: string) => findNodeLine(text, table).split('<TR>').slice(1)
+
+const findRow = (text: string, table: string, column: string) => {
+  const found = listRows(text, table).find(
+    (row) => row.includes(`>${column}<`) || row.includes(`>${column} <`),
+  )
+  if (!found) {
+    throw new Error(`no row for ${table}.${column}`)
+  }
+
+  return found
+}
+
+const findNodeId = (text: string, table: string) =>
+  findNodeLine(text, table).trim().split(' ')[0] ?? ''
+
+const listEdges = (text: string) => text.split('\n').filter((line) => line.includes(' -> '))
+
+describe('buildDot', () => {
+  it('draws the columns of both versions, keeping removed columns where they were', () => {
+    const columns = ['id', 'price', 'old_col', 'title', 'new_col', 'author_id', 'pub_id']
+    const rows = listRows(dot, 'books')
+    const places = columns.map((column) =>
+      rows.findIndex((row) => row.includes(`>${column}<`) || row.includes(`>${column} <`)),
+    )
+
+    // Row 0 is the header. old_col stays between price and title, where it was.
+    expect(places).toEqual([1, 2, 3, 4, 5, 6, 7])
+  })
+
+  it('draws removed in red and added in green, with table headers in the same colour', () => {
+    expect(dot).toMatch(
+      new RegExp(
+        `BGCOLOR="${COLORS.removed.fill}" ALIGN="CENTER"><FONT COLOR="[^"]+"><B>- gone</B>`,
+      ),
+    )
+    expect(dot).toMatch(
+      new RegExp(
+        `BGCOLOR="${COLORS.added.fill}" ALIGN="CENTER"><FONT COLOR="[^"]+"><B>\\+ fresh</B>`,
+      ),
+    )
+    expect(findRow(dot, 'books', 'old_col')).toContain(COLORS.removed.fill)
+    expect(findRow(dot, 'books', 'new_col')).toContain(COLORS.added.fill)
+  })
+
+  it('draws changed columns in yellow with old → new, and "?" for NULL', () => {
+    const price = findRow(dot, 'books', 'price')
+
+    expect(price).toContain(COLORS.changed.fill)
+    expect(price).toContain('INTEGER? → TEXT')
+    expect(price).toContain('DEFAULT — → 0')
+    expect(findRow(dot, 'books', 'title')).toContain('TEXT?')
+    expect(findRow(dot, 'books', 'author_id')).toContain('>INTEGER<')
+  })
+
+  it('marks keys as PK, FK, UQ and IX, numbering keys of the same kind', () => {
+    expect(findRow(dot, 'fresh', 'book_id')).toContain('FK UQ')
+    expect(findRow(dot, 'books', 'author_id')).toContain('>FK1<')
+    expect(findRow(dot, 'books', 'id')).toContain('>PK<')
+  })
+
+  it('mutes unchanged tables and rows', () => {
+    const title = findRow(dot, 'books', 'title')
+
+    expect(title).not.toContain('BGCOLOR')
+    // Muted text uses the node's default colour.
+    expect(title).not.toContain('FONT COLOR')
+    expect(dot).toContain(`fontcolor="${MUTED.text}"`)
+    expect(dot).toContain(`BGCOLOR="${MUTED.header}" ALIGN="CENTER"><B>authors</B>`)
+  })
+
+  it('adds footer rows for removed indexes, referential actions and moved relationships', () => {
+    const books = listRows(dot, 'books').join('')
+
+    expect(books).toContain('- IX (title)')
+    expect(books).toContain('~ FK1 → authors: ON DELETE NO ACTION → CASCADE')
+    expect(books).toMatch(
+      new RegExp(
+        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ FK1`,
+      ),
+    )
+    expect(books).toContain('- FK2 → publishers')
+    expect(books).toContain('+ FK2 → imprints')
+  })
+
+  it('shows the text of partial and expression indexes that the column rows cannot show', async () => {
+    const next = await loadSqlite(
+      'CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, deleted_at TEXT);',
+      `CREATE INDEX users_email ON users (email) WHERE deleted_at IS NULL;
+       CREATE INDEX users_lower ON users (lower(email));`,
+    )
+    const unchanged = buildDot({
+      before: next,
+      after: next,
+      diff: diffSchemas(next, next),
+      selected: new Set(['users']),
+      title: 'T',
+      edgeStyle: EDGE_STYLE.ORTHO,
+      direction: DIRECTION.VERTICAL,
+      collapse: true,
+    })
+
+    expect(unchanged).toContain('IX1* (email) WHERE deleted_at IS NULL')
+    expect(unchanged).toContain('IX2 (lower(email))')
+  })
+
+  it('collapses unchanged non-key columns of large tables', () => {
+    const wide = listRows(dot, 'wide')
+
+    expect(wide.some((row) => row.includes('+12 unchanged columns'))).toBe(true)
+    expect(wide.some((row) => row.includes('>c99<'))).toBe(true)
+    // Keys stay.
+    expect(wide.some((row) => row.includes('>id<'))).toBe(true)
+    expect(draw({ collapse: false })).not.toContain('unchanged column')
+  })
+
+  it('draws another target twice (old dashed red, new green) and the same two tables once in yellow', () => {
+    const books = findNodeId(dot, 'books')
+    const [publishers, imprints, authors] = ['publishers', 'imprints', 'authors'].map((table) =>
+      findNodeId(dot, table),
+    )
+    const findEdges = (from: string, to: string) =>
+      listEdges(dot).filter((line) => line.startsWith(`  ${from} -> ${to} `))
+
+    expect(findEdges(books, publishers ?? '')[0]).toMatch(
+      new RegExp(
+        `arrowtail=crowodot, arrowhead=teeodot, color="${COLORS.removed.line}", penwidth=2.2, style=dashed\\]`,
+      ),
+    )
+    expect(findEdges(books, imprints ?? '')[0]).toMatch(
+      new RegExp(`color="${COLORS.added.line}", penwidth=2.2\\]`),
+    )
+    // ON DELETE changed between the same two tables: one line.
+    expect(findEdges(books, authors ?? '')).toHaveLength(1)
+    expect(findEdges(books, authors ?? '')[0]).toMatch(
+      new RegExp(`color="${COLORS.changed.line}", penwidth=2.2\\]`),
+    )
+    // No names on lines by default.
+    expect(dot).not.toContain('shape=plain, label=<<TABLE BORDER="0"')
+    expect(
+      listEdges(dot)
+        .filter((line) => !line.includes('color='))
+        .every((line) => /^ {2}t\d+ -> t\d+ \[arrowtail=\w+, arrowhead=\w+\];$/.test(line)),
+    ).toBe(true)
+  })
+
+  it('names changed lines through a node when lineLabels is on', () => {
+    const text = draw({ lineLabels: true })
+    const books = findNodeId(text, 'books')
+    const lines = text.split('\n')
+    const named = lines.filter((line) =>
+      new RegExp(`^ {2}${books}_[arc]\\d+ \\[shape=plain`).test(line),
+    )
+
+    expect(named).toHaveLength(3)
+    expect(
+      named.some((line) => /author_id → authors\s*<BR\/>ON DELETE NO ACTION → CASCADE/.test(line)),
+    ).toBe(true)
+    expect(
+      lines.some((line) =>
+        new RegExp(
+          `^ {2}${books} -> ${books}_c\\d+ \\[arrowtail=crowodot, arrowhead=none, color="${COLORS.changed.line}"`,
+        ).test(line),
+      ),
+    ).toBe(true)
+  })
+
+  it('lays out vertically by default and horizontally on request', () => {
+    expect(dot).toMatch(/rankdir=TB/)
+    expect(draw({ direction: DIRECTION.HORIZONTAL })).toMatch(/rankdir=LR/)
+  })
+
+  it('connects boxes with ortho lines, and rows only with curved lines that run horizontally', () => {
+    expect(dot).toMatch(/splines=ortho/)
+    // No ports.
+    expect(listEdges(dot).every((line) => /^ {2}t\d+ -> t\d+ \[/.test(line))).toBe(true)
+
+    const vertical = draw({ edgeStyle: EDGE_STYLE.CURVED })
+
+    expect(vertical).toMatch(/splines=spline/)
+    // Vertical curves connect boxes, or they would loop around them.
+    expect(listEdges(vertical).every((line) => /^ {2}t\d+ -> t\d+ \[/.test(line))).toBe(true)
+
+    const horizontal = draw({ edgeStyle: EDGE_STYLE.CURVED, direction: DIRECTION.HORIZONTAL })
+
+    expect(
+      listEdges(horizontal).every((line) => /^ {2}t\d+:"c\d+e":e -> t\d+:"c\d+w":w \[/.test(line)),
+    ).toBe(true)
+  })
+
+  it('puts lines behind boxes and draws no legend', () => {
+    expect(dot).toMatch(/outputorder=edgesfirst/)
+    expect(dot).toMatch(/nodesep=0.5/)
+    expect(/legend/i.test(dot)).toBe(false)
+  })
+
+  it("follows NOT NULL and uniqueness at the ends of a line (crow's foot)", () => {
+    const line = listEdges(dot).find((l) => l.startsWith(`  ${findNodeId(dot, 'fresh')} -> `))
+
+    expect(line).toMatch(/arrowtail=teeodot, arrowhead=teetee/)
+  })
+
+  it('draws only the selected tables and the lines between them', () => {
+    const text = draw({ selected: new Set(['fresh']) })
+
+    expect(text).not.toContain('<B>authors</B>')
+    expect(listEdges(text)).toHaveLength(0)
+  })
+
+  it('draws a placeholder when no table is selected', () => {
+    expect(draw({ selected: new Set() })).toContain('label="(no tables)"')
+  })
+
+  it('escapes names that would break DOT or HTML labels, and gives wide characters room', async () => {
+    const empty = createEmptySchema(DIALECT.SQLITE)
+    const evil = await loadSqlite(
+      `CREATE TABLE "x<B>y</B>&amp;"" ]; z" ("<TD>" TEXT DEFAULT '</TD></TR>', id INT);`,
+    )
+    const text = buildDot({
+      before: empty,
+      after: evil,
+      diff: diffSchemas(empty, evil),
+      selected: new Set([...evil.tables.keys()].map((key) => key.toLowerCase())),
+      title: 'T "quoted" \\ title',
+      edgeStyle: EDGE_STYLE.ORTHO,
+      direction: DIRECTION.VERTICAL,
+      collapse: true,
+    })
+
+    expect(text).toContain('x&lt;B&gt;y&lt;/B&gt;&amp;amp;&quot; ]; z')
+    expect(text).toContain('label="T \\"quoted\\" \\\\ title"')
+    const renderer = await createTestRenderer()
+
+    expect(renderer.renderSvg(text)).toContain('&lt;TD&gt;')
+  })
+
+  it('adds a space per non-ASCII character to the cell text', async () => {
+    const empty = createEmptySchema(DIALECT.SQLITE)
+    const next = await loadSqlite('CREATE TABLE "表" (id INT);')
+    const text = buildDot({
+      before: empty,
+      after: next,
+      diff: diffSchemas(empty, next),
+      selected: new Set(['表']),
+      title: 'T',
+      edgeStyle: EDGE_STYLE.ORTHO,
+      direction: DIRECTION.VERTICAL,
+      collapse: true,
+    })
+
+    expect(text).toContain('<B>+ 表 </B>')
+  })
+})
