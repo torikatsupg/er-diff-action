@@ -343,4 +343,8 @@ security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 MIT. The bundled Liberation Sans font is under the SIL Open Font License 1.1
 ([`fonts/OFL.txt`](fonts/OFL.txt)). The bundled npm packages keep their own
 licenses (MIT, Apache-2.0 and similar); the license comments esbuild extracted
-are in [`dist/index.js.LEGAL.txt`](dist/index.js.LEGAL.txt).
+are in [`dist/index.js.LEGAL.txt`](dist/index.js.LEGAL.txt). The licenses of the
+WebAssembly and font files (PGlite and PostgreSQL, libpg-query and pg_query,
+resvg, Liberation Sans) are in
+[`dist/THIRD_PARTY_NOTICES.txt`](dist/THIRD_PARTY_NOTICES.txt); the texts that
+the npm packages lack are stored in [`licenses/`](licenses/).
