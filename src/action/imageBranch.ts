@@ -1,5 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import * as core from '@actions/core'
+import { IMAGE_FAILURE } from '../comment/const.ts'
+import type { ImageFailureReason } from '../comment/type.ts'
 import {
   BRANCH_NAME,
   DATE_SEPARATORS,
@@ -13,6 +15,7 @@ import {
   MAX_BRANCH_NAME,
   MAX_PUBLISH_ATTEMPTS,
   PUBLISH_STEP,
+  REF_WRITE,
   RETRY_DELAY_MS,
 } from './const.ts'
 import type {
@@ -20,6 +23,7 @@ import type {
   ImageTarget,
   ImageToPublish,
   Octokit,
+  PublishResult,
   PublishStep,
   Tip,
   TreeEntry,
@@ -45,17 +49,17 @@ export const assertImageBranch = (branch: string, reserved: readonly string[]) =
 }
 
 /**
- * Puts the PNG on the image branch and returns a URL that shows it in a comment. Returns
- * null after a warning when the branch cannot be written (read-only token, branch
- * protection, a branch the action did not make, too many collisions), so the caller can
- * fall back to an artifact. The steps are in docs/design/image-branch.md §3.
+ * Puts the PNG on the image branch and returns a URL that shows it in a comment. When the
+ * branch cannot be written (read-only token, branch protection, a branch the action did
+ * not make, too many collisions) it logs a warning and returns why instead, so the comment
+ * can say what to fix. The steps are in docs/design/image-branch.md §3.
  */
 export const publishImage = async (
   octokit: Octokit,
   target: ImageTarget,
   image: ImageToPublish,
   clock: Clock = SYSTEM_CLOCK,
-) => {
+): Promise<PublishResult> => {
   const path = buildImageFileName(image)
   try {
     const { data: blob } = await octokit.rest.git.createBlob({
@@ -70,28 +74,38 @@ export const publishImage = async (
         await clock.sleep(RETRY_DELAY_MS * (1 + Math.random()))
       }
       const step = await tryPublish(octokit, target, file, clock.now())
-      if (step === PUBLISH_STEP.DONE) {
-        return buildImageUrl(target, path)
-      }
-      if (step === PUBLISH_STEP.NOT_OURS) {
-        return fallBack(
-          `the branch ${target.branch} has commits or files the action did not write. Choose another image-branch or delete that branch.`,
-        )
+      switch (step) {
+        case PUBLISH_STEP.DONE:
+          return { url: buildImageUrl(target, path), failure: null }
+        case PUBLISH_STEP.NOT_OURS:
+          return fail(
+            IMAGE_FAILURE.NOT_OURS,
+            `the branch ${target.branch} has commits or files the action did not write.`,
+          )
+        case PUBLISH_STEP.REFUSED:
+          return fail(
+            IMAGE_FAILURE.REFUSED,
+            `GitHub refused to update the branch ${target.branch} (branch protection or a ruleset).`,
+          )
       }
     }
 
-    return fallBack(
+    return fail(
+      IMAGE_FAILURE.BUSY,
       `the branch ${target.branch} kept changing under other jobs (${MAX_PUBLISH_ATTEMPTS} attempts).`,
     )
   } catch (err) {
     if (!hasHttpStatus(err)) {
       throw err
     }
+    const detail = `writing to the branch ${target.branch} failed (${err.status}: ${err.message}).`
 
-    return fallBack(
-      `writing to the branch ${target.branch} failed (${err.status}: ${err.message}). ` +
-        'The workflow needs "contents: write"; pull requests from forks get a read-only token.',
-    )
+    return err.status === HTTP_STATUS.FORBIDDEN || err.status === HTTP_STATUS.NOT_FOUND
+      ? fail(
+          IMAGE_FAILURE.NO_PERMISSION,
+          `${detail} The workflow needs "contents: write"; pull requests from forks get a read-only token.`,
+        )
+      : fail(IMAGE_FAILURE.ERROR, detail)
   }
 }
 
@@ -114,7 +128,7 @@ const tryPublish = async (
   if (tip === null) {
     const tree = await createTree(octokit, target, [file])
     const commit = await createCommit(octokit, target, tree, [])
-    const isCreated = await isAccepted(
+    const created = await writeRef(
       octokit.rest.git.createRef({
         owner: target.owner,
         repo: target.repo,
@@ -122,8 +136,14 @@ const tryPublish = async (
         sha: commit,
       }),
     )
+    if (created === REF_WRITE.DONE) {
+      return confirm(octokit, target, file)
+    }
+    // 422 also means "already exists": only a branch that appeared meanwhile is worth a retry.
+    const isRace =
+      created === REF_WRITE.UNPROCESSABLE && (await readRefSha(octokit, target)) !== null
 
-    return isCreated ? confirm(octokit, target, file) : PUBLISH_STEP.RETRY
+    return isRace ? PUBLISH_STEP.RETRY : PUBLISH_STEP.REFUSED
   }
   if (!isOurs(tip)) {
     return PUBLISH_STEP.NOT_OURS
@@ -142,7 +162,7 @@ const tryPublish = async (
   const replacement = await createCommit(octokit, target, tree, [])
   // The fast-forward succeeds only if nobody moved the branch since it was read; while the
   // tip has a parent, other jobs wait, so the forced update below cannot drop their images.
-  const isLocked = await isAccepted(
+  const locked = await writeRef(
     octokit.rest.git.updateRef({
       owner: target.owner,
       repo: target.repo,
@@ -151,38 +171,33 @@ const tryPublish = async (
       force: false,
     }),
   )
-  if (!isLocked) {
-    return PUBLISH_STEP.RETRY
-  }
-  await octokit.rest.git.updateRef({
-    owner: target.owner,
-    repo: target.repo,
-    ref: branchRef(target),
-    sha: replacement,
-    force: true,
-  })
+  if (locked !== REF_WRITE.DONE) {
+    // A fast-forward refused while the branch stayed where it was is a rule, not a race.
+    const isRace =
+      locked === REF_WRITE.UNPROCESSABLE && (await readRefSha(octokit, target)) !== tip.sha
 
-  return confirm(octokit, target, file)
+    return isRace ? PUBLISH_STEP.RETRY : PUBLISH_STEP.REFUSED
+  }
+  const replaced = await writeRef(
+    octokit.rest.git.updateRef({
+      owner: target.owner,
+      repo: target.repo,
+      ref: branchRef(target),
+      sha: replacement,
+      force: true,
+    }),
+  )
+
+  return replaced === REF_WRITE.DONE ? confirm(octokit, target, file) : PUBLISH_STEP.REFUSED
 }
 
 const readTip = async (octokit: Octokit, target: ImageTarget): Promise<Tip | null> => {
   const { owner, repo } = target
-  const ref = await octokit.rest.git
-    .getRef({ owner, repo, ref: branchRef(target) })
-    .catch((err: unknown) => {
-      if (hasHttpStatus(err) && err.status === HTTP_STATUS.NOT_FOUND) {
-        return null
-      }
-      throw err
-    })
-  if (ref === null) {
+  const sha = await readRefSha(octokit, target)
+  if (sha === null) {
     return null
   }
-  const { data: commit } = await octokit.rest.git.getCommit({
-    owner,
-    repo,
-    commit_sha: ref.data.object.sha,
-  })
+  const { data: commit } = await octokit.rest.git.getCommit({ owner, repo, commit_sha: sha })
   const { data: tree } = await octokit.rest.git.getTree({ owner, repo, tree_sha: commit.tree.sha })
 
   return {
@@ -239,17 +254,33 @@ const createCommit = async (
   return data.sha
 }
 
-/** False when GitHub refuses the ref update because the ref moved or already exists (422). */
-const isAccepted = async (request: Promise<unknown>) => {
+const readRefSha = async (octokit: Octokit, target: ImageTarget) => {
+  const { owner, repo } = target
+  try {
+    const { data } = await octokit.rest.git.getRef({ owner, repo, ref: branchRef(target) })
+
+    return data.object.sha
+  } catch (err) {
+    if (hasHttpStatus(err) && err.status === HTTP_STATUS.NOT_FOUND) {
+      return null
+    }
+    throw err
+  }
+}
+
+/** Turns the HTTP error of a ref update into a result; the reason goes to the log. */
+const writeRef = async (request: Promise<unknown>) => {
   try {
     await request
 
-    return true
+    return REF_WRITE.DONE
   } catch (err) {
-    if (hasHttpStatus(err) && err.status === HTTP_STATUS.UNPROCESSABLE) {
-      return false
+    if (!hasHttpStatus(err)) {
+      throw err
     }
-    throw err
+    core.info(`GitHub did not update the ref (${err.status}: ${err.message}).`)
+
+    return err.status === HTTP_STATUS.UNPROCESSABLE ? REF_WRITE.UNPROCESSABLE : REF_WRITE.FAILED
   }
 }
 
@@ -284,12 +315,10 @@ const hasExpired = ({ path }: TreeEntry, now: number) => {
 const buildImageUrl = ({ serverUrl, owner, repo, branch }: ImageTarget, path: string) =>
   `${serverUrl}/${owner}/${repo}/raw/${branch}/${path}`
 
-const fallBack = (reason: string) => {
-  core.warning(
-    `The diagram is linked as a workflow artifact instead of shown in the comment: ${reason}`,
-  )
+const fail = (failure: ImageFailureReason, detail: string) => {
+  core.warning(`The comment shows no diagram: ${detail}`)
 
-  return null
+  return { url: null, failure }
 }
 
 const hasHttpStatus = (err: unknown): err is Error & { status: number } =>

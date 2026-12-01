@@ -9,7 +9,7 @@ import {
   GREATER_THAN,
   HEADING,
   IMAGE_BOX,
-  IMAGE_KIND,
+  IMAGE_FAILURE,
   LESS_THAN,
   LINE_BREAKS,
   MARKDOWN_SPECIAL_CHAR,
@@ -20,7 +20,13 @@ import {
   RISK_SHARE,
   SHORT_SHA_LENGTH,
 } from './const.ts'
-import type { ChangesBodyInput, DiagramImage, ErrorBodyInput, FittedList } from './type.ts'
+import type {
+  ChangesBodyInput,
+  DiagramImage,
+  ErrorBodyInput,
+  FittedList,
+  ImageFailure,
+} from './type.ts'
 
 export const buildChangesBody = ({
   marker,
@@ -29,6 +35,7 @@ export const buildChangesBody = ({
   diff,
   risks,
   image,
+  imageFailure,
   omittedReason,
   baseSha,
   headSha,
@@ -43,7 +50,6 @@ export const buildChangesBody = ({
   const head = [
     marker,
     HEADING,
-    IMAGE_KIND,
     '',
     `${dialect} migrations ${patterns.map((p) => `\`${escapeCode(p)}\``).join(', ')}, ` +
       `base \`${baseSha.slice(0, SHORT_SHA_LENGTH)}\` → merge \`${headSha.slice(0, SHORT_SHA_LENGTH)}\`: ` +
@@ -51,7 +57,7 @@ export const buildChangesBody = ({
       (others > 0 ? `, ${others} other object(s) changed.` : '.'),
     '',
   ]
-  const imageLines = [...describeImage(image, omittedReason), '']
+  const imageLines = [...describeImage(image, imageFailure, omittedReason), '']
   const tail = [`<sub>Made by er-diff-action in [this workflow run](${runUrl}).</sub>`]
   const changes = [
     ...tables.flatMap((table) =>
@@ -108,11 +114,16 @@ export const buildErrorBody = ({ marker, side, sha, file, error }: ErrorBodyInpu
   )
 }
 
-const describeImage = (image: DiagramImage | null, omittedReason: string | null) => {
+const describeImage = (
+  image: DiagramImage | null,
+  imageFailure: ImageFailure | null,
+  omittedReason: string | null,
+) => {
   if (image) {
-    return [
-      image.kind === IMAGE_KIND.EMBEDDED ? embedImage(image) : `**[ER diagram](${image.url})**`,
-    ]
+    return [embedImage(image)]
+  }
+  if (imageFailure) {
+    return [describeImageFailure(imageFailure)]
   }
 
   return omittedReason ? [`The diagram was left out: ${escapeMarkdown(omittedReason)}`] : []
@@ -124,6 +135,21 @@ const embedImage = ({ url, width, height }: DiagramImage) => {
   const src = escapeAttribute(url)
 
   return `<a href="${src}"><img src="${src}" alt="ER diagram" width="${Math.max(1, Math.round(width * scale))}" height="${Math.max(1, Math.round(height * scale))}"></a>`
+}
+
+const describeImageFailure = ({ reason, branch }: ImageFailure) => {
+  switch (reason) {
+    case IMAGE_FAILURE.NO_PERMISSION:
+      return 'To show the diagram here, give the workflow `contents: write` permission.'
+    case IMAGE_FAILURE.REFUSED:
+      return `The diagram is missing: GitHub refused to update the branch \`${branch}\` (branch protection or a ruleset).`
+    case IMAGE_FAILURE.NOT_OURS:
+      return `The diagram is missing: the branch \`${branch}\` has files this action did not write. Set another \`image-branch\`.`
+    case IMAGE_FAILURE.BUSY:
+      return `The diagram is missing: other jobs kept changing the branch \`${branch}\`. Re-run the workflow.`
+    case IMAGE_FAILURE.ERROR:
+      return 'The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.'
+  }
 }
 
 const describeOthers = (objects: readonly OtherObject[], verb: string) =>

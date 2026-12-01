@@ -1,14 +1,20 @@
 import type { Risk, SchemaDiff } from '../diff/type.ts'
 import type { Dialect } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { IMAGE_KIND, SIDE, STATE } from './const.ts'
+import type { IMAGE_FAILURE, SIDE, STATE } from './const.ts'
 
 export type State = ValueOf<typeof STATE>
 
 export type Side = ValueOf<typeof SIDE>
 
+export type ImageFailureReason = ValueOf<typeof IMAGE_FAILURE>
+
+export type ImageFailure = {
+  reason: ImageFailureReason
+  branch: string
+}
+
 export type DiagramImage = {
-  kind: ValueOf<typeof IMAGE_KIND>
   url: string
   /** The PNG's own size in pixels. */
   width: number
@@ -37,8 +43,9 @@ export type ChangesBodyInput = {
   patterns: readonly string[]
   diff: SchemaDiff
   risks: readonly Risk[]
-  /** Null when the diagram was left out. */
+  /** Null when the diagram was left out or could not be stored. */
   image: DiagramImage | null
+  imageFailure: ImageFailure | null
   omittedReason: string | null
   baseSha: string
   headSha: string

@@ -74,4 +74,11 @@ export const PUBLISH_STEP = {
   DONE: 'done',
   RETRY: 'retry',
   NOT_OURS: 'not-ours',
+  REFUSED: 'refused',
+} as const
+
+export const REF_WRITE = {
+  DONE: 'done',
+  UNPROCESSABLE: 'unprocessable',
+  FAILED: 'failed',
 } as const

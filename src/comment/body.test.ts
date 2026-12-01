@@ -3,7 +3,7 @@ import { RISK_KIND, STATUS } from '../diff/const.ts'
 import type { Risk, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
 import { DIALECT, OTHER_KIND } from '../schema/const.ts'
 import { buildChangesBody, buildConflictBody, buildErrorBody, buildNoChangesBody } from './body.ts'
-import { IMAGE_KIND, SIDE, STATE } from './const.ts'
+import { IMAGE_FAILURE, SIDE, STATE } from './const.ts'
 import { formatMarker, parseMarker } from './marker.ts'
 
 const KEY = 'a'.repeat(64)
@@ -20,7 +20,6 @@ const SHAS = {
 }
 const IMAGE_URL =
   'https://github.com/o/r/raw/er-diff-images/20261208T100000Z-pr1-default-aaaaaaaaaaaaaaaa.png'
-const ARTIFACT_URL = 'https://github.com/o/r/actions/runs/1/artifacts/10'
 
 const tableDiff = (name: string, status: Status, notes: string[]) =>
   [
@@ -75,11 +74,11 @@ const input = {
   diff,
   risks,
   image: {
-    kind: IMAGE_KIND.EMBEDDED,
     url: IMAGE_URL,
     width: 1600,
     height: 1200,
   },
+  imageFailure: null,
   omittedReason: null,
   ...SHAS,
 }
@@ -88,9 +87,12 @@ describe('buildChangesBody', () => {
   it('starts with the marker and counts the tables by status', () => {
     const body = buildChangesBody(input)
 
-    expect(body.startsWith(marker)).toBe(true)
     expect(parseMarker(body, 'default')?.key).toBe(KEY)
-    expect(body).toContain('sqlite migrations `db/*.sql`, base `bbbbbbb` → merge `ccccccc`: ')
+    expect(
+      body.startsWith(
+        `${marker}\n### ER diagram of schema changes\n\nsqlite migrations \`db/*.sql\`, base \`bbbbbbb\` → merge \`ccccccc\`: `,
+      ),
+    ).toBe(true)
     expect(body).toContain('1 table(s) added, 1 removed, 1 changed.')
   })
 
@@ -106,19 +108,32 @@ describe('buildChangesBody', () => {
     expect(body).not.toMatch(/dashed red|available until/)
   })
 
-  it('links to the artifact when the image could not be put on the branch', () => {
+  it.each([
+    [
+      IMAGE_FAILURE.NO_PERMISSION,
+      'To show the diagram here, give the workflow `contents: write` permission.',
+    ],
+    [
+      IMAGE_FAILURE.REFUSED,
+      'GitHub refused to update the branch `er-diff-images` (branch protection',
+    ],
+    [IMAGE_FAILURE.NOT_OURS, 'the branch `er-diff-images` has files this action did not write.'],
+    [
+      IMAGE_FAILURE.BUSY,
+      'other jobs kept changing the branch `er-diff-images`. Re-run the workflow.',
+    ],
+    [IMAGE_FAILURE.ERROR, 'GitHub returned an error while storing it. Re-run the workflow.'],
+  ])('says in one line what to fix when the image could not be stored (%s)', (reason, text) => {
     const body = buildChangesBody({
       ...input,
-      image: {
-        kind: IMAGE_KIND.LINK,
-        url: ARTIFACT_URL,
-        width: 1600,
-        height: 1200,
-      },
+      image: null,
+      imageFailure: { reason, branch: 'er-diff-images' },
     })
+    const line = body.split('\n').find((l) => l.includes(text))
 
-    expect(body).toContain(`**[ER diagram](${ARTIFACT_URL})**\n`)
+    expect(line).toBeDefined()
     expect(body).not.toContain('<img')
+    expect(body).toContain('**Changes to review**')
   })
 
   it.each([
@@ -132,7 +147,6 @@ describe('buildChangesBody', () => {
       const body = buildChangesBody({
         ...input,
         image: {
-          kind: IMAGE_KIND.EMBEDDED,
           url: IMAGE_URL,
           width,
           height,
@@ -149,7 +163,6 @@ describe('buildChangesBody', () => {
     const body = buildChangesBody({
       ...input,
       image: {
-        kind: IMAGE_KIND.EMBEDDED,
         url: 'https://x/"><script>&',
         width: 10,
         height: 10,

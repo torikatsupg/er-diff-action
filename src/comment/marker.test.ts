@@ -166,9 +166,10 @@ describe('isUpToDate', () => {
     expect(isUpToDate(null, KEY, now)).toBe(false)
   })
 
-  it('is false after an error or a conflict, so the next run retries', () => {
+  it('is false after an error, a conflict or an image that could not be stored, so the next run retries', () => {
     expect(isUpToDate({ ...previous, state: STATE.ERROR }, KEY, now)).toBe(false)
     expect(isUpToDate({ ...previous, state: STATE.CONFLICT }, KEY, now)).toBe(false)
+    expect(isUpToDate({ ...previous, state: STATE.NO_IMAGE, expires: null }, KEY, now)).toBe(false)
   })
 })
 

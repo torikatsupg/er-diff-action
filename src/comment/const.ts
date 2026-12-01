@@ -3,14 +3,18 @@ export const STATE = {
   OK: 'ok',
   NO_CHANGE: 'nochange',
   OVERSIZE: 'oversize',
+  NO_IMAGE: 'noimage',
   ERROR: 'error',
   CONFLICT: 'conflict',
 } as const
 
-/** How the comment shows the diagram: inline from the image branch, or as a link to an artifact. */
-export const IMAGE_KIND = {
-  EMBEDDED: 'embedded',
-  LINK: 'link',
+/** Why the image could not be stored on the image branch; the comment says what to fix. */
+export const IMAGE_FAILURE = {
+  NO_PERMISSION: 'no-permission',
+  REFUSED: 'refused',
+  NOT_OURS: 'not-ours',
+  BUSY: 'busy',
+  ERROR: 'error',
 } as const
 
 /**

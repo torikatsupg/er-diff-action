@@ -1,4 +1,5 @@
 import type * as github from '@actions/github'
+import type { ImageFailureReason } from '../comment/type.ts'
 import type { Direction, EdgeStyle, Scope } from '../diagram/type.ts'
 import type { Order } from '../git/type.ts'
 import type { Dialect } from '../schema/type.ts'
@@ -28,14 +29,6 @@ export type CommentTarget = {
   owner: string
   repo: string
   issueNumber: number
-}
-
-export type UploadOptions = {
-  path: string
-  retentionDays: number
-  rootDir: string
-  repoUrl: string
-  runId: number
 }
 
 export type ImageTarget = {
@@ -83,3 +76,7 @@ export type Tip = {
 }
 
 export type PublishStep = ValueOf<typeof PUBLISH_STEP>
+
+export type PublishResult =
+  | { url: string; failure: null }
+  | { url: null; failure: ImageFailureReason }

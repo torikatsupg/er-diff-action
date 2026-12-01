@@ -33,7 +33,7 @@ inputs:
     required: false
     default: '40000000'
   retention-days:
-    description: Days to keep the PNG. A later run removes it from the image branch afterwards; an artifact is deleted by GitHub.
+    description: Days to keep the PNG on the image branch. The first run after that removes it.
     required: false
     default: '7'
   direction:
@@ -53,7 +53,7 @@ inputs:
     required: false
     default: default
   image-branch:
-    description: 'Branch the action keeps the PNGs on, so the comment can show the diagram. The action creates it and replaces its history on every write, so do not point it at a branch with other content. Needs the permission contents: write; without it, the diagram is linked as a workflow artifact.'
+    description: 'Branch the action keeps the PNGs on, so the comment can show the diagram. The action creates it and replaces its history on every write, so do not point it at a branch with other content. Needs the permission contents: write; without it, the comment has no diagram.'
     required: false
     default: er-diff-images
   github-token:
@@ -68,7 +68,7 @@ outputs:
   risky-changes:
     description: Number of changes listed for review.
   image-url:
-    description: URL of the PNG (on the image branch, or the artifact), when the diagram was drawn.
+    description: URL of the PNG on the image branch, when the diagram was drawn and stored.
   comment-url:
     description: URL of the pull request comment, when one was written.
 runs:

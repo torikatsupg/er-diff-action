@@ -1,10 +1,6 @@
-import { mkdir, writeFile } from 'node:fs/promises'
-import path from 'node:path'
 import * as core from '@actions/core'
 import * as github from '@actions/github'
-import { uploadImage } from './action/artifact.ts'
 import { findComment, writeComment } from './action/comment.ts'
-import { INPUT_DEFAULT } from './action/const.ts'
 import { assertImageBranch, publishImage } from './action/imageBranch.ts'
 import { readInputs } from './action/inputs.ts'
 import {
@@ -13,7 +9,7 @@ import {
   buildErrorBody,
   buildNoChangesBody,
 } from './comment/body.ts'
-import { FORMAT, IMAGE_KIND, SHORT_SHA_LENGTH, SIDE, STATE } from './comment/const.ts'
+import { FORMAT, SHORT_SHA_LENGTH, SIDE, STATE } from './comment/const.ts'
 import { buildExpiry, formatMarker, isUpToDate, parseMarker } from './comment/marker.ts'
 import type { Side } from './comment/type.ts'
 import { buildDot } from './diagram/dot.ts'
@@ -212,10 +208,8 @@ export const run = async (assets: RendererAssets) => {
     if (width * height > inputs.maxPixels) {
       return omit(`it would be ${width} × ${height} pixels (max-pixels: ${inputs.maxPixels}).`)
     }
-    const png = renderer.renderPng(svg)
-    // The artifact may be kept for less time if the repository's own limit is lower.
     const expires = buildExpiry(inputs.retentionDays)
-    const embeddedUrl = await publishImage(
+    const { url, failure } = await publishImage(
       octokit,
       {
         owner,
@@ -224,42 +218,31 @@ export const run = async (assets: RendererAssets) => {
         serverUrl: context.serverUrl,
       },
       {
-        png,
+        png: renderer.renderPng(svg),
         pullNumber: pr.number,
         id,
         key,
         expires,
       },
     )
-    const image = embeddedUrl
-      ? { kind: IMAGE_KIND.EMBEDDED, url: embeddedUrl, width, height }
-      : { kind: IMAGE_KIND.LINK, url: await uploadArtifact(png), width, height }
-    core.setOutput('image-url', image.url)
+    if (url === null) {
+      return {
+        image: null,
+        imageFailure: { reason: failure, branch: inputs.imageBranch },
+        omittedReason: null,
+        expires: null,
+      }
+    }
+    core.setOutput('image-url', url)
 
     return {
-      image,
+      image: { url, width, height },
+      imageFailure: null,
       omittedReason: null,
       expires,
     }
   }
-  const uploadArtifact = async (png: Uint8Array) => {
-    const outDir = path.join(process.env.RUNNER_TEMP || cwd, `er-diff-action-${id}`)
-    await mkdir(outDir, { recursive: true })
-    const firstAttempt = 1
-    const attempt = Number(process.env.GITHUB_RUN_ATTEMPT || firstAttempt)
-    const suffix = `${id === INPUT_DEFAULT.ID ? '' : `-${id}`}${attempt > firstAttempt ? `-attempt${attempt}` : ''}`
-    const file = path.join(outDir, `er-diff${suffix}.png`)
-    await writeFile(file, png)
-
-    return uploadImage({
-      path: file,
-      retentionDays: inputs.retentionDays,
-      rootDir: outDir,
-      repoUrl,
-      runId: context.runId,
-    })
-  }
-  const { image, omittedReason, expires } = await drawDiagram()
+  const { image, imageFailure, omittedReason, expires } = await drawDiagram()
   if (omittedReason) {
     core.info(`The diagram was left out: ${omittedReason}`)
   }
@@ -267,7 +250,7 @@ export const run = async (assets: RendererAssets) => {
   const marker = formatMarker({
     id,
     key,
-    state: image ? STATE.OK : STATE.OVERSIZE,
+    state: image ? STATE.OK : imageFailure ? STATE.NO_IMAGE : STATE.OVERSIZE,
     expires,
   })
   const body = buildChangesBody({
@@ -277,6 +260,7 @@ export const run = async (assets: RendererAssets) => {
     diff,
     risks,
     image,
+    imageFailure,
     omittedReason,
     baseSha,
     headSha,
@@ -288,6 +272,7 @@ export const run = async (assets: RendererAssets) => {
 
 const omit = (omittedReason: string) => ({
   image: null,
+  imageFailure: null,
   omittedReason,
   expires: null,
 })

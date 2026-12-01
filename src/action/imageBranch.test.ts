@@ -23,7 +23,14 @@ const httpError = (status: number, message: string) => Object.assign(new Error(m
 const createFakeRepo = (now: () => number) => {
   const trees = new Map<string, FakeEntry[]>()
   const commits = new Map<string, FakeCommit>()
-  const state = { ref: null as string | null, refuseFastForward: false, count: 0 }
+  const state = {
+    ref: null as string | null,
+    count: 0,
+    /** Refuse every write of this kind, as branch protection or a ruleset would. */
+    refuse: null as 'create' | 'fast-forward' | 'force' | null,
+    /** Move the branch just before each fast-forward, as a busy neighbour would. */
+    isCrowded: false,
+  }
   const nextSha = () => (++state.count).toString(16).padStart(40, '0')
   const isAncestor = (ancestor: string, sha: string): boolean =>
     sha === ancestor ||
@@ -72,8 +79,8 @@ const createFakeRepo = (now: () => number) => {
     },
     createRef: async ({ sha }: { sha: string }) => {
       await setImmediate()
-      if (state.ref !== null) {
-        throw httpError(422, 'Reference already exists')
+      if (state.ref !== null || state.refuse === 'create') {
+        throw httpError(422, 'Reference already exists or is not allowed')
       }
       state.ref = sha
     },
@@ -82,7 +89,18 @@ const createFakeRepo = (now: () => number) => {
       if (state.ref === null) {
         throw httpError(422, 'Reference does not exist')
       }
-      if (!force && (state.refuseFastForward || !isAncestor(state.ref, sha))) {
+      if (state.refuse === (force ? 'force' : 'fast-forward')) {
+        throw httpError(422, 'Repository rule violations found')
+      }
+      if (!force && state.isCrowded) {
+        const current = commits.get(state.ref)
+        const moved = nextSha()
+        if (current) {
+          commits.set(moved, { ...current, parents: [] })
+        }
+        state.ref = moved
+      }
+      if (!force && !isAncestor(state.ref, sha)) {
         throw httpError(422, 'Update is not a fast forward')
       }
       state.ref = sha
@@ -193,8 +211,9 @@ describe('publishImage', () => {
     const clock = createClock(START)
     const repo = createFakeRepo(clock.now)
 
-    const url = await publishImage(repo.octokit, TARGET, image('sqlite'), clock)
+    const { url, failure } = await publishImage(repo.octokit, TARGET, image('sqlite'), clock)
 
+    expect(failure).toBeNull()
     expect(url).toBe(
       'https://github.com/o/r/raw/er-diff-images/20261208T000000Z-pr3-sqlite-aaaaaaaaaaaaaaaa.png',
     )
@@ -226,11 +245,11 @@ describe('publishImage', () => {
     const repo = createFakeRepo(clock.now)
     const ids = ['a', 'b', 'c', 'd', 'e']
 
-    const urls = await Promise.all(
+    const results = await Promise.all(
       ids.map((id) => publishImage(repo.octokit, TARGET, image(id), clock)),
     )
 
-    expect(urls.every((url) => url !== null)).toBe(true)
+    expect(results.map((result) => result.failure)).toEqual(ids.map(() => null))
     expect(repo.tip()?.parents).toEqual([])
     expect(repo.tip()?.files.toSorted()).toEqual(
       ids.map((id) => `20261208T000000Z-pr3-${id}-aaaaaaaaaaaaaaaa.png`),
@@ -313,9 +332,9 @@ describe('publishImage', () => {
     repo.lockDirectly()
     clock.time += 1000
 
-    const url = await publishImage(repo.octokit, TARGET, image('second'), clock)
+    const { failure } = await publishImage(repo.octokit, TARGET, image('second'), clock)
 
-    expect(url).not.toBeNull()
+    expect(failure).toBeNull()
     // Checked at +1 s and +31 s (still locked), then taken over at +61 s.
     expect(clock.sleeps).toBe(2)
     expect(repo.tip()?.parents).toEqual([])
@@ -342,28 +361,63 @@ describe('publishImage', () => {
     )
     const before = repo.state.ref
 
-    expect(await publishImage(repo.octokit, TARGET, image('x'), clock)).toBeNull()
+    expect(await publishImage(repo.octokit, TARGET, image('x'), clock)).toEqual({
+      url: null,
+      failure: 'not-ours',
+    })
     expect(repo.state.ref).toBe(before)
   })
 
-  it('returns null when the token cannot write, as for pull requests from forks', async () => {
+  it.each([
+    [403, 'no-permission'],
+    [404, 'no-permission'],
+    [500, 'error'],
+  ])(
+    'reports %i from GitHub as %s, as for the read-only token of a fork',
+    async (status, failure) => {
+      const clock = createClock(START)
+      const repo = createFakeRepo(clock.now)
+      repo.git.createBlob = async () => {
+        throw httpError(status, 'Resource not accessible by integration')
+      }
+
+      expect(await publishImage(repo.octokit, TARGET, image('x'), clock)).toEqual({
+        url: null,
+        failure,
+      })
+      expect(repo.state.ref).toBeNull()
+    },
+  )
+
+  it.each([
+    ['create', false],
+    ['fast-forward', true],
+    ['force', true],
+  ] as const)('reports a refused %s at once instead of retrying', async (refuse, hasBranch) => {
     const clock = createClock(START)
     const repo = createFakeRepo(clock.now)
-    repo.git.createBlob = async () => {
-      throw httpError(403, 'Resource not accessible by integration')
+    if (hasBranch) {
+      await publishImage(repo.octokit, TARGET, image('first'), clock)
     }
+    repo.state.refuse = refuse
 
-    expect(await publishImage(repo.octokit, TARGET, image('x'), clock)).toBeNull()
-    expect(repo.state.ref).toBeNull()
+    expect(await publishImage(repo.octokit, TARGET, image('second'), clock)).toEqual({
+      url: null,
+      failure: 'refused',
+    })
+    expect(clock.sleeps).toBe(0)
   })
 
   it('gives up after a bounded number of collisions', async () => {
     const clock = createClock(START)
     const repo = createFakeRepo(clock.now)
     await publishImage(repo.octokit, TARGET, image('first'), clock)
-    repo.state.refuseFastForward = true
+    repo.state.isCrowded = true
 
-    expect(await publishImage(repo.octokit, TARGET, image('second'), clock)).toBeNull()
+    expect(await publishImage(repo.octokit, TARGET, image('second'), clock)).toEqual({
+      url: null,
+      failure: 'busy',
+    })
     expect(clock.sleeps).toBe(9)
   })
 
