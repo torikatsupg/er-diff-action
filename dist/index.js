@@ -32794,7 +32794,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 12;
+var FORMAT = 13;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -33253,7 +33253,7 @@ var buildNodes = (after, tableDiffs, selected, collapse, names) => {
             after: after2,
             diff,
             rows,
-            visible: listVisibleRows(rows, labelsBefore, labelsAfter, collapse, names),
+            visible: listVisibleRows(rows, diff, labelsBefore, labelsAfter, collapse, names),
             labelsBefore,
             labelsAfter,
             id: `t${i2}`
@@ -33292,9 +33292,9 @@ var mergeColumns = (table, tableDiff, names) => {
     { rows, previous: -1 }
   ).rows;
 };
-var listVisibleRows = (rows, labelsBefore, labelsAfter, collapse, names) => {
+var listVisibleRows = (rows, tableDiff, labelsBefore, labelsAfter, collapse, names) => {
   const all = new Set(rows.map((_3, i2) => i2));
-  if (!collapse || rows.length <= COLLAPSE_ABOVE) {
+  if (!collapse || tableDiff && rows.length <= COLLAPSE_ABOVE) {
     return all;
   }
   const isKey = (labels) => (labels ?? []).some((label) => !label.startsWith(KEY_LABEL.INDEX));

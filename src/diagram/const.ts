@@ -67,7 +67,7 @@ export const ELLIPSIS = '...'
 /** The diagram is left out when its PNG would have more pixels (width × height) than this. */
 export const MAX_PIXELS = 40_000_000
 
-/** Tables with more columns than this show only changed and key columns when collapsing. */
+/** Changed tables with more columns than this show only changed and key columns when collapsing. */
 export const COLLAPSE_ABOVE = 8
 
 /** Collapsing is worth a "+N unchanged columns" row only when it hides at least this many columns. */
