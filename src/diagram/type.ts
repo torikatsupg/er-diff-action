@@ -21,7 +21,6 @@ export type DotOptions = {
   edgeStyle: EdgeStyle
   direction: Direction
   collapse: boolean
-  lineLabels?: boolean
 }
 
 export type RendererAssets = {
@@ -64,8 +63,6 @@ export type TableNode = {
   labelsBefore: KeyLabels | null
   labelsAfter: KeyLabels | null
   id: string
-  /** Counter for the name nodes of this table's changed relationships. */
-  lineLabelCount: number
 }
 
 /** A relationship to draw: the foreign key, the version it belongs to, and how it changed. */
@@ -76,12 +73,9 @@ export type EdgePlan = {
   table: Table
   fk: ForeignKey
   status: Status | undefined
-  /** For "changed": what changed, as "old → new". */
-  what: readonly string[]
 }
 
 export type EdgeOptions = {
   isOrtho: boolean
   isVertical: boolean
-  hasLineLabels: boolean
 }

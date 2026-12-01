@@ -37,8 +37,8 @@ import type { DotOptions, EdgeOptions, EdgePlan, PortSide, Row, TableNode } from
  * columns take part.
  *
  * Tables point up (vertical) or left (horizontal) to the tables they reference.
- * Without lineLabels, a change to a relationship is only written under the child
- * table's columns, not on the line.
+ * A change to a relationship is only written under the child table's columns,
+ * not on the line.
  */
 export const buildDot = ({
   before,
@@ -49,7 +49,6 @@ export const buildDot = ({
   edgeStyle,
   direction,
   collapse,
-  lineLabels = false,
 }: DotOptions) => {
   useDialect(after.dialect)
   const nodes = buildNodes(before, after, diff.tables, selected, collapse)
@@ -57,7 +56,6 @@ export const buildDot = ({
   const options = {
     isOrtho: edgeStyle === EDGE_STYLE.ORTHO,
     isVertical: direction === DIRECTION.VERTICAL,
-    hasLineLabels: lineLabels,
   }
   const plans = nodeList.flatMap((node) => planEdges(node, before, after))
   // Unchanged relationships first; with outputorder=edgesfirst all lines go behind the boxes.
@@ -127,7 +125,6 @@ const buildNodes = (
             labelsBefore,
             labelsAfter,
             id: `t${i}`,
-            lineLabelCount: 0,
           },
         ],
       ]
@@ -222,7 +219,6 @@ const planRemovedEdges = (child: TableNode, table: Table, schema: Schema) =>
       table,
       fk,
       status: STATUS.REMOVED,
-      what: [],
     }),
   )
 
@@ -236,7 +232,6 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
         table,
         fk,
         status: STATUS.CHANGED,
-        what: change.what,
       }
     }
     const isAdded = child.diff?.relations.added.includes(fk)
@@ -247,20 +242,18 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
       table,
       fk,
       status: isAdded ? STATUS.ADDED : undefined,
-      what: [],
     }
   })
 
 /**
  * One line, or null when the table it points at is not drawn. A relationship that
- * changed is drawn through a small node that holds its name when lineLabels is on;
- * otherwise it is a coloured line: dashed red (old) and green (new) when it points at
+ * changed is a coloured line: dashed red (old) and green (new) when it points at
  * another table, one yellow line when it still connects the same two tables.
  */
 const drawEdge = (
-  { child, schema, table, fk, status, what }: EdgePlan,
+  { child, schema, table, fk, status }: EdgePlan,
   nodes: Map<string, TableNode>,
-  { isOrtho, isVertical, hasLineLabels }: EdgeOptions,
+  { isOrtho, isVertical }: EdgeOptions,
 ) => {
   const parentTable = findTable(schema.tables, fk.refTable)
   const parent = parentTable && nodes.get(nameKey(parentTable.name))
@@ -284,44 +277,19 @@ const drawEdge = (
   if (!status) {
     return `  ${from} -> ${to} [${tail}, ${head}];`
   }
-  const color = COLORS[status].line
   const style = [
-    `color="${color}"`,
+    `color="${COLORS[status].line}"`,
     'penwidth=2.2',
     ...(status === STATUS.REMOVED ? ['style=dashed'] : []),
   ].join(', ')
-  if (!hasLineLabels) {
-    return `  ${from} -> ${to} [${tail}, ${head}, ${style}];`
-  }
-  // Graphviz places nodes so they never overlap, whereas edge labels (and
-  // xlabels) can end up under a box with ortho lines and rankdir=LR. The line
-  // passes behind the name's white background.
-  const label = `${child.id}_${status.charAt(0)}${child.lineLabelCount}`
-  child.lineLabelCount += 1
-  const details = status === STATUS.CHANGED ? what : listActions(fk)
 
-  return [
-    `  ${label} [shape=plain, label=<${drawEdgeLabel(fk, color, details)}>];`,
-    `  ${from} -> ${label} [${tail}, arrowhead=none, ${style}];`,
-    `  ${label} -> ${to} [arrowtail=none, ${head}, ${style}];`,
-  ].join('\n')
+  return `  ${from} -> ${to} [${tail}, ${head}, ${style}];`
 }
 
 const drawPort = (node: TableNode, column: string | undefined, side: PortSide) => {
   const index = node.rows.findIndex((row) => isSameName(row.name, column ?? ''))
 
   return index >= 0 && node.visible.has(index) ? `:"c${index}${side}":${side}` : ''
-}
-
-const drawEdgeLabel = (fk: ForeignKey, color: string, details: readonly string[]) => {
-  const text = [`${fk.columns.join(', ')} → ${fk.refTable}`, ...details]
-    .map((line) => escapeHtml(truncate(line)))
-    .join('<BR/>')
-
-  return (
-    '<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white">' +
-    `<TR><TD><FONT POINT-SIZE="9" COLOR="${color}">${text}</FONT></TD></TR></TABLE>`
-  )
 }
 
 /**

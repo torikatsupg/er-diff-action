@@ -225,33 +225,12 @@ describe('buildDot', () => {
     expect(findEdges(books, authors ?? '')[0]).toMatch(
       new RegExp(`color="${COLORS.changed.line}", penwidth=2.2\\]`),
     )
-    // No names on lines by default.
+    // Lines carry no names.
     expect(dot).not.toContain('shape=plain, label=<<TABLE BORDER="0"')
     expect(
       listEdges(dot)
         .filter((line) => !line.includes('color='))
         .every((line) => /^ {2}t\d+ -> t\d+ \[arrowtail=\w+, arrowhead=\w+\];$/.test(line)),
-    ).toBe(true)
-  })
-
-  it('names changed lines through a node when lineLabels is on', () => {
-    const text = draw({ lineLabels: true })
-    const books = findNodeId(text, 'books')
-    const lines = text.split('\n')
-    const named = lines.filter((line) =>
-      new RegExp(`^ {2}${books}_[arc]\\d+ \\[shape=plain`).test(line),
-    )
-
-    expect(named).toHaveLength(3)
-    expect(
-      named.some((line) => /author_id → authors\s*<BR\/>ON DELETE NO ACTION → CASCADE/.test(line)),
-    ).toBe(true)
-    expect(
-      lines.some((line) =>
-        new RegExp(
-          `^ {2}${books} -> ${books}_c\\d+ \\[arrowtail=crowodot, arrowhead=none, color="${COLORS.changed.line}"`,
-        ).test(line),
-      ),
     ).toBe(true)
   })
 
