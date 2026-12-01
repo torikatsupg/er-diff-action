@@ -15,7 +15,9 @@ export const buildSchema = (
   useDialect(dialect)
   const sorted = [...tables].sort((a, b) => compareNames(a.name, b.name))
   const entries = sorted.map((t): [string, Table] => {
-    const indexes = [...t.indexes].sort((a, b) => compareNames(sortKeyOfIndex(a), sortKeyOfIndex(b)))
+    const indexes = [...t.indexes].sort((a, b) =>
+      compareNames(sortKeyOfIndex(a), sortKeyOfIndex(b)),
+    )
     const foreignKeys = [...t.foreignKeys].sort((a, b) =>
       compareNames(
         nameKey(`${a.columns.join(',')}|${a.refTable}`),
