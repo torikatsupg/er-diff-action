@@ -160,6 +160,11 @@ describe('diffSchemas', () => {
       [sqlForMove(TO_ORGANIZATIONS, plainStores), sqlForMove(TO_STORES, plainStores)],
       // The new key leaves out the old key's column.
       [sqlForMove(TO_ORGANIZATIONS), sqlForMove('FOREIGN KEY (store_id) REFERENCES stores (id)')],
+      // The added column allows NULL, and a NULL skips the new key's check.
+      [
+        sqlForMove(TO_ORGANIZATIONS),
+        sqlForMove(TO_STORES).replace('store_id TEXT NOT NULL', 'store_id TEXT'),
+      ],
       // Another key is removed too, so which one moved is a guess.
       [
         sqlForMove(`${TO_ORGANIZATIONS}, FOREIGN KEY (created_by) REFERENCES users (id)`),

@@ -314,7 +314,7 @@ const diffRelations = (
       isAloneToTable(o, same.removed) &&
       isAloneToTable(n, same.added),
   )
-  const moved = findMove(alone.removed, alone.added, afterTables, names)
+  const moved = findMove(after, alone.removed, alone.added, afterTables, names)
   const removed = alone.removed.filter((old) => !moved.some((m) => m.before === old))
   const added = alone.added.filter((n) => !moved.some((m) => m.after === n))
   const changed = [...same.pairs, ...alone.pairs].map(
@@ -383,11 +383,13 @@ const describeLine = (table: Table, fk: ForeignKey, names: NameRules) => {
 
 /**
  * The foreign key moved to another parent: the only one removed and the only one
- * added, the new key holds all the old key's columns, and the new parent's own foreign
- * key takes those columns on to the old parent. Every row then still reaches the old
- * parent through the new one, so the old line tells nothing the new line does not.
+ * added, the new key holds all the old key's columns, the columns it adds are NOT
+ * NULL, and the new parent's own foreign key takes the old columns on to the old
+ * parent. Every row then still reaches the old parent through the new one, so the old
+ * line tells nothing the new line does not.
  */
 const findMove = (
+  after: Table,
   removed: readonly ForeignKey[],
   added: readonly ForeignKey[],
   afterTables: Map<string, Table>,
@@ -410,8 +412,14 @@ const findMove = (
   const isCarriedOn = (fk: ForeignKey) =>
     names.isSame(fk.refTable, old.refTable) &&
     toPairs(fk.columns, fk.refColumns) === toPairs(carried, old.refColumns)
+  // A NULL in any column of a key skips its check (MATCH SIMPLE), so a nullable
+  // added column would let a row escape the old parent.
+  const areAddedNotNull = now.columns
+    .filter((column) => !old.columns.some((c) => names.isSame(c, column)))
+    .every((column) => after.columns.some((c) => names.isSame(c.name, column) && c.notNull))
   const isMove =
     carried.length === old.columns.length &&
+    areAddedNotNull &&
     (names.findTable(afterTables, now.refTable)?.foreignKeys.some(isCarriedOn) ?? false)
 
   return isMove ? [{ before: old, after: now }] : []

@@ -18,6 +18,7 @@ Dependencies run in one direction: `index.ts → run.ts → github, git, comment
 
 - `src/schema` runs the migrations on a database and reads the result into a common shape (`src/schema/type.ts`). `createNameRules` in `src/schema/name.ts` says how a dialect compares names. A module that compares names creates the rules from the schema's dialect and passes them to the helpers that need them; nothing keeps the dialect in module state.
 - `src/diff` compares two schemas and finds the changes and the risky changes. A `TableDiff` and a `ColumnDiff` hold both versions of what they compare, so their users do not look the tables and columns up again. It decides whether a column's keys changed (`buildKeySignature`) but knows nothing about how keys or relationships are drawn.
+  - `diffRelations` in `src/diff/diff.ts` pairs the foreign keys of a table on both sides, in this order: unchanged; the same constraint changed (same name, or unnamed with the same columns, to the same table); the only one on each side to a table. Then the only one removed and the only one added are a move (`relations.moved`) when the new key holds all the old key's columns, every column it adds is NOT NULL in the head, and the new parent's own foreign key takes the old columns, with the same referenced columns, on to the old parent. Every row then still reaches the old parent, so the diagram draws only the new line. Anything else is a key removed and one added.
   - `compareMigrations` in `src/diff/compare.ts` is the whole comparison: it applies each side's migrations, matches renamed tables, diffs the schemas and finds the risks. A migration that fails to apply comes back as a `COMPARISON.FAILED` result with its side instead of being thrown. `src/run.ts` and `scripts/renderLocal.ts` both use it.
 - `src/diagram` chooses what the diagram covers, builds the DOT, and renders it to PNG. It owns everything about how the diagram looks, including the crow's foot arrow shapes (`SYMBOL`) and the key markers in the boxes (`KEY_LABEL`, `buildKeyLabels`).
   - `planDiagram` in `src/diagram/diagram.ts` returns the DOT, or why the diagram is left out (no table to draw, more than `max-tables`). `renderDiagram` returns the PNG with its size, or why it is left out (more than `MAX_PIXELS`). Each result carries a `kind` from `DIAGRAM`.
@@ -39,7 +40,7 @@ A failed migration is one branch: it publishes the error comment and then fails 
 
 - A change that makes an existing column NOT NULL is reported even when it has a default value. A default value does not fill the NULLs in existing rows.
 - A change of the primary key (the set of columns changes) is reported.
-- A foreign key whose columns changed is reported as an added foreign key, even when the diagram draws it as one changed line. Existing rows may not satisfy the new columns.
+- A foreign key whose columns changed is reported as an added foreign key, even when the diagram draws it as one changed line or as a moved one. Existing rows may not satisfy the new columns.
 - A change to the definition of things the diagram does not draw, such as CHECK constraints, views, and triggers, is reported.
 
 ## 4. Out of scope
