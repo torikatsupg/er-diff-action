@@ -144,7 +144,7 @@ export type SqliteTable = {
 }
 
 export type SqliteQueries = {
-  sqlOf: StatementSync
+  sqlByName: ReadonlyMap<string, string | null>
   tableInfo: StatementSync
   foreignKeyList: StatementSync
   indexList: StatementSync

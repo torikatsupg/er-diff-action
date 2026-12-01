@@ -26,13 +26,13 @@ The WebAssembly is loaded on first use, so a SQLite run does not compile it. `sc
 
 `node:sqlite` prepares the rest of the migration, and `sourceSQL` tells where the first statement ends. `runStatements` in `src/schema/sqlite.ts` repeats this, checks each statement for ATTACH and VACUUM INTO (TM1 of DESIGN-0001), and runs it.
 
-SQLite prepares a statement only on the schema that the statements before it built. So `findSqliteRenames` runs all migrations of the pull request side again, and splits only the touched ones that spell RENAME. `findRenames` takes all migrations and the names of the touched ones for this.
+SQLite prepares a statement only on the schema that the statements before it built. So `loadSqlite` finds the renames while it loads the pull request side, and each migration runs once. `loadMigrations` passes it the names of the touched migrations, and it splits only the touched ones that spell RENAME. The others run whole.
 
-`findSqliteRenames` reads the columns of every table after each statement. If exactly one table is gone and one is new, the statement renamed a table. If the tables are the same and one column of one table has another name in the same place, it renamed a column. Adding, dropping or rebuilding changes more than that.
+SQL keywords cannot be escaped, so a statement that does not spell RENAME renames nothing. `loadSqlite` reads the columns of every table only before and after each statement that does. If exactly one table is gone and one is new, the statement renamed a table. If the tables are the same and one column of one table has another name in the same place, it renamed a column. Adding, dropping or rebuilding changes more than that. A ROLLBACK that brings back a dropped table or column is not read, so it is not taken for a rename.
 
 ## 4. Applying renames
 
-`findRenames` joins the renames of both dialects in order. A table or column renamed twice is one rename from its first to its last name. A column rename keeps the name its table had in the base, also when the table is renamed later. Renames are never guessed from similar names or types.
+`joinRenames` joins the renames of both dialects in order. A table or column renamed twice is one rename from its first to its last name. A column rename keeps the name its table had in the base, also when the table is renamed later. Renames are never guessed from similar names or types.
 
 `filterEffectiveRenames` keeps a rename only when the two schemas explain it: the old name exists only in the base and the new name only in the head. A column renamed in a table that the pull request created, such as the copy in SQLite's create, copy, drop and rename of a table, is not a rename of a base column.
 
@@ -42,7 +42,7 @@ The column renames kept start from a base column and end on a name the base does
 
 Each rename runs as one statement. PostgreSQL builds it with `format('%I')` and bound parameters, from the table found by its display name. A rename the database refuses on the base is left out, and the column stays a removed and an added one.
 
-SQLite writes the new name into the views, triggers and CHECK constraints it rewrites quoted when the rename quoted it, in any quote style, and keeps it quoted after that. So `findSqliteRenames` records whether the rename statement quoted the new name (`isLastNameQuoted`), and a chain is quoted when any of its renames was.
+SQLite writes the new name into the views, triggers and CHECK constraints it rewrites quoted when the rename quoted it, in any quote style, and keeps it quoted after that. So `loadSqlite` records whether the rename statement quoted the new name (`isLastNameQuoted`), and a chain is quoted when any of its renames was.
 
 On the base, SQLite gets the table and old names double-quoted with `"` doubled. The new name goes in quoted when the migrations quoted it, and bare only when it is also all identifier characters (`SQLITE_PLAIN_NAME`).
 

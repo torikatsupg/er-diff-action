@@ -63,7 +63,7 @@ export const QUALIFIED_SEPARATOR = '.'
 export const SQLITE_INDEX_WHERE = /\bWHERE\b([\s\S]*)$/i
 export const TRAILING_SEMICOLON = /;$/
 
-/** The kinds of rename a migration can make (findRenames). */
+/** The kinds of rename a migration can make (joinRenames). */
 export const RENAME_KIND = {
   TABLE: 'table',
   COLUMN: 'column',

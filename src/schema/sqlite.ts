@@ -47,11 +47,16 @@ type Row = Record<string, SQLOutputValue>
 
 /**
  * `renames` are column renames run after the migrations, so SQLite rewrites the
- * keys, foreign keys and indexes that use the columns (applyRenames).
+ * keys, foreign keys and indexes that use the columns (applyRenames). `steps`
+ * are the table and column renames (ALTER TABLE ... RENAME TO / RENAME COLUMN)
+ * in the migrations named in `touched`, in order. SQLite splits a migration
+ * into statements only on the schema the migrations before it built, so the
+ * renames are found while the migrations run.
  */
 export const loadSqlite = async (
   files: readonly MigrationFile[],
   renames: readonly ColumnRename[] = [],
+  touched: ReadonlySet<string> = new Set(),
 ) => {
   const db = new DatabaseSync(':memory:', {
     // Match the defaults of the sqlite3 command line shell, which migrations
@@ -61,69 +66,151 @@ export const loadSqlite = async (
   })
 
   try {
-    for (const file of files) {
+    const steps = files.flatMap((file) => {
       try {
-        applySql(db, file.sql)
+        return applyMigration(db, file.sql, touched.has(file.name))
       } catch (err) {
         throw new MigrationError(file.name, err instanceof Error ? err.message : String(err))
       }
-    }
+    })
     for (const rename of renames) {
       renameColumn(db, rename)
     }
 
-    return readSqlite(db)
+    return { schema: readSqlite(db), steps }
   } finally {
     db.close()
   }
 }
 
 /**
- * Table and column renames (ALTER TABLE ... RENAME TO / RENAME COLUMN) in the
- * migrations named in `touched`, in order. SQLite splits a migration into
- * statements only on the schema the migrations before it built, so all of
- * `files` run again here.
+ * Runs a migration, and returns the renames it makes when the pull request
+ * touched it. SQL keywords cannot be escaped, so text that never spells RENAME
+ * renames nothing, and the columns are read only around a statement that does.
  */
-export const findSqliteRenames = (
-  files: readonly MigrationFile[],
-  touched: ReadonlySet<string>,
-) => {
-  // The options of loadSqlite, so the migrations read the same way again.
-  const db = new DatabaseSync(':memory:', {
-    enableForeignKeyConstraints: false,
-    enableDoubleQuotedStringLiterals: true,
-  })
+const applyMigration = (db: DatabaseSync, sql: string, isTouched: boolean) => {
+  if (!isTouched || !SQLITE_RENAME_KEYWORD.test(sql)) {
+    applySql(db, sql)
+    return []
+  }
 
-  try {
-    return files.flatMap((file) => {
-      // SQL keywords cannot be escaped, so text that never spells RENAME renames nothing.
-      if (!touched.has(file.name) || !SQLITE_RENAME_KEYWORD.test(file.sql)) {
-        applySql(db, file.sql)
+  return Array.from(
+    runStatements(db, sql, (statement, execute) => {
+      if (!SQLITE_RENAME_KEYWORD.test(statement)) {
+        execute()
         return []
       }
 
-      // Array.from reads the columns of every table right after each statement runs.
-      const snapshots = [
-        { statement: '', columns: listTableColumns(db) },
-        ...Array.from(runStatements(db, file.sql), (statement) => ({
-          statement,
-          columns: listTableColumns(db),
-        })),
-      ]
+      const before = listTableColumns(db)
+      execute()
+      const after = listTableColumns(db)
 
-      return snapshots.slice(1).flatMap((after, i) => {
-        const before = snapshots[i]?.columns ?? new Map<string, string[]>()
+      return [...findRename(before, after), ...findColumnRename(before, after, statement)]
+    }),
+  ).flat()
+}
 
-        return [
-          ...findRename(before, after.columns),
-          ...findColumnRename(before, after.columns, after.statement),
-        ]
-      })
-    })
-  } finally {
-    db.close()
+const applySql = (db: DatabaseSync, sql: string) => {
+  // SQL keywords cannot be escaped, so text that never spells ATTACH or VACUUM runs whole.
+  if (!SQLITE_FILE_KEYWORD.test(sql)) {
+    db.exec(sql)
+    return
+  }
+
+  Array.from(runStatements(db, sql, (_statement, execute) => execute()))
+}
+
+/**
+ * Runs a migration one statement at a time: `run` gets each statement and the
+ * function that runs it, and what `run` returns is yielded. Refuses ATTACH and
+ * VACUUM INTO, which would write files on the runner outside the in-memory
+ * database. node:sqlite in Node 22 has no authorizer or limits, so each
+ * statement is checked before it runs. SQLite's own parser finds where each
+ * statement ends (sourceSQL), so no quoting trick can hide one.
+ */
+function* runStatements<T>(
+  db: DatabaseSync,
+  sql: string,
+  run: (statement: string, execute: () => void) => T,
+) {
+  let rest = sql.replace(SQLITE_LEADING_FILLER, '')
+
+  while (rest.length > 0) {
+    const statement = db.prepare(rest).sourceSQL
+    if (SQLITE_FILE_WRITE.test(statement)) {
+      throw new Error(
+        'ATTACH and VACUUM INTO are not allowed: migrations run in an in-memory database.',
+      )
+    }
+
+    yield run(statement, () => db.exec(statement))
+    rest = rest.slice(statement.length).replace(SQLITE_LEADING_FILLER, '')
   }
 }
+
+/** The columns of each table, in order, by table name. */
+const listTableColumns = (db: DatabaseSync) =>
+  db
+    .prepare(
+      `SELECT t.name AS tbl, c.name AS col FROM pragma_table_list t, pragma_table_xinfo(t.name, t.schema) c
+       WHERE t.schema = 'main' AND t.type = 'table' AND c.hidden = ${SQLITE_HIDDEN.NORMAL} ORDER BY t.name, c.cid`,
+    )
+    .all()
+    .reduce((columnsByTable, r) => {
+      const table = String(r.tbl)
+
+      return columnsByTable.set(table, [...(columnsByTable.get(table) ?? []), String(r.col)])
+    }, new Map<string, string[]>())
+
+/** Only ALTER TABLE ... RENAME TO makes one table go and another appear in a single statement. */
+const findRename = (
+  before: ReadonlyMap<string, readonly string[]>,
+  after: ReadonlyMap<string, readonly string[]>,
+): RenameStep[] => {
+  const [from, ...otherGone] = [...before.keys()].filter((name) => !after.has(name))
+  const [to, ...otherNew] = [...after.keys()].filter((name) => !before.has(name))
+  const isRename =
+    from !== undefined && to !== undefined && otherGone.length === 0 && otherNew.length === 0
+
+  return isRename ? [{ kind: RENAME_KIND.TABLE, from, to }] : []
+}
+
+/**
+ * Only ALTER TABLE ... RENAME COLUMN puts another name in the place of one column,
+ * and changes nothing else, in a single statement.
+ */
+const findColumnRename = (
+  before: ReadonlyMap<string, readonly string[]>,
+  after: ReadonlyMap<string, readonly string[]>,
+  statement: string,
+): RenameStep[] => {
+  const isSameTables = before.size === after.size && [...after.keys()].every((t) => before.has(t))
+  const [table, ...otherTables] = [...after].flatMap(([name, columns]) =>
+    isSameList(before.get(name) ?? [], columns) ? [] : [name],
+  )
+  if (!isSameTables || table === undefined || otherTables.length > 0) {
+    return []
+  }
+
+  const old = before.get(table) ?? []
+  const now = after.get(table) ?? []
+  const [position, ...otherPositions] = now.flatMap((name, i) => (name === old[i] ? [] : [i]))
+  const from = position === undefined ? undefined : old[position]
+  const to = position === undefined ? undefined : now[position]
+  const isRename =
+    old.length === now.length &&
+    from !== undefined &&
+    to !== undefined &&
+    otherPositions.length === 0
+
+  // The new name is the last name of ALTER TABLE ... RENAME COLUMN ... TO <name>.
+  return isRename
+    ? [{ kind: RENAME_KIND.COLUMN, table, from, to, isQuoted: isLastNameQuoted(statement) }]
+    : []
+}
+
+const isSameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i])
 
 /**
  * SQLite writes the new name into the views, triggers and CHECK constraints it
@@ -150,40 +237,6 @@ const renameColumn = (db: DatabaseSync, rename: ColumnRename) => {
 
 const quoteName = (name: string) =>
   `${SQL_CHAR.DOUBLE_QUOTE}${name.replaceAll(SQL_CHAR.DOUBLE_QUOTE, SQL_CHAR.DOUBLE_QUOTE.repeat(2))}${SQL_CHAR.DOUBLE_QUOTE}`
-
-const applySql = (db: DatabaseSync, sql: string) => {
-  // SQL keywords cannot be escaped, so text that never spells ATTACH or VACUUM runs whole.
-  if (!SQLITE_FILE_KEYWORD.test(sql)) {
-    db.exec(sql)
-    return
-  }
-
-  Array.from(runStatements(db, sql))
-}
-
-/**
- * Runs a migration one statement at a time, yielding each after it ran, and
- * refuses ATTACH and VACUUM INTO, which would write files on the runner
- * outside the in-memory database. node:sqlite in Node 22 has no authorizer or
- * limits, so each statement is checked before it runs. SQLite's own parser
- * finds where each statement ends (sourceSQL), so no quoting trick can hide one.
- */
-function* runStatements(db: DatabaseSync, sql: string) {
-  let rest = sql.replace(SQLITE_LEADING_FILLER, '')
-
-  while (rest.length > 0) {
-    const statement = db.prepare(rest).sourceSQL
-    if (SQLITE_FILE_WRITE.test(statement)) {
-      throw new Error(
-        'ATTACH and VACUUM INTO are not allowed: migrations run in an in-memory database.',
-      )
-    }
-
-    db.exec(statement)
-    yield statement
-    rest = rest.slice(statement.length).replace(SQLITE_LEADING_FILLER, '')
-  }
-}
 
 const readSqlite = (db: DatabaseSync) => {
   const queries = prepareQueries(db)
@@ -227,18 +280,31 @@ const readSqlite = (db: DatabaseSync) => {
 
 const prepareQueries = (db: DatabaseSync) =>
   ({
-    sqlOf: db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?'),
+    sqlByName: readSqlByName(db),
     tableInfo: db.prepare('SELECT * FROM pragma_table_xinfo(?)'),
     foreignKeyList: db.prepare('SELECT * FROM pragma_foreign_key_list(?)'),
     indexList: db.prepare('SELECT * FROM pragma_index_list(?)'),
     indexInfo: db.prepare('SELECT * FROM pragma_index_info(?) ORDER BY seqno'),
   }) satisfies SqliteQueries
 
+/**
+ * Read once, as a lookup by name scans the whole table. A trigger can share
+ * the name of a table, and then the first row wins, as for such a lookup.
+ */
+const readSqlByName = (db: DatabaseSync) =>
+  db
+    .prepare('SELECT name, sql FROM sqlite_schema')
+    .all()
+    .reduce((sqlByName, r) => {
+      const name = String(r.name)
+
+      return sqlByName.has(name)
+        ? sqlByName
+        : sqlByName.set(name, r.sql === null ? null : String(r.sql))
+    }, new Map<string, string | null>())
+
 /** The CREATE statement of an object; null for an index SQLite made for a constraint. */
-const findSql = (queries: SqliteQueries, name: string) => {
-  const sql = queries.sqlOf.get(name)?.sql
-  return sql === null || sql === undefined ? null : String(sql)
-}
+const findSql = (queries: SqliteQueries, name: string) => queries.sqlByName.get(name) ?? null
 
 const readTable = (queries: SqliteQueries, entry: SqliteTableEntry) => {
   const info: Row[] = queries.tableInfo.all(entry.name)
@@ -459,67 +525,3 @@ const readTriggers = (db: DatabaseSync) =>
         definition: String(r.sql ?? ''),
       }),
     )
-
-/** The columns of each table, in order, by table name. */
-const listTableColumns = (db: DatabaseSync) =>
-  db
-    .prepare(
-      `SELECT t.name AS tbl, c.name AS col FROM pragma_table_list t, pragma_table_xinfo(t.name, t.schema) c
-       WHERE t.schema = 'main' AND t.type = 'table' AND c.hidden = ${SQLITE_HIDDEN.NORMAL} ORDER BY t.name, c.cid`,
-    )
-    .all()
-    .reduce((columnsByTable, r) => {
-      const table = String(r.tbl)
-
-      return columnsByTable.set(table, [...(columnsByTable.get(table) ?? []), String(r.col)])
-    }, new Map<string, string[]>())
-
-/** Only ALTER TABLE ... RENAME TO makes one table go and another appear in a single statement. */
-const findRename = (
-  before: ReadonlyMap<string, readonly string[]>,
-  after: ReadonlyMap<string, readonly string[]>,
-): RenameStep[] => {
-  const [from, ...otherGone] = [...before.keys()].filter((name) => !after.has(name))
-  const [to, ...otherNew] = [...after.keys()].filter((name) => !before.has(name))
-  const isRename =
-    from !== undefined && to !== undefined && otherGone.length === 0 && otherNew.length === 0
-
-  return isRename ? [{ kind: RENAME_KIND.TABLE, from, to }] : []
-}
-
-/**
- * Only ALTER TABLE ... RENAME COLUMN puts another name in the place of one column,
- * and changes nothing else, in a single statement.
- */
-const findColumnRename = (
-  before: ReadonlyMap<string, readonly string[]>,
-  after: ReadonlyMap<string, readonly string[]>,
-  statement: string,
-): RenameStep[] => {
-  const isSameTables = before.size === after.size && [...after.keys()].every((t) => before.has(t))
-  const [table, ...otherTables] = [...after].flatMap(([name, columns]) =>
-    isSameList(before.get(name) ?? [], columns) ? [] : [name],
-  )
-  if (!isSameTables || table === undefined || otherTables.length > 0) {
-    return []
-  }
-
-  const old = before.get(table) ?? []
-  const now = after.get(table) ?? []
-  const [position, ...otherPositions] = now.flatMap((name, i) => (name === old[i] ? [] : [i]))
-  const from = position === undefined ? undefined : old[position]
-  const to = position === undefined ? undefined : now[position]
-  const isRename =
-    old.length === now.length &&
-    from !== undefined &&
-    to !== undefined &&
-    otherPositions.length === 0
-
-  // The new name is the last name of ALTER TABLE ... RENAME COLUMN ... TO <name>.
-  return isRename
-    ? [{ kind: RENAME_KIND.COLUMN, table, from, to, isQuoted: isLastNameQuoted(statement) }]
-    : []
-}
-
-const isSameList = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((x, i) => x === b[i])
