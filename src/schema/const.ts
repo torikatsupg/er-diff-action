@@ -29,31 +29,11 @@ export const SQL_CHAR = {
   CLOSE_BRACKET: ']',
   OPEN_PAREN: '(',
   CLOSE_PAREN: ')',
-  SEMICOLON: ';',
-  DASH: '-',
-  SLASH: '/',
-  STAR: '*',
-  DOLLAR: '$',
 } as const
 
 export const IDENTIFIER_START = /[A-Za-z_]/
 export const IDENTIFIER_PART = /[A-Za-z0-9_$]/
-export const DOLLAR_TAG = /^\$[A-Za-z_]*\$/
 export const WHITESPACE = /\s/
-
-const IDENT = String.raw`(?:"(?:[^"]|"")+"|\x60(?:[^\x60]|\x60\x60)+\x60|\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_$]*)`
-const NAME = String.raw`(${IDENT}(?:\s*\.\s*${IDENT})?)`
-
-export const RENAME_TABLE = new RegExp(
-  String.raw`^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${NAME}\s+RENAME\s+TO\s+${NAME}\s*$`,
-  'i',
-)
-
-/** Splits a qualified name, but not at a "." inside a quoted identifier. */
-export const QUALIFIED_NAME_SEPARATOR = /\s*\.\s*(?=(?:[^"]*"[^"]*")*[^"]*$)/
-
-/** Default schemas, whose names are left out of table names. */
-export const DEFAULT_SCHEMAS = ['public', 'main']
 
 export const SQL_TOKEN = {
   LINE_COMMENT: '--',
@@ -78,10 +58,6 @@ export const WHITESPACE_RUN = /\s+/g
 
 export const QUALIFIED_SEPARATOR = '.'
 
-export const DOUBLE_QUOTED_NAME = /^".*"$/
-export const BACKTICK_QUOTED_NAME = /^`.*`$/
-export const BRACKET_QUOTED_NAME = /^\[.*\]$/
-
 export const SQLITE_INDEX_WHERE = /\bWHERE\b([\s\S]*)$/i
 export const TRAILING_SEMICOLON = /;$/
 
@@ -91,6 +67,7 @@ export const QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]
 
 /** The words of the statements that write a file: ATTACH and VACUUM INTO. */
 export const SQLITE_FILE_KEYWORD = /ATTACH|VACUUM/i
+export const SQLITE_RENAME_KEYWORD = /RENAME/i
 export const SQLITE_FILE_WRITE = /^(?:ATTACH\b|VACUUM\b[\s\S]*\bINTO\b)/i
 export const SQLITE_LEADING_FILLER = /^(?:\s+|;|--[^\n]*(?:\n|$)|\/\*[\s\S]*?(?:\*\/|$))*/
 
@@ -157,8 +134,21 @@ const PG_QUOTED = String.raw`(?:"(?:[^"]|"")*"|[^\s."]+)`
 export const PG_INDEX_NAMES = new RegExp(
   String.raw`^CREATE (UNIQUE )?INDEX ${PG_QUOTED} ON (?:ONLY )?${PG_QUOTED}(?:\.${PG_QUOTED})? `,
 )
-/** Statements PostgreSQL refuses inside a transaction block. */
-export const PG_OUTSIDE_TRANSACTION =
-  /^(?:VACUUM|REINDEX|CREATE DATABASE|DROP DATABASE|ALTER SYSTEM)\b|\bCONCURRENTLY\b/i
+/**
+ * Statements PostgreSQL refuses inside a transaction block, by libpg-query node
+ * type. A CONCURRENTLY statement is found by its `concurrent` flag instead.
+ */
+export const PG_OUTSIDE_TRANSACTION = [
+  'VacuumStmt',
+  'ReindexStmt',
+  'CreatedbStmt',
+  'DropdbStmt',
+  'AlterSystemStmt',
+]
+export const PG_CONCURRENT_FLAG = 'concurrent'
+
+export const PG_OBJECT_TYPE = {
+  TABLE: 'OBJECT_TABLE',
+} as const
 export const PG_INDEX_USING = / USING \w+ \(/
 export const PG_INDEX_WHERE = / WHERE \(?([\s\S]*?)\)?$/

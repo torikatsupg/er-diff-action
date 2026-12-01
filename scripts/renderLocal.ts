@@ -53,12 +53,17 @@ const original = await loadDir(beforeDir)
 const after = await loadDir(afterDir)
 // Renames written in files that are new or changed in the after directory.
 const beforeFiles = await readMigrations(beforeDir)
-const touched = (await readMigrations(afterDir)).filter(
+const afterFiles = await readMigrations(afterDir)
+const touched = afterFiles.filter(
   (file) => beforeFiles.find((old) => old.name === file.name)?.sql !== file.sql,
 )
 const before = applyRenames(
   original,
-  filterEffectiveRenames(findRenames(touched, dialect), original, after),
+  filterEffectiveRenames(
+    await findRenames(afterFiles, new Set(touched.map((file) => file.name)), dialect),
+    original,
+    after,
+  ),
 )
 const diff = diffSchemas(before, after)
 const renderer = await createRenderer({

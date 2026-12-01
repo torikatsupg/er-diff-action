@@ -1,14 +1,17 @@
 import type { PGlite } from '@electric-sql/pglite'
+import type { Node } from 'libpg-query'
 import {
   ACTION,
   DIALECT,
   OTHER_KIND,
   PG_ACTION_CODE,
+  PG_CONCURRENT_FLAG,
   PG_CONSTRAINT_TYPE,
   PG_EXPRESSION_ATTNUM,
   PG_INDEX_NAMES,
   PG_INDEX_USING,
   PG_INDEX_WHERE,
+  PG_OBJECT_TYPE,
   PG_OUTSIDE_TRANSACTION,
   PG_RELATION_TYPE,
   PG_RELKIND,
@@ -19,7 +22,7 @@ import {
 } from './const.ts'
 import { MigrationError } from './migrationError.ts'
 import { buildSchema, normalizeType } from './schema.ts'
-import { collapseWhitespace, matchParen, splitStatements } from './sql.ts'
+import { collapseWhitespace, matchParen } from './sql.ts'
 import type {
   Action,
   IndexParts,
@@ -35,6 +38,7 @@ import type {
   PgTriggerRow,
   PgViewRow,
   RawTable,
+  Rename,
 } from './type.ts'
 
 export const loadPostgres = async (files: readonly MigrationFile[]) => {
@@ -46,7 +50,7 @@ export const loadPostgres = async (files: readonly MigrationFile[]) => {
     await db.waitReady
     for (const file of files) {
       try {
-        for (const batch of splitBatches(file.sql)) {
+        for (const batch of await splitBatches(file.sql)) {
           await db.exec(batch)
         }
       } catch (err) {
@@ -60,18 +64,73 @@ export const loadPostgres = async (files: readonly MigrationFile[]) => {
   }
 }
 
+/** Table renames (ALTER TABLE ... RENAME TO) in the migrations named in `touched`, in order. */
+export const findPostgresRenames = async (
+  files: readonly MigrationFile[],
+  touched: ReadonlySet<string>,
+) => {
+  const statements = await Promise.all(
+    files
+      .filter((file) => touched.has(file.name))
+      .map(async (file) => (await parseStatements(file.sql)) ?? []),
+  )
+
+  return statements.flat().flatMap(({ stmt }) => readRename(stmt))
+}
+
 /**
  * A multi-statement exec runs as one transaction block, so statements that
- * cannot run inside one (PG_OUTSIDE_TRANSACTION) run on their own.
+ * cannot run inside one run on their own.
  */
-const splitBatches = (sql: string) => {
-  const cuts = splitStatements(sql, DIALECT.POSTGRES)
-    .filter((statement) => PG_OUTSIDE_TRANSACTION.test(collapseWhitespace(statement.text)))
-    .flatMap((statement) => [statement.start, statement.end])
-  const bounds = [0, ...cuts, sql.length]
+const splitBatches = async (sql: string) => {
+  const statements = await parseStatements(sql)
+  if (statements === null) {
+    return [sql]
+  }
 
-  return bounds.slice(0, -1).map((start, i) => sql.slice(start, bounds[i + 1]))
+  // stmt_location and stmt_len count UTF-8 bytes, and a stmt_len of 0 runs to the end of the text.
+  const bytes = Buffer.from(sql)
+  const cuts = statements
+    .filter(({ stmt }) => mustRunAlone(stmt))
+    .flatMap(({ stmt_location: start = 0, stmt_len: length = 0 }) => [
+      start,
+      length > 0 ? start + length : bytes.length,
+    ])
+  const bounds = [0, ...cuts, bytes.length]
+
+  return bounds.slice(0, -1).map((start, i) => bytes.subarray(start, bounds[i + 1]).toString())
 }
+
+/**
+ * The statements of a migration as PostgreSQL's own parser (libpg-query) reads
+ * them; null when it does not parse, so that PGlite runs it and reports the error.
+ */
+const parseStatements = async (sql: string) => {
+  // Loaded on demand so a SQLite run does not pay for compiling libpg-query.
+  const { loadModule, parse } = await import('libpg-query')
+  // Loaded before the try, so a WebAssembly that fails to load is not taken for SQL that does not parse.
+  await loadModule()
+
+  try {
+    return (await parse(sql)).stmts ?? []
+  } catch {
+    return null
+  }
+}
+
+const mustRunAlone = (stmt: Node | undefined) =>
+  stmt !== undefined && (PG_OUTSIDE_TRANSACTION.some((type) => type in stmt) || isConcurrent(stmt))
+
+/**
+ * CONCURRENTLY sets `concurrent` on the node it applies to, which may sit deep
+ * in the statement (ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY).
+ */
+const isConcurrent = (node: unknown): boolean =>
+  typeof node === 'object' &&
+  node !== null &&
+  Object.entries(node).some(
+    ([key, value]) => (key === PG_CONCURRENT_FLAG && Boolean(value)) || isConcurrent(value),
+  )
 
 const readPostgres = async (db: PGlite) => {
   const relations = await queryRows<PgRelationRow>(
@@ -356,4 +415,18 @@ const parseIndexParts = (def: string): IndexParts => {
   const where = PG_INDEX_WHERE.exec(def.slice(close + 1))?.[1]
 
   return { keys: def.slice(open + 1, close), where: where ?? null }
+}
+
+const readRename = (stmt: Node | undefined): Rename[] => {
+  const rename = stmt !== undefined && 'RenameStmt' in stmt ? stmt.RenameStmt : undefined
+  const from = rename?.relation?.relname
+  const to = rename?.newname
+  if (rename?.renameType !== PG_OBJECT_TYPE.TABLE || from === undefined || to === undefined) {
+    return []
+  }
+
+  // The new name stays in the schema of the old one.
+  const schema = rename.relation?.schemaname ?? PG_SCHEMA.PUBLIC
+
+  return [{ from: toDisplayName({ schema, name: from }), to: toDisplayName({ schema, name: to }) }]
 }

@@ -163,7 +163,11 @@ export const run = async (assets: RendererAssets) => {
     (file) => !baseFiles.some((base) => base.path === file.path && base.sha === file.sha),
   )
   const renames = filterEffectiveRenames(
-    findRenames(await readFiles(cwd, touched), inputs.dialect),
+    await findRenames(
+      await readFiles(cwd, headFiles),
+      new Set(touched.map((file) => file.path)),
+      inputs.dialect,
+    ),
     original,
     after,
   )

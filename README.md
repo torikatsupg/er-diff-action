@@ -304,8 +304,8 @@ pnpm run render-local [--dialect sqlite|postgres] [--scope related|all] path/to/
 
 The source is TypeScript and runs on Node.js without a compile step (type
 stripping), so it needs Node.js 22.18 or later. The action itself runs on the
-`node24` runtime. `dist/` contains the bundle, the WebAssembly files of resvg
-and PGlite, and the font. The coding standards are in
+`node24` runtime. `dist/` contains the bundle, the WebAssembly files of resvg,
+PGlite and libpg-query, and the font. The coding standards are in
 [`docs/coding-standards.md`](docs/coding-standards.md).
 
 ## Demo

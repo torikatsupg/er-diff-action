@@ -198,11 +198,3 @@ export type PgCatalog = {
   indexes: PgIndexRow[]
   triggers: PgTriggerRow[]
 }
-
-/** A statement with comments left out, and where it sits in the SQL text it came from. */
-export type Statement = {
-  text: string
-  start: number
-  /** The index of its ";", or the text length. */
-  end: number
-}
