@@ -35,7 +35,7 @@ A failed migration is one branch: it publishes the error comment and then fails 
 
 ## 3. List of risky changes
 
-`findRisks` in `src/diff/risk.ts` returns it. It also reports the changes below.
+`findRisks` in `src/diff/risk.ts` returns the list of risky changes. It reports:
 
 - A change that makes an existing column NOT NULL is reported even when it has a default value. A default value does not fill the NULLs in existing rows.
 - A change of the primary key (the set of columns changes) is reported.

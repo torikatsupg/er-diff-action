@@ -24,7 +24,7 @@
 
 **Decision** — Define selectable values (kinds of status, databases, ways of drawing lines, and so on) as `as const` objects. Derive the type with `ValueOf<typeof X>` from `src/utils/types.ts`, and do not write `'a' | 'b'`.
 
-**Decision** — In `src/` and `scripts/`, outside tests, write a constant instead of a string, number, or boolean literal on either side of a comparison and in a `case` (`td.status === STATUS.REMOVED`). A literal is allowed only in these comparisons: with `typeof x` (`typeof x === 'string'`), with `null` or `undefined`, and a `length` or `size` with `0` (`xs.length === 0`). `tooling/biome/no-literal-comparison.grit` checks this.
+**Decision** — In `src/` and `scripts/`, outside tests, write a constant instead of a string, number, or boolean literal on either side of a comparison and in a `case` (`td.status === STATUS.REMOVED`). A literal is allowed only in these comparisons: with `typeof x` (`typeof x === 'string'`), with `null` or `undefined`, and `xs.length` or `xs.size` on the left with `0` on the right (`xs.length === 0`). `tooling/biome/no-literal-comparison.grit` checks this.
 
 **Decision** — Do not read a length as a boolean (Biome's `useExplicitLengthCheck`).
 
