@@ -170,8 +170,9 @@ contents on both sides) and of the inputs, whether the schema changed, and
 when the image expires. When a run finds the same fingerprint and the image
 has not expired, it ends without doing anything and reads the `changed`
 output from the marker. A comment that reports a failed migration or an image
-that could not be stored has no fingerprint, so the next run draws it again. Together with `on.pull_request.paths` and `concurrency` (see
-the example above), this avoids needless work.
+that could not be stored has no fingerprint, so the next run draws it again.
+Together with `on.pull_request.paths` and `concurrency` (see the example
+above), this avoids needless work.
 
 ## Where the image is stored
 
