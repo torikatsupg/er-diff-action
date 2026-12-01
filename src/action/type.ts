@@ -1,4 +1,5 @@
 import type * as github from '@actions/github'
+import type { ImageFailureReason } from '../comment/type.ts'
 import type { Direction, EdgeStyle, Scope } from '../diagram/type.ts'
 import type { Order } from '../git/type.ts'
 import type { Dialect } from '../schema/type.ts'
@@ -27,10 +28,31 @@ export type CommentTarget = {
   issueNumber: number
 }
 
-export type UploadOptions = {
-  path: string
-  retentionDays: number
-  rootDir: string
-  repoUrl: string
-  runId: number
+export type ImageTarget = {
+  owner: string
+  repo: string
+  /** e.g. https://github.com */
+  serverUrl: string
 }
+
+export type ImageToPublish = {
+  png: Uint8Array
+  pullNumber: number
+  id: string
+  runId: number
+  runAttempt: number
+  /** When the image may be removed (ISO 8601, UTC, to the second). */
+  expires: string
+}
+
+export type ImageRefName = {
+  expiresAt: number
+  pullNumber: number
+  id: string
+  runId: number
+  runAttempt: number
+}
+
+export type PublishResult =
+  | { url: string; failure: null }
+  | { url: null; failure: ImageFailureReason }

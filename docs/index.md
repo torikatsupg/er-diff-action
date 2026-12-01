@@ -9,6 +9,7 @@
 
 ## Documents
 
+- [specs/](./specs/index.md) — 仕様書
 - [design/](./design/index.md) — 設計書
 - [coding-standards.md](./coding-standards.md) — コーディング規約
 

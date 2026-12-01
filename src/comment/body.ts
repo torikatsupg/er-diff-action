@@ -5,10 +5,11 @@ import {
   AT_SIGN,
   BACKTICK,
   BODY_SLACK,
-  DATE_LENGTH,
   DOUBLE_QUOTE,
   GREATER_THAN,
   HEADING,
+  IMAGE_BOX,
+  IMAGE_FAILURE,
   LESS_THAN,
   LINE_BREAKS,
   MARKDOWN_SPECIAL_CHAR,
@@ -19,7 +20,13 @@ import {
   RISK_SHARE,
   SHORT_SHA_LENGTH,
 } from './const.ts'
-import type { ChangesBodyInput, ErrorBodyInput, FittedList } from './type.ts'
+import type {
+  ChangesBodyInput,
+  DiagramImage,
+  ErrorBodyInput,
+  FittedList,
+  ImageFailureReason,
+} from './type.ts'
 
 export const buildChangesBody = ({
   marker,
@@ -27,9 +34,9 @@ export const buildChangesBody = ({
   patterns,
   diff,
   risks,
-  imageUrl,
+  image,
+  imageFailure,
   omittedReason,
-  expires,
   baseSha,
   headSha,
   runUrl,
@@ -50,10 +57,8 @@ export const buildChangesBody = ({
       (others > 0 ? `, ${others} other object(s) changed.` : '.'),
     '',
   ]
-  const image = [...describeImage(imageUrl, omittedReason, expires), '']
-  const tail = [
-    `<sub>Made by er-diff-action in [this workflow run](${runUrl}). The image is a workflow artifact, visible to people who can read this repository.</sub>`,
-  ]
+  const imageLines = [...describeImage(image, imageFailure, omittedReason), '']
+  const tail = [`<sub>Made by er-diff-action in [this workflow run](${runUrl}).</sub>`]
   const changes = [
     ...tables.flatMap((table) =>
       table.notes.map((note) => `${escapeMarkdown(table.name)}: ${escapeMarkdown(note)}`),
@@ -63,7 +68,7 @@ export const buildChangesBody = ({
     ...describeOthers(diff.others.changed, STATUS.CHANGED),
   ]
 
-  const fixed = [...head, ...image, ...tail].join('\n').length + BODY_SLACK
+  const fixed = [...head, ...imageLines, ...tail].join('\n').length + BODY_SLACK
   const total = maxLength - fixed
 
   // The risks come first and may take most of the room; the full list gets what is left.
@@ -88,7 +93,7 @@ export const buildChangesBody = ({
       ]
     : []
 
-  return `${[...head, ...riskLines, ...image, ...changeLines, ...tail].join('\n')}\n`
+  return `${[...head, ...riskLines, ...imageLines, ...changeLines, ...tail].join('\n')}\n`
 }
 
 export const buildNoChangesBody = (marker: string) =>
@@ -110,26 +115,31 @@ export const buildErrorBody = ({ marker, side, sha, file, error }: ErrorBodyInpu
 }
 
 const describeImage = (
-  imageUrl: string | null,
+  image: DiagramImage | null,
+  imageFailure: ImageFailureReason | null,
   omittedReason: string | null,
-  expires: string | null,
 ) => {
-  if (imageUrl) {
-    return [
-      `**[ER diagram](${imageUrl})**: removed in red, added in green, changed columns in yellow. ` +
-        'A relationship that now points at another table is drawn twice (old: dashed red, new: green); ' +
-        'one that changed between the same two tables is one yellow line. What changed is written under the referencing table.',
-      ...(expires
-        ? [
-            '',
-            `Image available until ${expires.slice(0, DATE_LENGTH)} (UTC). After that, push again or re-run the workflow to regenerate it.`,
-          ]
-        : []),
-    ]
+  if (image) {
+    return [embedImage(image)]
+  }
+  if (imageFailure) {
+    return [describeImageFailure(imageFailure)]
   }
 
   return omittedReason ? [`The diagram was left out: ${escapeMarkdown(omittedReason)}`] : []
 }
+
+const embedImage = ({ url, width, height }: DiagramImage) => {
+  const scale = Math.min(1, IMAGE_BOX.WIDTH / width, IMAGE_BOX.HEIGHT / height)
+  const src = escapeAttribute(url)
+
+  return `<a href="${src}"><img src="${src}" alt="ER diagram" width="${Math.max(1, Math.round(width * scale))}" height="${Math.max(1, Math.round(height * scale))}"></a>`
+}
+
+const describeImageFailure = (reason: ImageFailureReason) =>
+  reason === IMAGE_FAILURE.NO_PERMISSION
+    ? 'To show the diagram here, give the workflow `contents: write` permission.'
+    : 'The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.'
 
 const describeOthers = (objects: readonly OtherObject[], verb: string) =>
   objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`))
@@ -179,6 +189,8 @@ const escapeHtml = (text: string) =>
     .replace(LESS_THAN, '&lt;')
     .replace(GREATER_THAN, '&gt;')
     .replace(AT_SIGN, '&#64;')
+
+const escapeAttribute = (text: string) => escapeHtml(text).replace(DOUBLE_QUOTE, '&quot;')
 
 /** A path goes inside backticks, which it cannot close. */
 const escapeCode = (text: string) => text.replace(BACKTICK, "'").replace(LINE_BREAKS, ' ')

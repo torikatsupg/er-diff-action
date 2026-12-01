@@ -90,4 +90,10 @@ describe('readInputs', () => {
     setInputs({ migrations: 'db/*.sql', id: 'a b' })
     expect(() => readInputs()).toThrow('id may only contain')
   })
+
+  it('image-ref/AC-18 refuses an id with "..", which a git ref name cannot contain', () => {
+    setInputs({ id: 'a..b' })
+
+    expect(() => readInputs()).toThrow('id may only contain')
+  })
 })

@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write       # store the diagram image under refs/er-diff-action/
   pull-requests: write
 
 jobs:

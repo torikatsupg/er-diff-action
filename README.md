@@ -9,8 +9,8 @@ schemas, and keeps one pull request comment with:
 1. a list of **changes to review** (drops, table renames, NOT NULL without a default, type
    changes, new unique constraints and foreign keys, ON DELETE CASCADE, dropped
    indexes, and added or removed views, triggers and other objects),
-2. a link to **one ER diagram (PNG)** that overlays the schema before and after
-   the change,
+2. **one ER diagram (PNG)**, shown in the comment, that overlays the schema
+   before and after the change,
 3. a list of all changes.
 
 Supported databases: **SQLite** and **PostgreSQL**. Everything runs inside
@@ -69,7 +69,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write        # store the diagram image (see Permissions)
   pull-requests: write
 
 jobs:
@@ -104,12 +104,12 @@ shown.
 | `scope` | `related` | `related`: changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
 | `max-pixels` | `40000000` | Leave the diagram out when the PNG would have more pixels (width × height). |
-| `retention-days` | `7` | Days to keep the PNG artifact. |
+| `retention-days` | `7` | Days to keep the PNG. The first run after that removes it. |
 | `direction` | `vertical` | `vertical`: referencing tables above the tables they reference. `horizontal`: to the left of them. |
 | `edge-style` | `ortho` | `ortho`: right-angled lines between table boxes. `curved`: curves; with `direction: horizontal` they run from the referencing row to the referenced row, with `vertical` between boxes. |
 | `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
-| `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and artifact. |
-| `github-token` | `${{ github.token }}` | Token used to read and write the comment. |
+| `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and image. |
+| `github-token` | `${{ github.token }}` | Token used to write the comment and to store the image. |
 
 ## Outputs
 
@@ -118,7 +118,7 @@ shown.
 | `changed` | `true` when the pull request changes the schema. |
 | `skipped` | `true` when the comment already showed these migrations, so nothing was done. |
 | `risky-changes` | Number of changes listed for review. |
-| `image-url` | URL of the PNG artifact, when the diagram was drawn. |
+| `image-url` | URL of the PNG, when the diagram was drawn and stored. |
 | `comment-url` | URL of the comment, when one was written. |
 
 ## The comment
@@ -128,10 +128,10 @@ its comment by a hidden marker, updates it when it exists, and creates it
 otherwise. Only comments written by a bot account are considered, so a marker
 pasted by a person cannot take over or suppress the comment.
 
-- **Changes**: the list of changes to review (when there are any), the link to
-  the diagram with the date the image is available until, and all changes in a
-  collapsed section. Very long lists are cut with "and N more" to stay under
-  GitHub's size limit.
+- **Changes**: the list of changes to review (when there are any), the
+  diagram (scaled down to fit 800 × 360 pixels; click it for the full size),
+  and all changes in a collapsed section. Very long lists are cut with
+  "and N more" to stay under GitHub's size limit.
 - **No changes**: when a later push removes the schema changes, the comment is
   replaced with "No schema changes". If there is no comment yet, none is created.
 - **A migration fails**: the comment names the file and shows the database's
@@ -149,17 +149,36 @@ the example above), this avoids needless work.
 
 ## Where the image is stored
 
-The image is uploaded as an artifact of the workflow run, without a zip archive
-(the same way as `actions/upload-artifact` with `archive: false`), so the link
-opens the PNG directly. Nothing is pushed to the repository, and no branch is
-created.
+Each PNG is stored through GitHub's Git Data API as a commit with no parents,
+holding only that file, under its own ref in `refs/er-diff-action/` (for
+example `refs/er-diff-action/20261208T100000Z-pr12-sqlite-r123456-1`: expiry,
+pull request, `id`, run and attempt). The comment shows it with a
+`https://github.com/<owner>/<repo>/raw/<commit SHA>/<file>` URL. The browser of
+each reader loads it with the reader's own access, so the image of a private
+repository is shown only to people who can read the repository. In a public
+repository, anyone can open the image.
 
-- The artifact is kept for `retention-days` days (default 7), or less if the
-  repository's artifact retention setting is lower. The comment says until
-  when. After that the link stops working; the next push (or re-running the
-  workflow) draws it again.
-- Viewing an artifact requires signing in to GitHub with read access to the
-  repository, so the image of a private repository stays private.
+- These refs are not branches or tags: they do not appear in the branch list,
+  and `git clone` does not fetch them. `git clone --mirror` does.
+- Every run gets a new commit, so its URL is new and the browser never shows
+  an image cached for an older push.
+- After storing its image, a run deletes the refs that expired and the refs
+  of earlier runs for the same pull request and `id`. It never deletes the
+  image of a later run, whose comment may already show it. Jobs that run at
+  the same time write different refs, so they do not get in each other's way.
+- Each image is kept for `retention-days` days (default 7). After that a later
+  run of any pull request removes it, and the comment shows no image until the
+  next push (or re-running the workflow) draws it again. A removed image can
+  stay readable by its commit SHA until GitHub garbage-collects it.
+- To remove the images by hand, delete the refs with the API
+  (`DELETE /repos/{owner}/{repo}/git/refs/er-diff-action/...`) or with
+  `git push origin --delete refs/er-diff-action/...`.
+
+When the image cannot be stored, the action logs a warning, the job still
+succeeds, and the comment has one line in place of the diagram. Without
+`contents: write` it says that the workflow needs that permission; for other
+errors it asks to re-run the workflow. The next run draws the diagram again
+even if the migrations did not change.
 
 PNG is the only output format. SVG is not used, because names taken from the
 migrations would end up inside a document that browsers can run scripts from.
@@ -168,18 +187,24 @@ migrations would end up inside a document that browsers can run scripts from.
 
 ```yaml
 permissions:
-  contents: read        # read the migrations
+  contents: write       # store the image; the migrations are read from the checkout
   pull-requests: write  # write the comment
 ```
 
-Artifact uploads use the runner's own token and need no extra permission.
+`contents: write` lets the token push to any branch that has no protection.
+The action writes and deletes only refs under `refs/er-diff-action/`. The
+migrations of the pull request are applied in the same process, inside an
+in-memory SQLite database or PGlite, which cannot reach files, the network or
+environment variables. Protect the default branch with a branch protection
+rule, as for any workflow with write access.
 
-**Pull requests from forks**: GitHub gives these runs a read-only token, so the
-comment cannot be written. The action then logs a warning and puts the result in
-the job summary instead. Do not switch to `pull_request_target` to work around
-this: it runs with the base branch's commit, so it would not compare the
-pull request's changes, and it would run migrations from the fork with a
-write token.
+**Pull requests from forks**: GitHub gives these runs a read-only token, so
+neither the image nor the comment can be written. The action then logs
+warnings and puts the result, without the diagram, in the job summary
+instead. Do not switch to `pull_request_target` to work around this:
+it runs with the base branch's commit, so it would not compare the pull
+request's changes, and it would run migrations from the fork with a write
+token.
 
 The action never passes pull request content (file names, table names, SQL) to a
 shell. Git is called with argument lists, and names are escaped before they are
@@ -227,23 +252,22 @@ put into the diagram or the comment.
 
 ## How it works
 
-1. Find the merge commit's parents with git (fetching them if the checkout is
-   too shallow) and pick the migration files of both commits with `migrations`,
-   `exclude` and `order`.
+1. Find the merge commit's parents with git (the checkout needs
+   `fetch-depth: 2`) and pick the migration files of both commits with
+   `migrations`, `exclude` and `order`.
 2. If the existing comment's marker has the same fingerprint, stop.
 3. Apply each side's files to an empty database and read the schema
    (`PRAGMA` functions for SQLite; `information_schema` and `pg_catalog` for
-   PostgreSQL) into a common shape (`src/model.js`). Adding a database means
-   adding a reader in `src/dialects/`.
+   PostgreSQL) into a common shape (`src/schema/type.ts`). Adding a database
+   means adding a reader in `src/schema/` and listing it in `src/schema/load.ts`.
 4. Diff the two schemas, find the changes to review, choose the tables to draw,
    and build one Graphviz DOT graph with HTML-like labels.
 5. Lay out with [`@viz-js/viz`](https://github.com/mdaines/viz-js) (Graphviz in
    WebAssembly) and rasterize with [`@resvg/resvg-wasm`](https://github.com/thx/resvg-js)
    using the bundled font. Text is drawn slightly smaller than Graphviz
    measured it, so it is never cut off.
-6. Upload the PNG with [`@actions/artifact`](https://github.com/actions/toolkit/tree/main/packages/artifact)
-   (the version `actions/upload-artifact` v7.0.2 uses, with `skipArchive`), then
-   write the comment.
+6. Store the PNG as a commit under `refs/er-diff-action/` with the Git Data API,
+   delete expired and superseded images, then write the comment.
 
 ## Development
 
@@ -260,11 +284,6 @@ stripping), so it needs Node.js 22.18 or later. The action itself runs on the
 `node24` runtime. `dist/` contains the bundle, the WebAssembly files of resvg
 and PGlite, and the font. The coding standards are in
 [`docs/coding-standards.md`](docs/coding-standards.md).
-
-`pnpm audit --prod` reports moderate advisories for `glob` and `minimatch` through
-`@actions/artifact` → `archiver`. `actions/upload-artifact` ships the same
-dependencies. This action does not create zip archives, and it never passes
-user input to those packages.
 
 ## Demo
 

@@ -1,10 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises'
-import path from 'node:path'
 import * as core from '@actions/core'
 import * as github from '@actions/github'
-import { uploadImage } from './action/artifact.ts'
 import { findComment, writeComment } from './action/comment.ts'
-import { INPUT_DEFAULT } from './action/const.ts'
+import { publishImage } from './action/imageRef.ts'
 import { readInputs } from './action/inputs.ts'
 import {
   buildChangesBody,
@@ -205,30 +202,45 @@ export const run = async (assets: RendererAssets) => {
     if (width * height > inputs.maxPixels) {
       return omit(`it would be ${width} × ${height} pixels (max-pixels: ${inputs.maxPixels}).`)
     }
-    const outDir = path.join(process.env.RUNNER_TEMP || cwd, `er-diff-action-${id}`)
-    await mkdir(outDir, { recursive: true })
-    const firstAttempt = 1
-    const attempt = Number(process.env.GITHUB_RUN_ATTEMPT || firstAttempt)
-    const suffix = `${id === INPUT_DEFAULT.ID ? '' : `-${id}`}${attempt > firstAttempt ? `-attempt${attempt}` : ''}`
-    const file = path.join(outDir, `er-diff${suffix}.png`)
-    await writeFile(file, renderer.renderPng(svg))
-    const imageUrl = await uploadImage({
-      path: file,
-      retentionDays: inputs.retentionDays,
-      rootDir: outDir,
-      repoUrl,
-      runId: context.runId,
-    })
-    core.setOutput('image-url', imageUrl)
+    const expires = buildExpiry(inputs.retentionDays)
+    const { url, failure } = await publishImage(
+      octokit,
+      {
+        owner,
+        repo,
+        serverUrl: context.serverUrl,
+      },
+      {
+        png: renderer.renderPng(svg),
+        pullNumber: pr.number,
+        id,
+        runId: context.runId,
+        runAttempt: context.runAttempt,
+        expires,
+      },
+    )
+    if (url === null) {
+      return {
+        image: null,
+        imageFailure: failure,
+        omittedReason: null,
+        expires: null,
+      }
+    }
+    core.setOutput('image-url', url)
 
-    // The artifact may be kept for less time if the repository's own limit is lower.
     return {
-      imageUrl,
+      image: {
+        url,
+        width,
+        height,
+      },
+      imageFailure: null,
       omittedReason: null,
-      expires: buildExpiry(inputs.retentionDays),
+      expires,
     }
   }
-  const { imageUrl, omittedReason, expires } = await drawDiagram()
+  const { image, imageFailure, omittedReason, expires } = await drawDiagram()
   if (omittedReason) {
     core.info(`The diagram was left out: ${omittedReason}`)
   }
@@ -236,7 +248,7 @@ export const run = async (assets: RendererAssets) => {
   const marker = formatMarker({
     id,
     key,
-    state: imageUrl ? STATE.OK : STATE.OVERSIZE,
+    state: image ? STATE.OK : imageFailure ? STATE.NO_IMAGE : STATE.OVERSIZE,
     expires,
   })
   const body = buildChangesBody({
@@ -245,9 +257,9 @@ export const run = async (assets: RendererAssets) => {
     patterns: inputs.include,
     diff,
     risks,
-    imageUrl,
+    image,
+    imageFailure,
     omittedReason,
-    expires,
     baseSha,
     headSha,
     runUrl,
@@ -257,7 +269,8 @@ export const run = async (assets: RendererAssets) => {
 }
 
 const omit = (omittedReason: string) => ({
-  imageUrl: null,
+  image: null,
+  imageFailure: null,
   omittedReason,
   expires: null,
 })
