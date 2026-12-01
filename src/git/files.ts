@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto'
+import { posix } from 'node:path'
 import type { MigrationFile } from '../schema/type.ts'
-import { GIT_FILE_MODE, GIT_OBJECT_TYPE, PATH_SEPARATOR } from './const.ts'
+import { GIT_FILE_MODE, GIT_OBJECT_TYPE, LEADING_DOT_SLASH_OR_SLASH } from './const.ts'
 import { assertObjectId, runGit } from './git.ts'
-import { globToRegExp } from './glob.ts'
 import { orderFiles } from './order.ts'
-import { getBaseName } from './path.ts'
 import type { FileEntry, SelectOptions } from './type.ts'
 
 /** A symbolic link's blob is its target path, not SQL, so links are skipped. */
@@ -30,25 +29,23 @@ export const listFiles = async (cwd: string, commit: string) => {
 }
 
 export const selectFiles = (all: readonly FileEntry[], options: SelectOptions) => {
-  const includes = options.include.map(globToRegExp)
-  const excludes = options.exclude.map((pattern) => ({
-    matcher: globToRegExp(pattern),
-    // An exclude pattern without "/" also matches the file name alone, so "*.down.sql" works anywhere.
-    isMatchedByName: !pattern.includes(PATH_SEPARATOR),
-  }))
+  const isIncluded = (path: string) =>
+    options.include.some((pattern) => posix.matchesGlob(path, normalizePattern(pattern)))
   const isExcluded = (path: string) =>
-    excludes.some(
-      ({ matcher, isMatchedByName }) =>
-        matcher.test(path) || (isMatchedByName && matcher.test(getBaseName(path))),
-    )
+    options.exclude.some((pattern) => {
+      const normalized = normalizePattern(pattern)
 
-  return orderFiles(
-    all.filter(
-      (file) => includes.some((matcher) => matcher.test(file.path)) && !isExcluded(file.path),
-    ),
-    options.order,
-  )
+      return (
+        posix.matchesGlob(path, normalized) ||
+        // A pattern without "/" also matches the file name alone, so "*.down.sql" works anywhere.
+        (!normalized.includes(posix.sep) && posix.matchesGlob(posix.basename(path), normalized))
+      )
+    })
+
+  return orderFiles(all.filter((file) => isIncluded(file.path) && !isExcluded(file.path)))
 }
+
+const normalizePattern = (pattern: string) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, '')
 
 /** Reads the files one after another; a repository can have thousands of them. */
 export const readFiles = (cwd: string, files: readonly FileEntry[]) =>

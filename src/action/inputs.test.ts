@@ -27,7 +27,6 @@ describe('readInputs', () => {
       dialect: DIALECT.SQLITE,
       include: ['db/*.sql'],
       exclude: [],
-      order: 'numeric',
       scope: 'related',
       maxTables: 40,
       maxPixels: 40000000,
@@ -50,7 +49,6 @@ describe('readInputs', () => {
   it('reads the choices and the numbers it is given', () => {
     setInputs({
       dialect: 'postgres',
-      order: 'lexical',
       scope: 'all',
       'edge-style': 'curved',
       direction: 'horizontal',
@@ -60,7 +58,6 @@ describe('readInputs', () => {
 
     expect(readInputs()).toMatchObject({
       dialect: DIALECT.POSTGRES,
-      order: 'lexical',
       scope: 'all',
       edgeStyle: 'curved',
       direction: 'horizontal',
