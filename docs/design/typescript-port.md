@@ -50,7 +50,8 @@ pair_reason: 外から見える振る舞いは危ない変更の一覧の見直�
 - `select.ts`: `selectTables(before, after, diff, scope): Set<string>`（`nameKey` の名前）。
 - `dot.ts`: `buildDot(options): string`。options は `before`・`after`・`diff`・`selected`・`title`・`edgeStyle`・`direction`・`collapse` と、内部用の `lineLabels`。
 - `render.ts`: `createRenderer(assets): Promise<Renderer>`。`Renderer` は `renderSvg(dot)`・`measurePng(svg)`・`renderPng(svg)` を持つ。
-- 色などの描画の定数は `const.ts` に足す。
+- 色などの描画の定数は `const.ts` に足した。`dot.ts` の内部で使う型（`Row`・`TableNode`・`EdgePlan`）は `type.ts` に足した。
+- DOT は JS 版と同じ文字列になる。デモの migration で、向き・線の引き方・折りたたみ・線の名前の組み合わせを JS 版と突き合わせて確かめた。
 
 ### 3.4 src/git・src/comment・src/action（作業 D）と入口（作業 C）
 
@@ -59,7 +60,7 @@ pair_reason: 外から見える振る舞いは危ない変更の一覧の見直�
 - `comment/marker.ts`: `formatMarker`・`parseMarker`・`isUpToDate`・`buildExpiry`。
 - `comment/body.ts`: `buildChangesBody`・`buildNoChangesBody`・`buildConflictBody`・`buildErrorBody`。
 - `action/inputs.ts`: `readInputs()`。`action/comment.ts`: `findComment`・`writeComment`。`action/artifact.ts`: `uploadImage`。
-- 作業 C が書く入口: `run.ts` の `run(assets)`、dist の入口の `index.ts`、`scripts/build.ts`・`scripts/renderLocal.ts`。
+- 作業 C が書く入口: `run.ts` の `run(assets)`、dist の入口の `index.ts`、`scripts/build.ts`・`scripts/renderLocal.ts`。スクリプトは型の除去だけで動くので、`node scripts/build.ts` のように直接実行する。`run.ts` と `index.ts` は I/O のつなぎなので、単体のテストを置かず、ビルドした dist での通しで確かめる。
 
 ## 4. 進め方
 
