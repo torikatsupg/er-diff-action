@@ -45,6 +45,9 @@ const TO_ORGANIZATIONS = 'FOREIGN KEY (organization_id) REFERENCES organizations
 
 const TO_STORES = 'FOREIGN KEY (organization_id, store_id) REFERENCES stores (organization_id, id)'
 
+const CASCADING_STORES =
+  'organization_id TEXT NOT NULL REFERENCES organizations (id) ON DELETE CASCADE'
+
 const sqlForMove = (
   optionsKeys: string,
   storesOrganization = 'organization_id TEXT NOT NULL REFERENCES organizations (id)',
@@ -153,6 +156,16 @@ describe('diffSchemas', () => {
     expect(options.notes).toContain(
       'foreign key (organization_id) → organizations moved to (organization_id, store_id) → stores',
     )
+
+    // ON DELETE CASCADE kept by the new key and by the new parent's key.
+    const cascading = getTableDiff(
+      diffSchemas(
+        await loadSqlite(sqlForMove(`${TO_ORGANIZATIONS} ON DELETE CASCADE`, CASCADING_STORES)),
+        await loadSqlite(sqlForMove(`${TO_STORES} ON DELETE CASCADE`, CASCADING_STORES)),
+      ),
+      'options',
+    )
+    expect(cascading.relations.moved).toHaveLength(1)
   })
 
   it('keeps the removed line when the new key does not carry the old one to its parent', async () => {
@@ -166,6 +179,16 @@ describe('diffSchemas', () => {
       [
         sqlForMove(TO_ORGANIZATIONS),
         sqlForMove(TO_STORES).replace('store_id TEXT NOT NULL', 'store_id TEXT'),
+      ],
+      // The new key does not keep the old key's ON DELETE CASCADE.
+      [
+        sqlForMove(`${TO_ORGANIZATIONS} ON DELETE CASCADE`, CASCADING_STORES),
+        sqlForMove(TO_STORES, CASCADING_STORES),
+      ],
+      // The new parent's key to the old parent does not keep it.
+      [
+        sqlForMove(`${TO_ORGANIZATIONS} ON DELETE CASCADE`),
+        sqlForMove(`${TO_STORES} ON DELETE CASCADE`),
       ],
       // Another key is removed too, so which one moved is a guess.
       [

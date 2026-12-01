@@ -255,7 +255,7 @@ describe('buildDot', () => {
     ).toBe(true)
   })
 
-  it('draws a moved foreign key as its new green line only, naming the old parent below', async () => {
+  it('draws a moved foreign key as one yellow line to the new parent, naming the old parent below', async () => {
     const sql = (key: string) => `
       CREATE TABLE organizations (id TEXT PRIMARY KEY);
       CREATE TABLE stores (id TEXT PRIMARY KEY,
@@ -279,10 +279,8 @@ describe('buildDot', () => {
 
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain(`${options} -> ${findNodeId(text, 'stores')} `)
-    expect(lines[0]).toContain(`color="${COLORS.added.line}"`)
-    expect(listRows(text, 'options').join('')).toContain(
-      '+ FK1 → stores (moved from organizations)',
-    )
+    expect(lines[0]).toContain(`color="${COLORS.changed.line}"`)
+    expect(listRows(text, 'options').join('')).toContain('~ FK1 → stores: moved from organizations')
   })
 
   it('lays out vertically and connects boxes with ortho lines, not rows', () => {

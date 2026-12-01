@@ -399,8 +399,9 @@ const describeLine = (table: Table, fk: ForeignKey, names: NameRules) => {
  * The foreign key moved to another parent: the only one removed and the only one
  * added, the new key holds all the old key's columns, the columns it adds are NOT
  * NULL, and the new parent's own foreign key takes the old columns on to the old
- * parent. Every row then still reaches the old parent through the new one, so the old
- * line tells nothing the new line does not.
+ * parent. Both the new key and the new parent's key keep the old key's ON DELETE and
+ * ON UPDATE. Every row then still reaches the old parent through the new one, the same
+ * way, so the old line tells nothing the new line does not.
  */
 const findMove = (
   after: Table,
@@ -414,6 +415,7 @@ const findMove = (
   if (!old || !now || otherRemoved.length > 0 || otherAdded.length > 0) {
     return []
   }
+
   const refColumnByColumn = new Map(
     now.columns.map((column, i) => [names.toKey(column), now.refColumns[i] ?? '']),
   )
@@ -423,9 +425,13 @@ const findMove = (
       .map((column, i) => names.toKey(`${column}>${refColumns[i] ?? ''}`))
       .sort()
       .join(',')
+  // A move must not hide a change in what a delete or update of the old parent does.
+  const hasSameActions = (fk: ForeignKey) =>
+    fk.onDelete === old.onDelete && fk.onUpdate === old.onUpdate
   const isCarriedOn = (fk: ForeignKey) =>
     names.isSame(fk.refTable, old.refTable) &&
-    toPairs(fk.columns, fk.refColumns) === toPairs(carried, old.refColumns)
+    toPairs(fk.columns, fk.refColumns) === toPairs(carried, old.refColumns) &&
+    hasSameActions(fk)
   // A NULL in any column of a key skips its check (MATCH SIMPLE), so a nullable
   // added column would let a row escape the old parent.
   const areAddedNotNull = now.columns
@@ -434,6 +440,7 @@ const findMove = (
   const isMove =
     carried.length === old.columns.length &&
     areAddedNotNull &&
+    hasSameActions(now) &&
     (names.findTable(afterTables, now.refTable)?.foreignKeys.some(isCarriedOn) ?? false)
 
   return isMove ? [{ before: old, after: now }] : []
