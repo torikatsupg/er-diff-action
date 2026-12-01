@@ -268,9 +268,12 @@ put into the diagram or the comment.
   NULL in SQLite and are shown with `?`.
 - A foreign key is the same constraint on both sides when it has the same name
   (PostgreSQL) or, unnamed (SQLite), the same columns, and points at the same
-  table; then a change is one yellow line. Otherwise it is a constraint removed
-  and one added. Indexes are compared by what they do (method, keys, order,
-  collation, INCLUDE, WHERE), not by name.
+  table; then a change is one yellow line. Of the rest, a foreign key that is
+  the only one on each side pointing at its table is also one yellow line, so a
+  key that gained or lost columns stays one line even when the name changed
+  with them. Otherwise it is a constraint removed and one added. Indexes are
+  compared by what they do (method, keys, order, collation, INCLUDE, WHERE),
+  not by name.
 - PostgreSQL: migrations run in PGlite (PostgreSQL compiled to WebAssembly) with
   no extensions loaded, so `CREATE EXTENSION` fails. Tables in the `public`
   schema are shown without the schema name; others as `schema.table`.
