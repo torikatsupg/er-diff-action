@@ -149,6 +149,7 @@ function* scanListCommas(sql: string) {
       if (ch === SQL_CHAR.COMMA) {
         yield i
       }
+
       i += 1
     }
   }

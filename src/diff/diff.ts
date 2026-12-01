@@ -408,7 +408,11 @@ const diffIndexes = (before: Table, after: Table, names: NameRules) => {
   const isPaired = (index: Index) => changed.some((c) => c.before === index || c.after === index)
 
   return {
-    diff: { removed, added, changed },
+    diff: {
+      removed,
+      added,
+      changed,
+    },
     notes: [
       ...changed.map((c) => `${describeIndex(c.before)} → ${describeIndexKeys(c.after)}`),
       ...removed.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i)} removed`),
