@@ -76,7 +76,8 @@ export function buildChangesBody({ marker, dialect, patterns, diff, risks, image
   if (imageUrl) {
     image.push(
       `**[ER diagram](${imageUrl})**: removed in red, added in green, changed columns in yellow. ` +
-        'A changed relationship is drawn twice: the old one as a dashed red line, the new one in green.',
+        'A relationship that now points at another table is drawn twice (old: dashed red, new: green); ' +
+        'one that changed between the same two tables is one yellow line saying what changed.',
     );
     if (expires) {
       image.push('');

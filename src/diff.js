@@ -13,11 +13,16 @@ import { compareNames, eqName, findTable } from './model.js';
  * @property {string} name
  * @property {Status} status
  * @property {Map<string, ColumnDiff>} columns  Keyed by lower-cased column name.
- * @property {{removed: import('./model.js').ForeignKey[], added: import('./model.js').ForeignKey[]}} relations
- *   Relationships that exist on one side only. A relationship is the same when
- *   it points at the same table with the same cardinality and ON DELETE /
- *   ON UPDATE; when only its columns changed it is the same line, and the
- *   change shows on the column rows.
+ * @property {{removed: import('./model.js').ForeignKey[], added: import('./model.js').ForeignKey[], changed: RelationChange[]}} relations
+ *   A relationship that still connects the same two tables but changed in any
+ *   way (columns, referenced columns, ON DELETE / ON UPDATE, cardinality) is
+ *   "changed" and drawn as one line. One that now points at another table is
+ *   removed and added.
+ *
+ * @typedef {object} RelationChange
+ * @property {import('./model.js').ForeignKey} before
+ * @property {import('./model.js').ForeignKey} after
+ * @property {string[]} what  Each change as "old → new".
  * @property {{removed: import('./model.js').Index[], added: import('./model.js').Index[]}} indexes
  * @property {string} [renamedFrom]  For an added table: a removed table with the same columns.
  * @property {string} [renamedTo]
@@ -70,7 +75,7 @@ export function diffSchemas(before, after) {
       name: a?.name ?? displayName,
       status: 'changed',
       columns: new Map(),
-      relations: { removed: [], added: [] },
+      relations: { removed: [], added: [], changed: [] },
       indexes: { removed: [], added: [] },
       notes: [],
     };
@@ -162,51 +167,68 @@ function diffRelations(b, a, td) {
   const full = (t, fk) => `${lineSignature(t, fk)}#${columnsSignature(fk)}`;
   const removed = [...b.foreignKeys];
   const added = [...a.foreignKeys];
+  /** @param {(o: any, n: any) => boolean} match */
   const take = (match) => {
+    const pairs = [];
     for (let i = 0; i < removed.length; i++) {
       const j = added.findIndex((n) => match(removed[i], n));
-      if (j >= 0) {
-        const pair = [removed[i], added[j]];
-        removed.splice(i, 1);
-        added.splice(j, 1);
-        i -= 1;
-        if (columnsSignature(pair[0]) !== columnsSignature(pair[1])) {
-          td.notes.push(
-            `foreign key to ${pair[1].refTable} now uses (${pair[1].columns.join(', ')}) instead of (${pair[0].columns.join(', ')})`,
-          );
-        }
-      }
+      if (j < 0) continue;
+      pairs.push({ before: removed[i], after: added[j] });
+      removed.splice(i, 1);
+      added.splice(j, 1);
+      i -= 1;
     }
+    return pairs;
   };
-  // Same relationship; then the same line with other columns.
+  const cols = (fk) => fk.columns.map((c) => c.toLowerCase()).join(',');
+  const sameTable = (o, n) => eqName(o.refTable, n.refTable);
+  // Unchanged; then, between the same two tables, the same columns first and
+  // any other foreign key after that.
   take((o, n) => full(b, o) === full(a, n));
-  take((o, n) => lineSignature(b, o) === lineSignature(a, n));
+  const changed = [
+    ...take((o, n) => sameTable(o, n) && cols(o) === cols(n)),
+    ...take((o, n) => sameTable(o, n)),
+  ];
   td.relations.removed = removed;
   td.relations.added = added;
+  td.relations.changed = changed.map(({ before, after }) => ({ before, after, what: relationChanges(b, before, a, after) }));
 
-  const cols = (fk) => fk.columns.map((c) => c.toLowerCase()).join(',');
   const desc = (fk) => `(${fk.columns.join(', ')}) → ${fk.refTable}`;
+  for (const c of td.relations.changed) td.notes.push(`foreign key ${desc(c.after)}: ${c.what.join('; ')}`);
   for (const old of removed) {
     const repl = added.find((n) => cols(n) === cols(old));
-    if (!repl) {
-      td.notes.push(`foreign key ${desc(old)} removed`);
-      continue;
-    }
-    const what = [];
-    if (!eqName(old.refTable, repl.refTable)) what.push(`now references ${repl.refTable}`);
-    if (old.onDelete !== repl.onDelete) what.push(`ON DELETE ${old.onDelete} → ${repl.onDelete}`);
-    if (old.onUpdate !== repl.onUpdate) what.push(`ON UPDATE ${old.onUpdate} → ${repl.onUpdate}`);
-    const be = relationEnds(b, old);
-    const ae = relationEnds(a, repl);
-    if (be.parent !== ae.parent || be.child !== ae.child) {
-      const card = (e) => `${SYMBOL_LABELS[e.child]} to ${SYMBOL_LABELS[e.parent]}`;
-      what.push(`${card(be)} → ${card(ae)}`);
-    }
-    td.notes.push(`foreign key (${old.columns.join(', ')}): ${what.join('; ')}`);
+    td.notes.push(repl ? `foreign key (${old.columns.join(', ')}): now references ${repl.refTable}` : `foreign key ${desc(old)} removed`);
   }
   for (const fk of added) {
     if (!removed.some((o) => cols(o) === cols(fk))) td.notes.push(`foreign key ${desc(fk)} added`);
   }
+}
+
+/**
+ * What changed in a relationship that still connects the same two tables,
+ * each as "old → new".
+ * @param {import('./model.js').Table} b
+ * @param {import('./model.js').ForeignKey} o
+ * @param {import('./model.js').Table} a
+ * @param {import('./model.js').ForeignKey} n
+ * @returns {string[]}
+ */
+export function relationChanges(b, o, a, n) {
+  const what = [];
+  const list = (x) => x.join(', ');
+  const columnsChanged = list(o.columns).toLowerCase() !== list(n.columns).toLowerCase();
+  if (columnsChanged) what.push(`(${list(o.columns)}) → (${list(n.columns)})`);
+  // When the referencing columns changed, the referenced ones usually changed with them.
+  if (!columnsChanged && list(o.refColumns).toLowerCase() !== list(n.refColumns).toLowerCase()) {
+    what.push(`${n.refTable}(${list(o.refColumns)}) → ${n.refTable}(${list(n.refColumns)})`);
+  }
+  if (o.onDelete !== n.onDelete) what.push(`ON DELETE ${o.onDelete} → ${n.onDelete}`);
+  if (o.onUpdate !== n.onUpdate) what.push(`ON UPDATE ${o.onUpdate} → ${n.onUpdate}`);
+  const be = relationEnds(b, o);
+  const ae = relationEnds(a, n);
+  if (be.parent !== ae.parent) what.push(`${n.refTable} end: ${SYMBOL_LABELS[be.parent]} → ${SYMBOL_LABELS[ae.parent]}`);
+  if (be.child !== ae.child) what.push(`${a.name} end: ${SYMBOL_LABELS[be.child]} → ${SYMBOL_LABELS[ae.child]}`);
+  return what;
 }
 
 /**
