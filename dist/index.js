@@ -38787,12 +38787,12 @@ var buildChangesBody = ({
     ...describeOthers(diff.others.changed, STATUS.CHANGED)
   ];
   const riskItems = risks.map((risk) => escapeMarkdown(risk.text));
-  const render = (kept) => {
-    const riskLines = riskItems.length > 0 ? ["**Changes to review**", "", ...formatList(riskItems, kept), ""] : [];
+  const render = (shownItems) => {
+    const riskLines = riskItems.length > 0 ? ["**Changes to review**", "", ...formatList(riskItems, shownItems), ""] : [];
     const changeLines = changes.length > 0 ? [
       `<details><summary>All changes (${changes.length})</summary>`,
       "",
-      ...formatList(changes, kept - riskItems.length),
+      ...formatList(changes, shownItems - riskItems.length),
       "",
       "</details>",
       ""
@@ -38840,19 +38840,22 @@ var formatList = (items, shown) => {
   const lines = items.slice(0, Math.max(0, shown)).map((item) => `- ${item}`);
   return lines.length < items.length ? [...lines, `- and ${items.length - lines.length} more`] : lines;
 };
-var fitBody = (render, count, maxLength) => {
-  const full = render(count);
+var fitBody = (render, itemCount, maxLength) => {
+  const full = render(itemCount);
   if (full.length <= maxLength) {
     return full;
   }
-  const search = (fitting, tooMany) => {
-    if (fitting + 1 >= tooMany) {
-      return fitting;
-    }
+  let fitting = 0;
+  let tooMany = itemCount;
+  while (fitting + 1 < tooMany) {
     const middle = Math.floor((fitting + tooMany) / 2);
-    return render(middle).length <= maxLength ? search(middle, tooMany) : search(fitting, middle);
-  };
-  return render(search(0, count));
+    if (render(middle).length <= maxLength) {
+      fitting = middle;
+    } else {
+      tooMany = middle;
+    }
+  }
+  return render(fitting);
 };
 var escapeMarkdown = (text) => escapeHtml(text.replace(MARKDOWN_SPECIAL_CHAR, "\\$1")).replace(LINE_BREAKS, " ");
 var escapeCode = (text) => text.replace(BACKTICK, "'").replace(LINE_BREAKS, " ");
