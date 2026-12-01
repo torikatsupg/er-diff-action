@@ -1,11 +1,8 @@
-import { DIALECT, RENAME_KIND } from './const.ts'
+import { RENAME_KIND } from './const.ts'
 import { createNameRules } from './name.ts'
-import { findPostgresRenames } from './postgres.ts'
-import { findSqliteRenames } from './sqlite.ts'
 import type {
   ColumnRename,
   Dialect,
-  MigrationFile,
   NameRules,
   Rename,
   RenameChains,
@@ -16,21 +13,11 @@ import type {
 } from './type.ts'
 
 /**
- * Table renames (ALTER TABLE ... RENAME TO) and column renames (ALTER TABLE ...
- * RENAME COLUMN) written in migrations, in order. A table or column renamed
- * twice gives one rename from its first to its last name. `files` are all the
- * migrations of the pull request side, in order, and `touched` names the ones
- * the pull request adds or changes; only those are searched for renames.
+ * Joins the table renames (ALTER TABLE ... RENAME TO) and column renames
+ * (ALTER TABLE ... RENAME COLUMN) that migrations make, in order. A table or
+ * column renamed twice gives one rename from its first to its last name.
  */
-export const findRenames = async (
-  files: readonly MigrationFile[],
-  touched: ReadonlySet<string>,
-  dialect: Dialect,
-) => {
-  const steps =
-    dialect === DIALECT.SQLITE
-      ? findSqliteRenames(files, touched)
-      : await findPostgresRenames(files, touched)
+export const joinRenames = (steps: readonly RenameStep[], dialect: Dialect) => {
   const names = createNameRules(dialect)
   const chains = steps.reduce<RenameChains>((joined, step) => joinStep(joined, step, names), {
     tables: [],

@@ -65,6 +65,33 @@ describe('formatMarker and parseMarker', () => {
     expect(parseMarker(v11, 'default')).not.toBeNull()
   })
 
+  it('reads every field of older markers, whatever order, extra fields or missing keys', () => {
+    const old = `<!-- er-diff-action id=default format=11 state=ok extra-field=1 expires=2026-12-08T10:41:05Z changed=true -->`
+    const noKey = '<!-- er-diff-action id=default changed=true-->'
+
+    expect(parseMarker(old, 'default')).toEqual({
+      key: null,
+      hasChanges: true,
+      expires: '2026-12-08T10:41:05Z',
+    })
+    expect(parseMarker(noKey, 'default')).toEqual({ key: null, hasChanges: true, expires: null })
+  })
+
+  it('finishes quickly on a 64 KB body built to make the pattern backtrack', () => {
+    const run = `a=${Array.from({ length: 9 }, () => 'b'.repeat(40)).join('=')}`
+    const bodies = [
+      `<!-- er-diff-action ${run}`.padEnd(65536, 'b'),
+      `<!-- er-diff-action id=default `.repeat(2000),
+      `<!-- er-diff-action ${'a=b '.repeat(16000)}`,
+    ]
+    const started = performance.now()
+    bodies.forEach((body) => {
+      expect(parseMarker(body, 'default')).toBeNull()
+    })
+
+    expect(performance.now() - started).toBeLessThan(100)
+  })
+
   it('ignores malformed markers', () => {
     expect(
       parseMarker('<!-- er-diff-action id=default key=xyz changed=true -->', 'default'),

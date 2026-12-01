@@ -105,6 +105,9 @@ export type ColumnRename = {
   isQuoted: boolean
 }
 
+/** Given the schema the migrations built, the column renames to run on its database. */
+export type FindRenames = (schema: Schema) => readonly ColumnRename[]
+
 /** The renames a pull request makes, in base names (`from`) and head names (`to`). */
 export type Renames = {
   tables: Rename[]
@@ -144,7 +147,7 @@ export type SqliteTable = {
 }
 
 export type SqliteQueries = {
-  sqlOf: StatementSync
+  sqlByName: ReadonlyMap<string, string | null>
   tableInfo: StatementSync
   foreignKeyList: StatementSync
   indexList: StatementSync
@@ -241,8 +244,8 @@ export type PgCatalog = {
   relations: Map<number, PgRelation>
   /** The tables plus any table outside them that a foreign key points at. */
   parents: Map<number, PgRelation>
-  attributes: PgAttributeRow[]
-  constraints: PgConstraintRow[]
-  indexes: PgIndexRow[]
-  triggers: PgTriggerRow[]
+  attributesByOid: Map<number, PgAttributeRow[]>
+  constraintsByOid: Map<number, PgConstraintRow[]>
+  indexesByOid: Map<number, PgIndexRow[]>
+  triggersByOid: Map<number, PgTriggerRow[]>
 }

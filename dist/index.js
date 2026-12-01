@@ -32799,7 +32799,7 @@ var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
 var MARKER_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-var MARKER_COMMENT = /<!-- er-diff-action ((?:[a-z-]+=[^\s=]+ ?){1,8})-->/g;
+var MARKER_COMMENT = /<!-- er-diff-action ((?:[a-z-]+=[^\s=]+(?: |(?=-->))){1,8})-->/g;
 var MILLISECONDS = /\.\d{3}Z$/;
 var MILLISECONDS_PER_DAY = 864e5;
 var MAX_BODY = 6e4;
@@ -33085,6 +33085,9 @@ var SQLITE_LEADING_FILLER = /^(?:\s+|;|--[^\n]*(?:\n|$)|\/\*[\s\S]*?(?:\*\/|$))*
 var SQLITE_TABLE_TYPE = {
   TABLE: "table",
   VIRTUAL: "virtual"
+};
+var SQLITE_SCHEMA_TYPE = {
+  TRIGGER: "trigger"
 };
 var SQLITE_HIDDEN = {
   NORMAL: 0,
@@ -37239,6 +37242,9 @@ var omit = (reason) => ({
   reason
 });
 
+// src/utils/function.ts
+var always = (value) => (..._args) => value;
+
 // src/schema/migrationError.ts
 var MigrationError = class extends Error {
   file;
@@ -37248,6 +37254,36 @@ var MigrationError = class extends Error {
     this.name = "MigrationError";
     this.file = file;
     this.detail = detail;
+  }
+};
+
+// src/schema/pglite.ts
+var emptyDataDir;
+var startEmptyPglite = async () => {
+  if (emptyDataDir !== void 0) {
+    return startPglite(await emptyDataDir);
+  }
+  const first = startDumpedPglite();
+  emptyDataDir = first.then((started) => started.dataDir);
+  try {
+    await emptyDataDir;
+  } catch (err2) {
+    emptyDataDir = void 0;
+    throw err2;
+  }
+  return (await first).db;
+};
+var startPglite = async (dataDir) => {
+  const { PGlite } = await Promise.resolve().then(() => (init_dist(), dist_exports));
+  return PGlite.create(dataDir === void 0 ? {} : { loadDataDir: dataDir });
+};
+var startDumpedPglite = async () => {
+  const db = await startPglite();
+  try {
+    return { db, dataDir: await db.dumpDataDir("none") };
+  } catch (err2) {
+    await db.close();
+    throw err2;
   }
 };
 
@@ -37439,11 +37475,9 @@ function* scanListCommas(sql) {
 }
 
 // src/schema/postgres.ts
-var loadPostgres = async (files, renames = []) => {
-  const { PGlite } = await Promise.resolve().then(() => (init_dist(), dist_exports));
-  const db = new PGlite();
+var loadPostgres = async (files, findRenames = always([])) => {
+  const db = await startEmptyPglite();
   try {
-    await db.waitReady;
     for (const file of files) {
       try {
         for (const batch of await splitBatches(file.sql)) {
@@ -37453,10 +37487,12 @@ var loadPostgres = async (files, renames = []) => {
         throw new MigrationError(file.name, err2 instanceof Error ? err2.message : String(err2));
       }
     }
+    const schema = await readPostgres(db);
+    const renames = findRenames(schema);
     for (const rename2 of renames) {
       await renameColumn(db, rename2);
     }
-    return await readPostgres(db);
+    return { schema, renamed: renames.length === 0 ? schema : await readPostgres(db) };
   } finally {
     await db.close();
   }
@@ -37527,14 +37563,14 @@ var readPostgres = async (db) => {
     return buildSchema(DIALECT.POSTGRES, [], views);
   }
   const oids = `(${tableRelations.map((r3) => r3.oid).join(",")})`;
-  const attributes = await readAttributes(db, oids);
+  const attributesByOid = groupByOid(await readAttributes(db, oids));
   const constraints = await readConstraints(db, oids);
   const relationsByOid = new Map(
     tableRelations.map((r3) => [
       r3.oid,
       {
         name: toDisplayName(r3),
-        attnames: toAttributeNames(attributes.filter((a3) => a3.oid === r3.oid))
+        attnames: toAttributeNames(attributesByOid.get(r3.oid) ?? [])
       }
     ])
   );
@@ -37544,10 +37580,10 @@ var readPostgres = async (db) => {
       ...await readReferencedRelations(db, constraints, relationsByOid),
       ...relationsByOid
     ]),
-    attributes,
-    constraints,
-    indexes: await readIndexes(db, oids),
-    triggers: await readTriggers(db, oids)
+    attributesByOid,
+    constraintsByOid: groupByOid(constraints),
+    indexesByOid: groupByOid(await readIndexes(db, oids)),
+    triggersByOid: groupByOid(await readTriggers(db, oids))
   };
   const readings = [...relationsByOid].map(([oid, relation]) => readTable(catalog, oid, relation));
   return buildSchema(
@@ -37556,6 +37592,7 @@ var readPostgres = async (db) => {
     [...views, ...readings.flatMap((reading) => reading.others)]
   );
 };
+var groupByOid = (rows) => Map.groupBy(rows, (row) => row.oid);
 var queryRows = async (db, sql, params = []) => (await db.query(sql, [...params])).rows;
 var readViews = async (db) => {
   const rows = await queryRows(
@@ -37632,9 +37669,9 @@ var readReferencedRelations = async (db, constraints, known) => {
   );
 };
 var readTable = (catalog, oid, relation) => {
-  const ownConstraints = catalog.constraints.filter((c4) => c4.oid === oid);
+  const ownConstraints = catalog.constraintsByOid.get(oid) ?? [];
   const primaryKey = ownConstraints.filter((c4) => c4.type === PG_CONSTRAINT_TYPE.PRIMARY_KEY).flatMap((c4) => toAttributeList(c4.key, relation.attnames));
-  const ownAttributes = catalog.attributes.filter((a3) => a3.oid === oid);
+  const ownAttributes = catalog.attributesByOid.get(oid) ?? [];
   const table = {
     name: relation.name,
     columns: ownAttributes.filter((a3) => !isGenerated(a3)).map((a3) => ({
@@ -37655,7 +37692,7 @@ var readTable = (catalog, oid, relation) => {
         onUpdate: toAction(c4.onupdate)
       };
     }),
-    indexes: catalog.indexes.filter((idx) => idx.oid === oid).map((idx) => {
+    indexes: (catalog.indexesByOid.get(oid) ?? []).map((idx) => {
       const key = toNumbers(idx.key).slice(0, idx.keyCount);
       const parts = parseIndexParts(idx.def);
       return {
@@ -37687,7 +37724,7 @@ var readTable = (catalog, oid, relation) => {
         definition: c4.def
       })
     ),
-    ...catalog.triggers.filter((t2) => t2.oid === oid).map(
+    ...(catalog.triggersByOid.get(oid) ?? []).map(
       (t2) => ({
         kind: OTHER_KIND.TRIGGER,
         name: `${relation.name}: ${t2.name}`,
@@ -37751,9 +37788,85 @@ var readRename = (stmt) => {
   ] : [];
 };
 
+// src/schema/renames.ts
+var joinRenames = (steps, dialect) => {
+  const names = createNameRules(dialect);
+  const chains = steps.reduce((joined, step) => joinStep(joined, step, names), {
+    tables: [],
+    columns: []
+  });
+  return {
+    tables: chains.tables.filter((c4) => !names.isSame(c4.from, c4.to)),
+    columns: chains.columns.filter((c4) => !names.isSame(c4.from, c4.to)).map((c4) => ({ table: c4.table, from: c4.from, to: c4.to, isQuoted: c4.isQuoted }))
+  };
+};
+var filterEffectiveRenames = (renames, before, after) => {
+  const names = createNameRules(after.dialect);
+  const tables = renames.tables.flatMap((rename2) => {
+    const from = names.findTable(before.tables, rename2.from)?.name;
+    const to = names.findTable(after.tables, rename2.to)?.name;
+    const isExplained = from !== void 0 && to !== void 0 && !names.findTable(after.tables, rename2.from) && !names.findTable(before.tables, rename2.to);
+    return isExplained ? [{ from, to }] : [];
+  });
+  const explained = renames.columns.flatMap((rename2) => {
+    const old = names.findTable(before.tables, rename2.table);
+    const now = names.findTable(
+      after.tables,
+      tables.find((t2) => names.isSame(t2.from, rename2.table))?.to ?? rename2.table
+    );
+    const from = findColumn(old, rename2.from, names);
+    const to = findColumn(now, rename2.to, names);
+    const isExplained = old !== void 0 && from !== void 0 && to !== void 0 && !findColumn(old, rename2.to, names) && !findColumn(now, rename2.from, names);
+    return isExplained ? [{ table: old.name, from: from.name, to: to.name, isQuoted: rename2.isQuoted }] : [];
+  });
+  const columns = explained.filter(
+    (rename2) => !explained.some(
+      (other) => other !== rename2 && names.isSame(other.table, rename2.table) && (names.isSame(other.from, rename2.from) || names.isSame(other.to, rename2.to))
+    )
+  );
+  return { tables, columns };
+};
+var joinStep = (joined, step, names) => {
+  if (step.kind === RENAME_KIND.TABLE) {
+    const chain2 = joined.tables.find((c4) => names.isSame(c4.to, step.from));
+    const tables = chain2 ? joined.tables.map((c4) => c4 === chain2 ? { from: c4.from, to: step.to } : c4) : joined.tables.concat({ from: step.from, to: step.to });
+    return {
+      tables,
+      // Columns renamed earlier follow their table.
+      columns: joined.columns.map(
+        (c4) => names.isSame(c4.current, step.from) ? { ...c4, current: step.to } : c4
+      )
+    };
+  }
+  const chain = joined.columns.find(
+    (c4) => names.isSame(c4.current, step.table) && names.isSame(c4.to, step.from)
+  );
+  if (chain) {
+    return {
+      tables: joined.tables,
+      // SQLite keeps a name quoted once a rename quoted it, so one quoted step is enough.
+      columns: joined.columns.map(
+        (c4) => c4 === chain ? { ...c4, to: step.to, isQuoted: c4.isQuoted || step.isQuoted } : c4
+      )
+    };
+  }
+  const origin = joined.tables.find((t2) => names.isSame(t2.to, step.table))?.from ?? step.table;
+  return {
+    tables: joined.tables,
+    columns: joined.columns.concat({
+      table: origin,
+      current: step.table,
+      from: step.from,
+      to: step.to,
+      isQuoted: step.isQuoted
+    })
+  };
+};
+var findColumn = (table, name2, names) => table?.columns.find((c4) => names.isSame(c4.name, name2));
+
 // src/schema/sqlite.ts
 import { DatabaseSync } from "node:sqlite";
-var loadSqlite = async (files, renames = []) => {
+var loadSqlite = async (files, touched = /* @__PURE__ */ new Set(), findRenames = always([])) => {
   const db = new DatabaseSync(":memory:", {
     // Match the defaults of the sqlite3 command line shell, which migrations
     // are usually written against.
@@ -37761,51 +37874,91 @@ var loadSqlite = async (files, renames = []) => {
     enableDoubleQuotedStringLiterals: true
   });
   try {
-    for (const file of files) {
+    const steps = files.flatMap((file) => {
       try {
-        applySql(db, file.sql);
+        return applyMigration(db, file.sql, touched.has(file.name));
       } catch (err2) {
         throw new MigrationError(file.name, err2 instanceof Error ? err2.message : String(err2));
       }
-    }
+    });
+    const schema = readSqlite(db);
+    const renames = findRenames(schema);
     for (const rename2 of renames) {
       renameColumn2(db, rename2);
     }
-    return readSqlite(db);
+    return { schema, renamed: renames.length === 0 ? schema : readSqlite(db), steps };
   } finally {
     db.close();
   }
 };
-var findSqliteRenames = (files, touched) => {
-  const db = new DatabaseSync(":memory:", {
-    enableForeignKeyConstraints: false,
-    enableDoubleQuotedStringLiterals: true
-  });
-  try {
-    return files.flatMap((file) => {
-      if (!touched.has(file.name) || !SQLITE_RENAME_KEYWORD.test(file.sql)) {
-        applySql(db, file.sql);
+var applyMigration = (db, sql, isTouched) => {
+  if (!isTouched || !SQLITE_RENAME_KEYWORD.test(sql)) {
+    applySql(db, sql);
+    return [];
+  }
+  return Array.from(
+    runStatements(db, sql, (statement, execute) => {
+      if (!SQLITE_RENAME_KEYWORD.test(statement)) {
+        execute();
         return [];
       }
-      const snapshots = [
-        { statement: "", columns: listTableColumns(db) },
-        ...Array.from(runStatements(db, file.sql), (statement) => ({
-          statement,
-          columns: listTableColumns(db)
-        }))
-      ];
-      return snapshots.slice(1).flatMap((after, i2) => {
-        const before = snapshots[i2]?.columns ?? /* @__PURE__ */ new Map();
-        return [
-          ...findRename(before, after.columns),
-          ...findColumnRename(before, after.columns, after.statement)
-        ];
-      });
-    });
-  } finally {
-    db.close();
-  }
+      const before = listTableColumns(db);
+      execute();
+      const after = listTableColumns(db);
+      return [...findRename(before, after), ...findColumnRename(before, after, statement)];
+    })
+  ).flat();
 };
+var applySql = (db, sql) => {
+  if (!SQLITE_FILE_KEYWORD.test(sql)) {
+    db.exec(sql);
+    return;
+  }
+  Array.from(runStatements(db, sql, (_statement, execute) => execute()));
+};
+function* runStatements(db, sql, run3) {
+  let rest = sql.replace(SQLITE_LEADING_FILLER, "");
+  while (rest.length > 0) {
+    const statement = db.prepare(rest).sourceSQL;
+    if (SQLITE_FILE_WRITE.test(statement)) {
+      throw new Error(
+        "ATTACH and VACUUM INTO are not allowed: migrations run in an in-memory database."
+      );
+    }
+    yield run3(statement, () => db.exec(statement));
+    rest = rest.slice(statement.length).replace(SQLITE_LEADING_FILLER, "");
+  }
+}
+var listTableColumns = (db) => db.prepare(
+  `SELECT t.name AS tbl, c.name AS col FROM pragma_table_list t, pragma_table_xinfo(t.name, t.schema) c
+       WHERE t.schema = 'main' AND t.type = 'table' AND c.hidden = ${SQLITE_HIDDEN.NORMAL} ORDER BY t.name, c.cid`
+).all().reduce((columnsByTable, r3) => {
+  const table = String(r3.tbl);
+  return columnsByTable.set(table, [...columnsByTable.get(table) ?? [], String(r3.col)]);
+}, /* @__PURE__ */ new Map());
+var findRename = (before, after) => {
+  const [from, ...otherGone] = [...before.keys()].filter((name2) => !after.has(name2));
+  const [to, ...otherNew] = [...after.keys()].filter((name2) => !before.has(name2));
+  const isRename = from !== void 0 && to !== void 0 && otherGone.length === 0 && otherNew.length === 0;
+  return isRename ? [{ kind: RENAME_KIND.TABLE, from, to }] : [];
+};
+var findColumnRename = (before, after, statement) => {
+  const isSameTables = before.size === after.size && [...after.keys()].every((t2) => before.has(t2));
+  const [table, ...otherTables] = [...after].flatMap(
+    ([name2, columns]) => isSameList(before.get(name2) ?? [], columns) ? [] : [name2]
+  );
+  if (!isSameTables || table === void 0 || otherTables.length > 0) {
+    return [];
+  }
+  const old = before.get(table) ?? [];
+  const now = after.get(table) ?? [];
+  const [position, ...otherPositions] = now.flatMap((name2, i2) => name2 === old[i2] ? [] : [i2]);
+  const from = position === void 0 ? void 0 : old[position];
+  const to = position === void 0 ? void 0 : now[position];
+  const isRename = old.length === now.length && from !== void 0 && to !== void 0 && otherPositions.length === 0;
+  return isRename ? [{ kind: RENAME_KIND.COLUMN, table, from, to, isQuoted: isLastNameQuoted(statement) }] : [];
+};
+var isSameList = (a3, b4) => a3.length === b4.length && a3.every((x8, i2) => x8 === b4[i2]);
 var renameColumn2 = (db, rename2) => {
   const to = rename2.isQuoted || !SQLITE_PLAIN_NAME.test(rename2.to) ? quoteName(rename2.to) : rename2.to;
   try {
@@ -37816,27 +37969,6 @@ var renameColumn2 = (db, rename2) => {
   }
 };
 var quoteName = (name2) => `${SQL_CHAR.DOUBLE_QUOTE}${name2.replaceAll(SQL_CHAR.DOUBLE_QUOTE, SQL_CHAR.DOUBLE_QUOTE.repeat(2))}${SQL_CHAR.DOUBLE_QUOTE}`;
-var applySql = (db, sql) => {
-  if (!SQLITE_FILE_KEYWORD.test(sql)) {
-    db.exec(sql);
-    return;
-  }
-  Array.from(runStatements(db, sql));
-};
-function* runStatements(db, sql) {
-  let rest = sql.replace(SQLITE_LEADING_FILLER, "");
-  while (rest.length > 0) {
-    const statement = db.prepare(rest).sourceSQL;
-    if (SQLITE_FILE_WRITE.test(statement)) {
-      throw new Error(
-        "ATTACH and VACUUM INTO are not allowed: migrations run in an in-memory database."
-      );
-    }
-    db.exec(statement);
-    yield statement;
-    rest = rest.slice(statement.length).replace(SQLITE_LEADING_FILLER, "");
-  }
-}
 var readSqlite = (db) => {
   const queries = prepareQueries(db);
   const entries = db.prepare(
@@ -37867,16 +37999,16 @@ var readSqlite = (db) => {
   return buildSchema(DIALECT.SQLITE, tables, others);
 };
 var prepareQueries = (db) => ({
-  sqlOf: db.prepare("SELECT sql FROM sqlite_schema WHERE name = ?"),
+  sqlByName: readSqlByName(db),
   tableInfo: db.prepare("SELECT * FROM pragma_table_xinfo(?)"),
   foreignKeyList: db.prepare("SELECT * FROM pragma_foreign_key_list(?)"),
   indexList: db.prepare("SELECT * FROM pragma_index_list(?)"),
   indexInfo: db.prepare("SELECT * FROM pragma_index_info(?) ORDER BY seqno")
 });
-var findSql = (queries, name2) => {
-  const sql = queries.sqlOf.get(name2)?.sql;
-  return sql === null || sql === void 0 ? null : String(sql);
-};
+var readSqlByName = (db) => new Map(
+  db.prepare(`SELECT name, sql FROM sqlite_schema WHERE type <> '${SQLITE_SCHEMA_TYPE.TRIGGER}'`).all().map((r3) => [String(r3.name), r3.sql === null ? null : String(r3.sql)])
+);
+var findSql = (queries, name2) => queries.sqlByName.get(name2) ?? null;
 var readTable2 = (queries, entry) => {
   const info3 = queries.tableInfo.all(entry.name);
   const generatedColumns = info3.filter((r3) => isGeneratedColumn(Number(r3.hidden))).map(
@@ -38019,120 +38151,24 @@ var readTriggers2 = (db) => db.prepare("SELECT name, tbl_name, sql FROM sqlite_s
     definition: String(r3.sql ?? "")
   })
 );
-var listTableColumns = (db) => db.prepare(
-  `SELECT t.name AS tbl, c.name AS col FROM pragma_table_list t, pragma_table_xinfo(t.name, t.schema) c
-       WHERE t.schema = 'main' AND t.type = 'table' AND c.hidden = ${SQLITE_HIDDEN.NORMAL} ORDER BY t.name, c.cid`
-).all().reduce((columnsByTable, r3) => {
-  const table = String(r3.tbl);
-  return columnsByTable.set(table, [...columnsByTable.get(table) ?? [], String(r3.col)]);
-}, /* @__PURE__ */ new Map());
-var findRename = (before, after) => {
-  const [from, ...otherGone] = [...before.keys()].filter((name2) => !after.has(name2));
-  const [to, ...otherNew] = [...after.keys()].filter((name2) => !before.has(name2));
-  const isRename = from !== void 0 && to !== void 0 && otherGone.length === 0 && otherNew.length === 0;
-  return isRename ? [{ kind: RENAME_KIND.TABLE, from, to }] : [];
-};
-var findColumnRename = (before, after, statement) => {
-  const isSameTables = before.size === after.size && [...after.keys()].every((t2) => before.has(t2));
-  const [table, ...otherTables] = [...after].flatMap(
-    ([name2, columns]) => isSameList(before.get(name2) ?? [], columns) ? [] : [name2]
-  );
-  if (!isSameTables || table === void 0 || otherTables.length > 0) {
-    return [];
-  }
-  const old = before.get(table) ?? [];
-  const now = after.get(table) ?? [];
-  const [position, ...otherPositions] = now.flatMap((name2, i2) => name2 === old[i2] ? [] : [i2]);
-  const from = position === void 0 ? void 0 : old[position];
-  const to = position === void 0 ? void 0 : now[position];
-  const isRename = old.length === now.length && from !== void 0 && to !== void 0 && otherPositions.length === 0;
-  return isRename ? [{ kind: RENAME_KIND.COLUMN, table, from, to, isQuoted: isLastNameQuoted(statement) }] : [];
-};
-var isSameList = (a3, b4) => a3.length === b4.length && a3.every((x8, i2) => x8 === b4[i2]);
 
 // src/schema/load.ts
 var LOADERS = {
   [DIALECT.SQLITE]: loadSqlite,
-  [DIALECT.POSTGRES]: loadPostgres
+  [DIALECT.POSTGRES]: async (files, touched, findRenames) => ({
+    ...await loadPostgres(files, findRenames),
+    steps: await findPostgresRenames(files, touched)
+  })
 };
-var loadSchema = async (dialect, files, renames = []) => LOADERS[dialect](files, renames);
-
-// src/schema/renames.ts
-var findRenames = async (files, touched, dialect) => {
-  const steps = dialect === DIALECT.SQLITE ? findSqliteRenames(files, touched) : await findPostgresRenames(files, touched);
-  const names = createNameRules(dialect);
-  const chains = steps.reduce((joined, step) => joinStep(joined, step, names), {
-    tables: [],
-    columns: []
-  });
-  return {
-    tables: chains.tables.filter((c4) => !names.isSame(c4.from, c4.to)),
-    columns: chains.columns.filter((c4) => !names.isSame(c4.from, c4.to)).map((c4) => ({ table: c4.table, from: c4.from, to: c4.to, isQuoted: c4.isQuoted }))
-  };
+var loadSchema = async (dialect, files) => (await LOADERS[dialect](files, /* @__PURE__ */ new Set())).schema;
+var loadMigrations = async (dialect, files, touched) => {
+  const { schema, steps } = await LOADERS[dialect](files, touched);
+  return { schema, renames: joinRenames(steps, dialect) };
 };
-var filterEffectiveRenames = (renames, before, after) => {
-  const names = createNameRules(after.dialect);
-  const tables = renames.tables.flatMap((rename2) => {
-    const from = names.findTable(before.tables, rename2.from)?.name;
-    const to = names.findTable(after.tables, rename2.to)?.name;
-    const isExplained = from !== void 0 && to !== void 0 && !names.findTable(after.tables, rename2.from) && !names.findTable(before.tables, rename2.to);
-    return isExplained ? [{ from, to }] : [];
-  });
-  const explained = renames.columns.flatMap((rename2) => {
-    const old = names.findTable(before.tables, rename2.table);
-    const now = names.findTable(
-      after.tables,
-      tables.find((t2) => names.isSame(t2.from, rename2.table))?.to ?? rename2.table
-    );
-    const from = findColumn(old, rename2.from, names);
-    const to = findColumn(now, rename2.to, names);
-    const isExplained = old !== void 0 && from !== void 0 && to !== void 0 && !findColumn(old, rename2.to, names) && !findColumn(now, rename2.from, names);
-    return isExplained ? [{ table: old.name, from: from.name, to: to.name, isQuoted: rename2.isQuoted }] : [];
-  });
-  const columns = explained.filter(
-    (rename2) => !explained.some(
-      (other) => other !== rename2 && names.isSame(other.table, rename2.table) && (names.isSame(other.from, rename2.from) || names.isSame(other.to, rename2.to))
-    )
-  );
-  return { tables, columns };
+var loadRenamed = async (dialect, files, findRenames) => {
+  const { schema, renamed } = await LOADERS[dialect](files, /* @__PURE__ */ new Set(), findRenames);
+  return { schema, renamed };
 };
-var joinStep = (joined, step, names) => {
-  if (step.kind === RENAME_KIND.TABLE) {
-    const chain2 = joined.tables.find((c4) => names.isSame(c4.to, step.from));
-    const tables = chain2 ? joined.tables.map((c4) => c4 === chain2 ? { from: c4.from, to: step.to } : c4) : joined.tables.concat({ from: step.from, to: step.to });
-    return {
-      tables,
-      // Columns renamed earlier follow their table.
-      columns: joined.columns.map(
-        (c4) => names.isSame(c4.current, step.from) ? { ...c4, current: step.to } : c4
-      )
-    };
-  }
-  const chain = joined.columns.find(
-    (c4) => names.isSame(c4.current, step.table) && names.isSame(c4.to, step.from)
-  );
-  if (chain) {
-    return {
-      tables: joined.tables,
-      // SQLite keeps a name quoted once a rename quoted it, so one quoted step is enough.
-      columns: joined.columns.map(
-        (c4) => c4 === chain ? { ...c4, to: step.to, isQuoted: c4.isQuoted || step.isQuoted } : c4
-      )
-    };
-  }
-  const origin = joined.tables.find((t2) => names.isSame(t2.to, step.table))?.from ?? step.table;
-  return {
-    tables: joined.tables,
-    columns: joined.columns.concat({
-      table: origin,
-      current: step.table,
-      from: step.from,
-      to: step.to,
-      isQuoted: step.isQuoted
-    })
-  };
-};
-var findColumn = (table, name2, names) => table?.columns.find((c4) => names.isSame(c4.name, name2));
 
 // src/diff/keys.ts
 var buildKeySignature = (table, column, names) => {
@@ -38703,24 +38739,30 @@ var hasSameColumns = (x8, y6, names) => x8.columns.length === y6.columns.length 
 
 // src/diff/compare.ts
 var compareMigrations = async (sides, dialect) => {
-  const base = await loadSide(SIDE.BASE, sides.base, dialect);
-  if (base.kind === SIDE_LOAD.FAILED) {
-    return base.failure;
-  }
-  const head = await loadSide(SIDE.PULL_REQUEST, sides.head, dialect);
-  if (head.kind === SIDE_LOAD.FAILED) {
-    return head.failure;
-  }
   const touched = sides.head.filter(
     (file) => !sides.base.some((old) => old.name === file.name && old.sql === file.sql)
   );
-  const renames = filterEffectiveRenames(
-    await findRenames(sides.head, new Set(touched.map((file) => file.name)), dialect),
-    base.schema,
-    head.schema
+  const head = await loadSide(
+    SIDE.PULL_REQUEST,
+    () => loadMigrations(dialect, sides.head, new Set(touched.map((file) => file.name)))
   );
-  const renamed = renames.columns.length === 0 ? base.schema : await loadSchema(dialect, sides.base, renames.columns);
-  const before = applyRenames(renamed, renames);
+  if (head.kind === SIDE_LOAD.FAILED) {
+    const base2 = await loadSide(SIDE.BASE, () => loadSchema(dialect, sides.base));
+    return base2.kind === SIDE_LOAD.FAILED ? base2.failure : head.failure;
+  }
+  const base = await loadSide(
+    SIDE.BASE,
+    () => loadRenamed(
+      dialect,
+      sides.base,
+      (schema) => filterEffectiveRenames(head.renames, schema, head.schema).columns
+    )
+  );
+  if (base.kind === SIDE_LOAD.FAILED) {
+    return base.failure;
+  }
+  const renames = filterEffectiveRenames(head.renames, base.schema, head.schema);
+  const before = applyRenames(base.renamed, renames);
   const after = head.schema;
   const diff = diffSchemas(before, after);
   return {
@@ -38731,11 +38773,11 @@ var compareMigrations = async (sides, dialect) => {
     risks: findRisks(diff, dialect)
   };
 };
-var loadSide = async (side, files, dialect) => {
+var loadSide = async (side, load) => {
   try {
     return {
       kind: SIDE_LOAD.LOADED,
-      schema: await loadSchema(dialect, files)
+      ...await load()
     };
   } catch (err2) {
     if (!(err2 instanceof MigrationError)) {
@@ -38766,6 +38808,12 @@ var GIT_FILE_MODE = {
   SYMLINK: "120000"
 };
 var LEADING_DOT_SLASH_OR_SLASH = /^(?:\.\/|\/)/;
+var LITERAL_DIRECTORY_PREFIX = /^(?:(?!\.\.?\/)[^/\\*?[\]{}()!+@]+\/)*/;
+var TWO_DOTS = /\..*\./s;
+var BATCH_STATUS = {
+  MISSING: "missing"
+};
+var LINE_FEED = 10;
 
 // src/git/git.ts
 import { execFile } from "node:child_process";
@@ -38778,15 +38826,22 @@ var runGit = (cwd, args2) => new Promise((resolve2, reject) => {
       maxBuffer: MAX_BUFFER,
       encoding: "utf8"
     },
-    (err2, stdout, stderr) => {
-      if (err2) {
-        err2.message = `git ${args2[0]} failed: ${String(stderr || err2.message).trim()}`;
-        reject(err2);
-      } else {
-        resolve2(stdout);
-      }
-    }
+    settle(args2, resolve2, reject)
   );
+});
+var runGitWithInput = (cwd, args2, input) => new Promise((resolve2, reject) => {
+  const child = execFile(
+    "git",
+    [...args2],
+    {
+      cwd,
+      maxBuffer: MAX_BUFFER,
+      encoding: "buffer"
+    },
+    settle(args2, resolve2, reject)
+  );
+  child.stdin?.on("error", ignoreError);
+  child.stdin?.end(input);
 });
 var assertObjectId = (sha) => {
   if (!OBJECT_ID.test(sha)) {
@@ -38798,6 +38853,15 @@ var listParents = async (cwd, commit) => {
   assertObjectId(commit);
   return (await readParents(cwd, commit)).map(assertObjectId);
 };
+var settle = (args2, resolve2, reject) => (err2, stdout, stderr) => {
+  if (err2) {
+    err2.message = `git ${args2[0]} failed: ${String(stderr).trim() || err2.message.trim()}`;
+    reject(err2);
+  } else {
+    resolve2(stdout);
+  }
+};
+var ignoreError = always(void 0);
 var readParents = async (cwd, commit) => {
   try {
     const line = (await runGit(cwd, ["rev-list", "--parents", "-n", "1", commit])).trim().split(/\s+/);
@@ -38839,7 +38903,10 @@ var listFiles = async (cwd, commit) => {
   }).filter((entry) => entry.type === GIT_OBJECT_TYPE.BLOB && entry.mode !== GIT_FILE_MODE.SYMLINK).map(({ path: path2, sha }) => ({ path: path2, sha }));
 };
 var selectFiles = (all, options) => {
-  const includes = options.include.map((pattern) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ""));
+  const includes = options.include.map((pattern) => {
+    const glob = pattern.replace(LEADING_DOT_SLASH_OR_SLASH, "");
+    return { glob, prefix: readLiteralPrefix(glob) };
+  });
   const excludes = options.exclude.map((pattern) => ({
     glob: pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ""),
     // Decided on the pattern as written, so "./x.down.sql" is anchored to the root like "db/x.down.sql".
@@ -38850,25 +38917,63 @@ var selectFiles = (all, options) => {
   );
   return orderFiles(
     all.filter(
-      (file) => includes.some((glob) => posix2.matchesGlob(file.path, glob)) && !isExcluded(file.path)
+      (file) => includes.some(
+        ({ glob, prefix }) => file.path.startsWith(prefix) && posix2.matchesGlob(file.path, glob)
+      ) && !isExcluded(file.path)
     )
   );
 };
-var readMigrations = async (cwd, { base, head }) => ({
-  base: await readFiles(cwd, base),
-  head: await readFiles(cwd, head)
-});
-var buildFingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-var readFiles = (cwd, files) => files.reduce(
-  async (previous, file) => [
-    ...await previous,
-    {
-      name: file.path,
-      sql: await runGit(cwd, ["cat-file", "blob", assertObjectId(file.sha)])
+var readMigrations = async (cwd, { base, head }) => {
+  const sqlBySha = await readBlobs(cwd, [...new Set([...base, ...head].map((file) => file.sha))]);
+  const toMigrationFiles = (files) => files.map((file) => {
+    const sql = sqlBySha.get(file.sha);
+    if (sql === void 0) {
+      throw new Error(`git did not print blob ${file.sha} of ${file.path}`);
     }
-  ],
-  Promise.resolve([])
-);
+    return { name: file.path, sql };
+  });
+  return {
+    base: toMigrationFiles(base),
+    head: toMigrationFiles(head)
+  };
+};
+var buildFingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+var readLiteralPrefix = (glob) => glob.includes("..") || glob.includes("{") && TWO_DOTS.test(glob) ? "" : LITERAL_DIRECTORY_PREFIX.exec(glob)?.[0] ?? "";
+var readBlobs = async (cwd, shas) => {
+  if (shas.length === 0) {
+    return /* @__PURE__ */ new Map();
+  }
+  const out2 = await runGitWithInput(
+    cwd,
+    ["cat-file", "--batch"],
+    shas.map((sha) => `${assertObjectId(sha)}
+`).join("")
+  );
+  let offset = 0;
+  return new Map(
+    shas.map((sha) => {
+      const blob = parseBatchEntry(out2, offset, sha);
+      offset = blob.end;
+      return [sha, blob.sql];
+    })
+  );
+};
+var parseBatchEntry = (out2, offset, sha) => {
+  const headerEnd = out2.indexOf(LINE_FEED, offset);
+  if (headerEnd < 0) {
+    throw new Error(`git cat-file --batch ended before blob ${sha}`);
+  }
+  const [name2, type, sizeText] = out2.toString("utf8", offset, headerEnd).split(" ");
+  if (type === BATCH_STATUS.MISSING) {
+    throw new Error(`git cat-file --batch could not find blob ${sha} in the checkout`);
+  }
+  const start2 = headerEnd + 1;
+  const end = start2 + Number(sizeText);
+  if (name2 !== sha || type !== GIT_OBJECT_TYPE.BLOB || !Number.isSafeInteger(end) || out2[end] !== LINE_FEED) {
+    throw new Error(`git cat-file --batch printed an unexpected entry for blob ${sha}`);
+  }
+  return { sql: out2.toString("utf8", start2, end), end: end + 1 };
+};
 
 // src/github/const.ts
 var INPUT_DEFAULT = {
@@ -43529,8 +43634,18 @@ var readPullRequest = () => {
 var run2 = async (assets) => {
   const pr = readPullRequest();
   setDefaultOutputs();
-  const migrations = await listMigrations(pr);
-  const comment = await findComment(pr.octokit, pr, pr.inputs.id);
+  const [listed, found] = await Promise.allSettled([
+    listMigrations(pr),
+    findComment(pr.octokit, pr, pr.inputs.id)
+  ]);
+  if ("reason" in listed) {
+    throw listed.reason;
+  }
+  if ("reason" in found) {
+    throw found.reason;
+  }
+  const migrations = listed.value;
+  const comment = found.value;
   if (comment && isUpToDate(comment.marker, migrations.key)) {
     return publishSkipped(comment);
   }
@@ -43562,8 +43677,12 @@ var listMigrations = async ({ workspace, mergeSha, inputs }) => {
       `${mergeSha} is not the merge commit of the pull request. Check out the commit of the pull_request event, as actions/checkout does by default.`
     );
   }
-  const base = selectFiles(await listFiles(workspace, baseSha), inputs);
-  const head = selectFiles(await listFiles(workspace, mergeSha), inputs);
+  const [baseFiles, headFiles] = await Promise.all([
+    listFiles(workspace, baseSha),
+    listFiles(workspace, mergeSha)
+  ]);
+  const base = selectFiles(baseFiles, inputs);
+  const head = selectFiles(headFiles, inputs);
   info2(`Base ${baseSha}: ${base.length} migration file(s). Merge ${mergeSha}: ${head.length}.`);
   const { token, ...options } = inputs;
   return {

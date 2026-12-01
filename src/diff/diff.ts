@@ -57,8 +57,8 @@ export const diffSchemas = (before: Schema, after: Schema): SchemaDiff => {
 /**
  * Applies table renames to the base schema, so a renamed table is compared with
  * itself and foreign keys that point at it keep pointing at it, and marks the
- * renamed columns. `before` was loaded with the column renames run on the
- * database (loadSchema), which rewrote the keys, foreign keys and indexes that
+ * renamed columns. `before` was read after the column renames ran on the
+ * database (loadRenamed), which rewrote the keys, foreign keys and indexes that
  * use them; a column whose rename the database refused keeps its old name and
  * is not marked. `renames` are the ones that took effect (filterEffectiveRenames).
  */

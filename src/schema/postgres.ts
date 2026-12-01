@@ -1,5 +1,6 @@
 import type { PGlite } from '@electric-sql/pglite'
 import type { Node } from 'libpg-query'
+import { always } from '../utils/function.ts'
 import {
   ACTION,
   DIALECT,
@@ -22,11 +23,13 @@ import {
   SQL_CHAR,
 } from './const.ts'
 import { MigrationError } from './migrationError.ts'
+import { startEmptyPglite } from './pglite.ts'
 import { buildSchema, normalizeType } from './schema.ts'
 import { collapseWhitespace, matchParen } from './sql.ts'
 import type {
   Action,
   ColumnRename,
+  FindRenames,
   IndexParts,
   MigrationFile,
   OtherObject,
@@ -45,19 +48,18 @@ import type {
 } from './type.ts'
 
 /**
- * `renames` are column renames run after the migrations, so PostgreSQL rewrites
- * the keys, foreign keys and indexes that use the columns (applyRenames).
+ * The column renames that `findRenames` gives for `schema` run on the same
+ * database after the migrations, so PostgreSQL rewrites the keys, foreign keys
+ * and indexes that use the columns (applyRenames), and `renamed` is the schema
+ * read after them.
  */
 export const loadPostgres = async (
   files: readonly MigrationFile[],
-  renames: readonly ColumnRename[] = [],
+  findRenames: FindRenames = always([]),
 ) => {
-  // Loaded on demand so a SQLite run does not pay for starting PGlite.
-  const { PGlite } = await import('@electric-sql/pglite')
-  const db = new PGlite()
+  const db = await startEmptyPglite()
 
   try {
-    await db.waitReady
     for (const file of files) {
       try {
         for (const batch of await splitBatches(file.sql)) {
@@ -67,11 +69,14 @@ export const loadPostgres = async (
         throw new MigrationError(file.name, err instanceof Error ? err.message : String(err))
       }
     }
+
+    const schema = await readPostgres(db)
+    const renames = findRenames(schema)
     for (const rename of renames) {
       await renameColumn(db, rename)
     }
 
-    return await readPostgres(db)
+    return { schema, renamed: renames.length === 0 ? schema : await readPostgres(db) }
   } finally {
     await db.close()
   }
@@ -193,14 +198,14 @@ const readPostgres = async (db: PGlite) => {
   }
 
   const oids = `(${tableRelations.map((r) => r.oid).join(',')})`
-  const attributes = await readAttributes(db, oids)
+  const attributesByOid = groupByOid(await readAttributes(db, oids))
   const constraints = await readConstraints(db, oids)
   const relationsByOid = new Map(
     tableRelations.map((r): [number, PgRelation] => [
       r.oid,
       {
         name: toDisplayName(r),
-        attnames: toAttributeNames(attributes.filter((a) => a.oid === r.oid)),
+        attnames: toAttributeNames(attributesByOid.get(r.oid) ?? []),
       },
     ]),
   )
@@ -210,10 +215,10 @@ const readPostgres = async (db: PGlite) => {
       ...(await readReferencedRelations(db, constraints, relationsByOid)),
       ...relationsByOid,
     ]),
-    attributes,
-    constraints,
-    indexes: await readIndexes(db, oids),
-    triggers: await readTriggers(db, oids),
+    attributesByOid,
+    constraintsByOid: groupByOid(constraints),
+    indexesByOid: groupByOid(await readIndexes(db, oids)),
+    triggersByOid: groupByOid(await readTriggers(db, oids)),
   } satisfies PgCatalog
   const readings = [...relationsByOid].map(([oid, relation]) => readTable(catalog, oid, relation))
 
@@ -223,6 +228,13 @@ const readPostgres = async (db: PGlite) => {
     [...views, ...readings.flatMap((reading) => reading.others)],
   )
 }
+
+/**
+ * Rows of every table, grouped once rather than filtered for each table, which
+ * grows with the square of the table count. Each group keeps the query's order.
+ */
+const groupByOid = <T extends { oid: number }>(rows: readonly T[]) =>
+  Map.groupBy(rows, (row) => row.oid)
 
 const queryRows = async <T extends Record<string, unknown>>(
   db: PGlite,
@@ -330,11 +342,11 @@ const readReferencedRelations = async (
 }
 
 const readTable = (catalog: PgCatalog, oid: number, relation: PgRelation) => {
-  const ownConstraints = catalog.constraints.filter((c) => c.oid === oid)
+  const ownConstraints = catalog.constraintsByOid.get(oid) ?? []
   const primaryKey = ownConstraints
     .filter((c) => c.type === PG_CONSTRAINT_TYPE.PRIMARY_KEY)
     .flatMap((c) => toAttributeList(c.key, relation.attnames))
-  const ownAttributes = catalog.attributes.filter((a) => a.oid === oid)
+  const ownAttributes = catalog.attributesByOid.get(oid) ?? []
   const table = {
     name: relation.name,
     columns: ownAttributes
@@ -360,25 +372,23 @@ const readTable = (catalog: PgCatalog, oid: number, relation: PgRelation) => {
           onUpdate: toAction(c.onupdate),
         }
       }),
-    indexes: catalog.indexes
-      .filter((idx) => idx.oid === oid)
-      .map((idx) => {
-        const key = toNumbers(idx.key).slice(0, idx.keyCount)
-        const parts = parseIndexParts(idx.def)
+    indexes: (catalog.indexesByOid.get(oid) ?? []).map((idx) => {
+      const key = toNumbers(idx.key).slice(0, idx.keyCount)
+      const parts = parseIndexParts(idx.def)
 
-        return {
-          name: idx.name,
-          columns: key.includes(PG_EXPRESSION_ATTNUM)
-            ? null
-            : toAttributeList(key, relation.attnames),
-          unique: idx.uniq,
-          partial: idx.partial,
-          definition: idx.def,
-          keys: parts.keys,
-          where: parts.where,
-          signature: idx.def.replace(PG_INDEX_NAMES, 'CREATE $1INDEX ON '),
-        }
-      }),
+      return {
+        name: idx.name,
+        columns: key.includes(PG_EXPRESSION_ATTNUM)
+          ? null
+          : toAttributeList(key, relation.attnames),
+        unique: idx.uniq,
+        partial: idx.partial,
+        definition: idx.def,
+        keys: parts.keys,
+        where: parts.where,
+        signature: idx.def.replace(PG_INDEX_NAMES, 'CREATE $1INDEX ON '),
+      }
+    }),
   } satisfies RawTable
   const others = [
     ...ownAttributes
@@ -401,16 +411,14 @@ const readTable = (catalog: PgCatalog, oid: number, relation: PgRelation) => {
           definition: c.def,
         }),
       ),
-    ...catalog.triggers
-      .filter((t) => t.oid === oid)
-      .map(
-        (t): OtherObject => ({
-          kind: OTHER_KIND.TRIGGER,
-          name: `${relation.name}: ${t.name}`,
-          table: relation.name,
-          definition: t.def,
-        }),
-      ),
+    ...(catalog.triggersByOid.get(oid) ?? []).map(
+      (t): OtherObject => ({
+        kind: OTHER_KIND.TRIGGER,
+        name: `${relation.name}: ${t.name}`,
+        table: relation.name,
+        definition: t.def,
+      }),
+    ),
   ]
 
   return { table, others }

@@ -26,23 +26,31 @@ The WebAssembly is loaded on first use, so a SQLite run does not compile it. `sc
 
 `node:sqlite` prepares the rest of the migration, and `sourceSQL` tells where the first statement ends. `runStatements` in `src/schema/sqlite.ts` repeats this, checks each statement for ATTACH and VACUUM INTO (TM1 of DESIGN-0001), and runs it.
 
-SQLite prepares a statement only on the schema that the statements before it built. So `findSqliteRenames` runs all migrations of the pull request side again, and splits only the touched ones that spell RENAME. `findRenames` takes all migrations and the names of the touched ones for this.
+SQLite prepares a statement only on the schema that the statements before it built. So `loadSqlite` finds the renames while it loads the pull request side, and each migration runs once. `loadMigrations` passes it the names of the touched migrations, and it splits only the touched ones that spell RENAME. The others run whole.
 
-`findSqliteRenames` reads the columns of every table after each statement. If exactly one table is gone and one is new, the statement renamed a table. If the tables are the same and one column of one table has another name in the same place, it renamed a column. Adding, dropping or rebuilding changes more than that.
+SQL keywords cannot be escaped, so a statement that does not spell RENAME renames nothing. `loadSqlite` reads the columns of every table only before and after each statement that does.
+
+If exactly one table is gone and one is new, the statement renamed a table. If the tables are the same and one column of one table has another name in the same place, it renamed a column. Adding, dropping or rebuilding changes more than that. A ROLLBACK that brings back a dropped table or column is not read, so it is not taken for a rename.
 
 ## 4. Applying renames
 
-`findRenames` joins the renames of both dialects in order. A table or column renamed twice is one rename from its first to its last name. A column rename keeps the name its table had in the base, also when the table is renamed later. Renames are never guessed from similar names or types.
+`joinRenames` joins the renames of both dialects in order. A table or column renamed twice is one rename from its first to its last name. A column rename keeps the name its table had in the base, also when the table is renamed later. Renames are never guessed from similar names or types.
 
 `filterEffectiveRenames` keeps a rename only when the two schemas explain it: the old name exists only in the base and the new name only in the head. A column renamed in a table that the pull request created, such as the copy in SQLite's create, copy, drop and rename of a table, is not a rename of a base column.
 
 The column renames kept start from a base column and end on a name the base does not have, and two renames from or to one name of a table are both dropped. So they can run on the base in any order.
 
-`compareMigrations` loads the base again and runs the column renames on that database (`loadSchema` with `renames`). The database itself then rewrites the keys, foreign keys, indexes, views, triggers and CHECK constraints that use each column, so they compare equal to the head. Nothing is rewritten as text.
+`compareMigrations` loads the pull request side first, so its renames are known when the base loads. `loadRenamed` reads the base after its migrations, runs on the same database the column renames that this schema and the head explain (`filterEffectiveRenames`), and reads it again.
+
+The database itself then rewrites the keys, foreign keys, indexes, views, triggers and CHECK constraints that use each column, so they compare equal to the head. Nothing is rewritten as text. The base migrations run once, and the second read happens only when a column rename took effect.
+
+When the pull request side fails, the base still loads, alone, so a base that fails is reported first, as when the base loaded first.
+
+Renaming on a copy of the migrated base (`dumpDataDir` in PGlite) was measured on 300 tables with 3 column renames (Issue #59). The dump holds 80 MB and takes about 0.2 s, and starting from it about 0.65 s, so it saved 0.5 to 0.7 s where renaming on the open database saves about 1.5 s.
 
 Each rename runs as one statement. PostgreSQL builds it with `format('%I')` and bound parameters, from the table found by its display name. A rename the database refuses on the base is left out, and the column stays a removed and an added one.
 
-SQLite writes the new name into the views, triggers and CHECK constraints it rewrites quoted when the rename quoted it, in any quote style, and keeps it quoted after that. So `findSqliteRenames` records whether the rename statement quoted the new name (`isLastNameQuoted`), and a chain is quoted when any of its renames was.
+SQLite writes the new name into the views, triggers and CHECK constraints it rewrites quoted when the rename quoted it, in any quote style, and keeps it quoted after that. So `loadSqlite` records whether the rename statement quoted the new name (`isLastNameQuoted`), and a chain is quoted when any of its renames was.
 
 On the base, SQLite gets the table and old names double-quoted with `"` doubled. The new name goes in quoted when the migrations quoted it, and bare only when it is also all identifier characters (`SQLITE_PLAIN_NAME`).
 
@@ -84,7 +92,7 @@ The migrations are still untrusted input from the PR (B1 and B2 of DESIGN-0001).
 | TM1 | B1 | E | SQL crafted against a bug in libpg-query reaches the runner's files or network | The parser runs as WebAssembly. Its loader opens no file or socket for it; its reads and writes go to Emscripten's in-memory streams | P3, P5 | A bug in the JavaScript loader is outside the sandbox. The version is pinned in `package.json` and the lockfile |
 | TM2 | B1 | D | Deeply nested or huge SQL crashes the parser or runs it out of memory | `parseStatements` in `src/schema/postgres.ts` treats any parse failure as SQL that does not parse, and the migration runs whole on PGlite | P4, P8 | Time spent parsing has no limit. The effect is the same as TM9 of DESIGN-0001 |
 | TM3 | B2 | T, E | A crafted name ends the rename statement and runs other SQL on the base, such as ATTACH writing a file | SQLite: names double-quoted with `"` doubled (`quoteName`); a bare new name must match `SQLITE_PLAIN_NAME`. PostgreSQL: `format('%I')` with bound parameters | P3, P8 | None known. The names only reach the in-memory database of the base |
-| TM4 | B2 | D | Column renames make the base load a second time, doubling its run time | The second load runs only when a column rename took effect, on the same migrations that already loaded once | P5 | No time limit, as TM9 of DESIGN-0001. Accepted for the same reason |
+| TM4 | B2 | D | Column renames make the base read a second time, and a failing base makes the pull request side load for nothing | The base migrations run once, and the renames run on the same database (`loadRenamed`). The schema is read again only when a column rename took effect. A failing base costs one load of the pull request side, as a passing run does | P5 | No time limit, as TM9 of DESIGN-0001. Accepted for the same reason |
 
 These classes did not apply.
 
