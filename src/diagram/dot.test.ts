@@ -280,6 +280,23 @@ describe('buildDot', () => {
     expect(renderer.renderSvg(text)).toContain('&lt;TD&gt;')
   })
 
+  it('draws an escaped @ and apostrophe as the characters themselves', async () => {
+    const empty = createEmptySchema(DIALECT.SQLITE)
+    const next = await loadSqlite('CREATE TABLE "a@b\'s" (id INT);')
+    const text = buildDot({
+      before: empty,
+      after: next,
+      diff: diffSchemas(empty, next),
+      selected: new Set(["a@b's"]),
+      title: 'T',
+      collapse: true,
+    })
+    const renderer = await createTestRenderer()
+
+    expect(text).toContain('a&#64;b&#39;s')
+    expect(renderer.renderSvg(text)).toContain('a@b&#39;s')
+  })
+
   it('adds a space per non-ASCII character to the cell text', async () => {
     const empty = createEmptySchema(DIALECT.SQLITE)
     const next = await loadSqlite('CREATE TABLE "表" (id INT);')

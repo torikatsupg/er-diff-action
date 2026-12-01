@@ -83,15 +83,6 @@ export const NON_ASCII = /[\u0080-\uffff]/g
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point of this regex
 export const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
 
-export const HTML_SPECIAL_CHAR = /[&<>"']/g
-export const HTML_ESCAPE = new Map([
-  ['&', '&amp;'],
-  ['<', '&lt;'],
-  ['>', '&gt;'],
-  ['"', '&quot;'],
-  ["'", '&#39;'],
-])
-
 export const DOT_SPECIAL_CHAR = /[\\"]/g
 export const DOT_ESCAPE = new Map([
   ['\\', '\\\\'],

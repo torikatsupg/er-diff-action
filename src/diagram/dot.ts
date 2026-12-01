@@ -5,6 +5,7 @@ import type { KeyLabels, Status, TableDiff } from '../diff/type.ts'
 import { ACTION } from '../schema/const.ts'
 import { compareNames, findTable, isSameName, nameKey, useDialect } from '../schema/name.ts'
 import type { Column, ForeignKey, Index, Schema, Table } from '../schema/type.ts'
+import { escapeHtml } from '../utils/escapeHtml.ts'
 import {
   BORDER,
   COLLAPSE_ABOVE,
@@ -15,8 +16,6 @@ import {
   ELLIPSIS,
   FONT,
   HEADER,
-  HTML_ESCAPE,
-  HTML_SPECIAL_CHAR,
   MAX_TEXT_LENGTH,
   MIN_COLLAPSED,
   MUTED,
@@ -260,14 +259,10 @@ const drawEdge = (
  * characters outside ASCII and counts each as a space, so a space is added
  * for each of them to keep the cell wide enough.
  */
-const escapeHtml = (text: string) => {
+const escapeLabel = (text: string) => {
   const wide = (text.match(NON_ASCII) ?? []).length
 
-  return (
-    text
-      .replace(HTML_SPECIAL_CHAR, (char) => HTML_ESCAPE.get(char) ?? char)
-      .replace(CONTROL_CHARS, ' ') + ' '.repeat(wide)
-  )
+  return escapeHtml(text).replace(CONTROL_CHARS, ' ') + ' '.repeat(wide)
 }
 
 const truncate = (text: string) =>
@@ -292,7 +287,7 @@ const drawTable = (node: TableNode) => {
   const hidden = rows.length - visible.size
 
   const lines = [
-    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeHtml(mark + title)}</B>`, diff ? TEXT : undefined)}</TD></TR>`,
+    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeLabel(mark + title)}</B>`, diff ? TEXT : undefined)}</TD></TR>`,
     ...rows.flatMap((row, i) => (visible.has(i) ? [drawRow(node, row, i)] : [])),
     ...(hidden > 0
       ? [
@@ -325,12 +320,12 @@ const drawRow = ({ labelsBefore, labelsAfter }: TableNode, row: Row, i: number) 
       : row.after
         ? keysAfter
         : keysBefore
-  const name = row.current.pk > 0 ? `<B>${escapeHtml(row.name)}</B>` : escapeHtml(row.name)
+  const name = row.current.pk > 0 ? `<B>${escapeLabel(row.name)}</B>` : escapeLabel(row.name)
 
   return (
     '<TR>' +
-    `<TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i}w">${drawFont(escapeHtml(status ? COLORS[status].mark : ''), color)}</TD>` +
-    `<TD${background} ALIGN="LEFT">${drawFont(escapeHtml(keys), color)}</TD>` +
+    `<TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i}w">${drawFont(escapeLabel(status ? COLORS[status].mark : ''), color)}</TD>` +
+    `<TD${background} ALIGN="LEFT">${drawFont(escapeLabel(keys), color)}</TD>` +
     `<TD${background} ALIGN="LEFT">${drawFont(name, color)}</TD>` +
     `<TD${background} ALIGN="LEFT" PORT="c${i}e">${drawFont(describeAttributes(row), color)}</TD>` +
     '</TR>'
@@ -410,7 +405,7 @@ const describeAttributes = ({ diff, before, after, current }: Row) => {
   const { changed } = diff
   const typePart =
     changed.type || changed.notNull
-      ? [escapeHtml(`${toTypeText(before) || EMPTY_MARK} → ${toTypeText(after) || EMPTY_MARK}`)]
+      ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} → ${toTypeText(after) || EMPTY_MARK}`)]
       : describeType(after)
   const defaultPart = changed.default
     ? [drawSmall(`DEFAULT ${before.default ?? EMPTY_MARK} → ${after.default ?? EMPTY_MARK}`)]
@@ -422,12 +417,12 @@ const describeAttributes = ({ diff, before, after, current }: Row) => {
 const toTypeText = (column: Column) => `${column.type}${column.notNull ? '' : '?'}`
 
 const describeType = (column: Column) =>
-  toTypeText(column) ? [escapeHtml(toTypeText(column))] : []
+  toTypeText(column) ? [escapeLabel(toTypeText(column))] : []
 
 const describeDefault = (column: Column) =>
   column.default === null ? [] : [drawSmall(`DEFAULT ${column.default}`)]
 
-const drawSmall = (text: string) => `<FONT POINT-SIZE="9">${escapeHtml(truncate(text))}</FONT>`
+const drawSmall = (text: string) => `<FONT POINT-SIZE="9">${escapeLabel(truncate(text))}</FONT>`
 
 /**
  * Wraps content in a FONT element. Graphviz rejects empty elements, so empty
