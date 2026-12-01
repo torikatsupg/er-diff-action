@@ -24,9 +24,9 @@
 
 **Decision** — Define selectable values (kinds of status, databases, ways of drawing lines, and so on) as `as const` objects. Derive the type with `ValueOf<typeof X>` from `src/utils/types.ts`, and do not write `'a' | 'b'`.
 
-**Decision** — Do not write string, number, or boolean literals directly on the right of a comparison or in a `case`. Write a constant (`td.status === STATUS.REMOVED`). Tests are excluded. `tooling/biome/no-literal-comparison.grit` checks this.
+**Decision** — In `src/` and `scripts/`, outside tests, write a constant instead of a string, number, or boolean literal on either side of a comparison and in a `case` (`td.status === STATUS.REMOVED`). A literal is allowed only in these comparisons: with `typeof x` (`typeof x === 'string'`), with `null` or `undefined`, and `xs.length` or `xs.size` on the left with `0` on the right (`xs.length === 0`). `tooling/biome/no-literal-comparison.grit` checks this.
 
-**Decision** — These are exceptions: `typeof x === 'string'`, comparisons with `null` and `undefined`, and comparisons of a length with `0` (`xs.length === 0`). Do not read a length as a boolean (Biome's `useExplicitLengthCheck`).
+**Decision** — Do not read a length as a boolean (Biome's `useExplicitLengthCheck`).
 
 ### 2.3 Identity and constant functions
 
@@ -40,7 +40,7 @@
 
 ### 3.1 One concern per module
 
-**Decision** — Give each file one concern. Split the code into a directory per concern (`src/schema`, `src/diff`, and so on). `.dependency-cruiser.cjs` fails the build when the dependency directions are broken.
+**Decision** — Give each file one concern. Split the code into a directory per concern (`src/schema`, `src/diff`, and so on). The dependency directions are in §2 of `docs/design/typescript-port.md`.
 
 **Decision** — Put a module's top-level consts (except those holding a function) in `const.ts` in the same directory, and its types in `type.ts`. A top-level const is allowed in another file only when it is used by several functions, is costly to build (a regular expression, for example), or is exported.
 
@@ -52,11 +52,11 @@
 
 **Decision** — Extract a helper only when it has three or more call sites, or when it holds a decision that is worth testing alone. A function that needs `And` in its name has two responsibilities, so split it.
 
-**Decision** — Do not create an object that has a single method. Write a function and pass dependencies as arguments. Error classes (subclasses of `Error`) are an exception.
+**Decision** — Write a function and pass dependencies as arguments, rather than an object that has a single method. The one single-method object allowed is an error class (a subclass of `Error`).
 
 ### 3.3 Imports
 
-**Decision** — Do not create barrels (files that re-export everything). Biome's `performance/noBarrelFile` and `noReExportAll` check this. Import with relative paths that include the `.ts` extension. Use `import type` when only a type is needed.
+**Decision** — Barrels are ruled out by item 3 of §5 in `docs/constitution.project.md`; Biome's `performance/noBarrelFile` and `noReExportAll` check this. Import with relative paths that include the `.ts` extension, and use `import type` when only a type is needed.
 
 ## 4. Names
 
@@ -74,7 +74,9 @@
 
 **Applies to** — `src/`, `scripts/`, tests, and documents.
 
-**Decision** — Write everything in English: code comments, test names, documents under `docs/`, the README, commit messages, and PR text. This repository is public and people outside the project read it (Issues #5 and #11). In comments, write why the code does what it does, not what it does. Give a reason for every `biome-ignore`.
+**Decision** — Write everything in English, PR text included (items 1 and 2 of §8 in `docs/constitution.project.md`). This repository is public and people outside the project read it (Issues #5 and #11).
+
+**Decision** — In comments, write why the code does what it does, not what it does. Give a reason for every `biome-ignore`.
 
 ## 6. Blank lines
 
@@ -98,17 +100,10 @@
 
 **Applies to** — the whole repository.
 
-**Decision** — Run `pnpm run check` before submitting a change. It runs lint (Biome, dependency-cruiser, knip), type checking, tests, and the build. Biome fails on warnings too (`--error-on-warnings`). Give every dependency-cruiser rule `severity: 'error'`.
+**Decision** — Run `pnpm run check` before submitting a change (item 1 of §7 in `docs/constitution.project.md`). Biome fails on warnings too (`--error-on-warnings`). Give every dependency-cruiser rule `severity: 'error'`, because dependency-cruiser exits 0 on warnings.
 
 **Decision** — Commit `dist/` as the result of the build. CI checks that rebuilding produces no difference.
 
 ## 9. Tool versions
 
-**Informational** — Node.js is pinned in `.tool-versions` (22.23.4), and the Action runs on `node24`. The other versions match torioki-yoyaku.
-
-- pnpm 10.32.1
-- TypeScript 6.0.3
-- Biome 2.5.15
-- knip 6.41.0
-- dependency-cruiser 18.6.0
-- vitest 5.0.5
+**Informational** — Node.js is pinned in `.tool-versions`, and the Action runs on the runtime in `runs.using` of `action.yml`. pnpm is pinned in `packageManager` and the other tools in `devDependencies` of `package.json`. The versions match torioki-yoyaku.

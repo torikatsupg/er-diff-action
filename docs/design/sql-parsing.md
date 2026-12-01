@@ -10,7 +10,7 @@ pair_reason: A refactor; the behavior visible from outside does not change, and 
 
 ## 1. Purpose and scope
 
-`src/schema` splits a migration into statements to run some statements on their own and to find table renames. It used a hand-written tokenizer for this. Issue #17 replaces it with the parser of each database, so that the split always agrees with the database that runs the SQL.
+`src/schema` splits a migration into statements to run some statements on their own and to find table renames. It splits with each database's own parser, so that the split always agrees with the database that runs the SQL (Issue #17).
 
 ## 2. PostgreSQL
 
