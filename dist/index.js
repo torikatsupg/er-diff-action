@@ -33188,9 +33188,8 @@ var buildKeySignature = (table, column, names) => {
   ];
   return parts.sort().join(" ");
 };
-var toForeignKeyMeaning = (fk, names) => `${KEY_KIND.FOREIGN_KEY}(${toColumnSet(fk.columns, names)})\u2192${names.toKey(fk.refTable)}`;
-var toIndexMeaning = (kind, index, names) => `${kind}${index.partial ? PARTIAL_MARK : ""}(${toColumnSet(index.columns ?? [], names)})`;
-var toColumnSet = (columns, names) => columns.map(names.toKey).sort().join(",");
+var toForeignKeyMeaning = (fk, names) => `${KEY_KIND.FOREIGN_KEY}(${fk.columns.map(names.toKey).sort().join(",")})\u2192${names.toKey(fk.refTable)}`;
+var toIndexMeaning = (kind, index, names) => `${kind}${index.partial ? PARTIAL_MARK : ""}(${(index.columns ?? []).map(names.toKey).sort().join(",")})`;
 
 // src/diagram/keyLabels.ts
 var buildKeyLabels = (table, names) => {
@@ -33460,11 +33459,19 @@ var drawRow = ({ labelsBefore, labelsAfter }, row, i2, names) => {
   return `<TR><TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${drawFont(escapeLabel(status ? COLORS[status].mark : ""), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(keys, color)}</TD><TD${background} ALIGN="LEFT">${drawFont(name2, color)}</TD><TD${background} ALIGN="LEFT" PORT="c${i2}e">${drawFont(describeAttributes(row), color)}</TD></TR>`;
 };
 var drawKeyChanges = (marksBefore, marksAfter) => {
-  const isIn = (marks, mark) => marks.some((other) => other.meaning === mark.meaning);
+  const keptByAfterIndex = marksBefore.reduce((kept, mark) => {
+    const index = marksAfter.findIndex((other, i2) => other.meaning === mark.meaning && !kept.has(i2));
+    return index < 0 ? kept : new Map(kept).set(index, mark);
+  }, /* @__PURE__ */ new Map());
+  const keptBefore = new Set(keptByAfterIndex.values());
   const shown = [
-    ...marksAfter.filter((mark) => isIn(marksBefore, mark)).map((mark) => ({ mark, status: void 0 })),
-    ...marksBefore.filter((mark) => !isIn(marksAfter, mark)).map((mark) => ({ mark, status: STATUS.REMOVED })),
-    ...marksAfter.filter((mark) => !isIn(marksBefore, mark)).map((mark) => ({ mark, status: STATUS.ADDED }))
+    ...marksAfter.flatMap(
+      (mark, i2) => keptByAfterIndex.has(i2) ? [{ mark, status: void 0 }] : []
+    ),
+    ...marksBefore.filter((mark) => !keptBefore.has(mark)).map((mark) => ({ mark, status: STATUS.REMOVED })),
+    ...marksAfter.flatMap(
+      (mark, i2) => keptByAfterIndex.has(i2) ? [] : [{ mark, status: STATUS.ADDED }]
+    )
   ].toSorted((a3, b4) => KEY_ORDER.indexOf(a3.mark.kind) - KEY_ORDER.indexOf(b4.mark.kind));
   return shown.map(({ mark, status }) => {
     const text = escapeLabel(mark.label);
