@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { DIALECT } from './const.ts'
-import { loadSchema } from './load.ts'
-import { filterEffectiveRenames, findRenames } from './renames.ts'
-import type { Dialect } from './type.ts'
+import { loadMigrations, loadSchema } from './load.ts'
+import { findPostgresRenames } from './postgres.ts'
+import { filterEffectiveRenames, joinRenames } from './renames.ts'
+import type { Dialect, MigrationFile } from './type.ts'
 
 const loadFrom = (dialect: Dialect, sqls: string[]) =>
   loadSchema(
@@ -10,13 +11,23 @@ const loadFrom = (dialect: Dialect, sqls: string[]) =>
     sqls.map((sql, i) => ({ name: `${String(i).padStart(3, '0')}.sql`, sql })),
   )
 
+/** PostgreSQL finds renames by parsing alone, so its examples need not load. */
+const findRenames = async (
+  files: readonly MigrationFile[],
+  touched: ReadonlySet<string>,
+  dialect: Dialect,
+) =>
+  dialect === DIALECT.SQLITE
+    ? (await loadMigrations(dialect, files, touched)).renames
+    : joinRenames(await findPostgresRenames(files, touched), dialect)
+
 const findIn = (dialect: Dialect, ...sqls: string[]) => {
   const files = sqls.map((sql, i) => ({ name: `${i}.sql`, sql }))
 
   return findRenames(files, new Set(files.map((file) => file.name)), dialect)
 }
 
-describe('findRenames', () => {
+describe('renames found in migrations', () => {
   it('reads identifiers as the database does', async () => {
     const readRename = async (dialect: Dialect, create: string, from: string) =>
       (await findIn(dialect, `${create}; ALTER TABLE ${from} RENAME TO zzz;`)).tables[0]?.from
@@ -116,6 +127,28 @@ describe('findRenames', () => {
 
     expect(await findRenames(files, touched, DIALECT.SQLITE)).toEqual(expected)
     expect(await findRenames(files, touched, DIALECT.POSTGRES)).toEqual(expected)
+  })
+
+  // A rolled back transaction can drop a table and create another, or drop a
+  // column and add another in its place, all in one statement that renames nothing.
+  const ROLLED_BACK = `CREATE TABLE a (k INT, x INT);
+    BEGIN; DROP TABLE a; CREATE TABLE b (k INT); ROLLBACK;
+    BEGIN; ALTER TABLE a DROP COLUMN x; ALTER TABLE a ADD COLUMN y INT; ROLLBACK;`
+
+  it('sqlite: finds no rename in a touched migration that never spells RENAME', async () => {
+    expect(await findIn(DIALECT.SQLITE, ROLLED_BACK)).toEqual({ tables: [], columns: [] })
+  })
+
+  it('sqlite: finds renames only in the statements that spell RENAME', async () => {
+    const renames = await findIn(
+      DIALECT.SQLITE,
+      `${ROLLED_BACK} ALTER TABLE a RENAME COLUMN x TO z; ALTER TABLE a RENAME TO c;`,
+    )
+
+    expect(renames).toEqual({
+      tables: [{ from: 'a', to: 'c' }],
+      columns: [{ table: 'a', from: 'x', to: 'z', isQuoted: false }],
+    })
   })
 
   it('keeps the schema of the old name in PostgreSQL', async () => {

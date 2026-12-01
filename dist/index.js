@@ -33086,6 +33086,9 @@ var SQLITE_TABLE_TYPE = {
   TABLE: "table",
   VIRTUAL: "virtual"
 };
+var SQLITE_SCHEMA_TYPE = {
+  TRIGGER: "trigger"
+};
 var SQLITE_HIDDEN = {
   NORMAL: 0,
   VIRTUAL_GENERATED: 2,
@@ -37780,9 +37783,85 @@ var readRename = (stmt) => {
   ] : [];
 };
 
+// src/schema/renames.ts
+var joinRenames = (steps, dialect) => {
+  const names = createNameRules(dialect);
+  const chains = steps.reduce((joined, step) => joinStep(joined, step, names), {
+    tables: [],
+    columns: []
+  });
+  return {
+    tables: chains.tables.filter((c4) => !names.isSame(c4.from, c4.to)),
+    columns: chains.columns.filter((c4) => !names.isSame(c4.from, c4.to)).map((c4) => ({ table: c4.table, from: c4.from, to: c4.to, isQuoted: c4.isQuoted }))
+  };
+};
+var filterEffectiveRenames = (renames, before, after) => {
+  const names = createNameRules(after.dialect);
+  const tables = renames.tables.flatMap((rename2) => {
+    const from = names.findTable(before.tables, rename2.from)?.name;
+    const to = names.findTable(after.tables, rename2.to)?.name;
+    const isExplained = from !== void 0 && to !== void 0 && !names.findTable(after.tables, rename2.from) && !names.findTable(before.tables, rename2.to);
+    return isExplained ? [{ from, to }] : [];
+  });
+  const explained = renames.columns.flatMap((rename2) => {
+    const old = names.findTable(before.tables, rename2.table);
+    const now = names.findTable(
+      after.tables,
+      tables.find((t2) => names.isSame(t2.from, rename2.table))?.to ?? rename2.table
+    );
+    const from = findColumn(old, rename2.from, names);
+    const to = findColumn(now, rename2.to, names);
+    const isExplained = old !== void 0 && from !== void 0 && to !== void 0 && !findColumn(old, rename2.to, names) && !findColumn(now, rename2.from, names);
+    return isExplained ? [{ table: old.name, from: from.name, to: to.name, isQuoted: rename2.isQuoted }] : [];
+  });
+  const columns = explained.filter(
+    (rename2) => !explained.some(
+      (other) => other !== rename2 && names.isSame(other.table, rename2.table) && (names.isSame(other.from, rename2.from) || names.isSame(other.to, rename2.to))
+    )
+  );
+  return { tables, columns };
+};
+var joinStep = (joined, step, names) => {
+  if (step.kind === RENAME_KIND.TABLE) {
+    const chain2 = joined.tables.find((c4) => names.isSame(c4.to, step.from));
+    const tables = chain2 ? joined.tables.map((c4) => c4 === chain2 ? { from: c4.from, to: step.to } : c4) : joined.tables.concat({ from: step.from, to: step.to });
+    return {
+      tables,
+      // Columns renamed earlier follow their table.
+      columns: joined.columns.map(
+        (c4) => names.isSame(c4.current, step.from) ? { ...c4, current: step.to } : c4
+      )
+    };
+  }
+  const chain = joined.columns.find(
+    (c4) => names.isSame(c4.current, step.table) && names.isSame(c4.to, step.from)
+  );
+  if (chain) {
+    return {
+      tables: joined.tables,
+      // SQLite keeps a name quoted once a rename quoted it, so one quoted step is enough.
+      columns: joined.columns.map(
+        (c4) => c4 === chain ? { ...c4, to: step.to, isQuoted: c4.isQuoted || step.isQuoted } : c4
+      )
+    };
+  }
+  const origin = joined.tables.find((t2) => names.isSame(t2.to, step.table))?.from ?? step.table;
+  return {
+    tables: joined.tables,
+    columns: joined.columns.concat({
+      table: origin,
+      current: step.table,
+      from: step.from,
+      to: step.to,
+      isQuoted: step.isQuoted
+    })
+  };
+};
+var findColumn = (table, name2, names) => table?.columns.find((c4) => names.isSame(c4.name, name2));
+
 // src/schema/sqlite.ts
 import { DatabaseSync } from "node:sqlite";
-var loadSqlite = async (files, renames = []) => {
+var loadSqlite = async (files, renames = [], touched = /* @__PURE__ */ new Set()) => {
   const db = new DatabaseSync(":memory:", {
     // Match the defaults of the sqlite3 command line shell, which migrations
     // are usually written against.
@@ -37790,51 +37869,89 @@ var loadSqlite = async (files, renames = []) => {
     enableDoubleQuotedStringLiterals: true
   });
   try {
-    for (const file of files) {
+    const steps = files.flatMap((file) => {
       try {
-        applySql(db, file.sql);
+        return applyMigration(db, file.sql, touched.has(file.name));
       } catch (err2) {
         throw new MigrationError(file.name, err2 instanceof Error ? err2.message : String(err2));
       }
-    }
+    });
     for (const rename2 of renames) {
       renameColumn2(db, rename2);
     }
-    return readSqlite(db);
+    return { schema: readSqlite(db), steps };
   } finally {
     db.close();
   }
 };
-var findSqliteRenames = (files, touched) => {
-  const db = new DatabaseSync(":memory:", {
-    enableForeignKeyConstraints: false,
-    enableDoubleQuotedStringLiterals: true
-  });
-  try {
-    return files.flatMap((file) => {
-      if (!touched.has(file.name) || !SQLITE_RENAME_KEYWORD.test(file.sql)) {
-        applySql(db, file.sql);
+var applyMigration = (db, sql, isTouched) => {
+  if (!isTouched || !SQLITE_RENAME_KEYWORD.test(sql)) {
+    applySql(db, sql);
+    return [];
+  }
+  return Array.from(
+    runStatements(db, sql, (statement, execute) => {
+      if (!SQLITE_RENAME_KEYWORD.test(statement)) {
+        execute();
         return [];
       }
-      const snapshots = [
-        { statement: "", columns: listTableColumns(db) },
-        ...Array.from(runStatements(db, file.sql), (statement) => ({
-          statement,
-          columns: listTableColumns(db)
-        }))
-      ];
-      return snapshots.slice(1).flatMap((after, i2) => {
-        const before = snapshots[i2]?.columns ?? /* @__PURE__ */ new Map();
-        return [
-          ...findRename(before, after.columns),
-          ...findColumnRename(before, after.columns, after.statement)
-        ];
-      });
-    });
-  } finally {
-    db.close();
-  }
+      const before = listTableColumns(db);
+      execute();
+      const after = listTableColumns(db);
+      return [...findRename(before, after), ...findColumnRename(before, after, statement)];
+    })
+  ).flat();
 };
+var applySql = (db, sql) => {
+  if (!SQLITE_FILE_KEYWORD.test(sql)) {
+    db.exec(sql);
+    return;
+  }
+  Array.from(runStatements(db, sql, (_statement, execute) => execute()));
+};
+function* runStatements(db, sql, run3) {
+  let rest = sql.replace(SQLITE_LEADING_FILLER, "");
+  while (rest.length > 0) {
+    const statement = db.prepare(rest).sourceSQL;
+    if (SQLITE_FILE_WRITE.test(statement)) {
+      throw new Error(
+        "ATTACH and VACUUM INTO are not allowed: migrations run in an in-memory database."
+      );
+    }
+    yield run3(statement, () => db.exec(statement));
+    rest = rest.slice(statement.length).replace(SQLITE_LEADING_FILLER, "");
+  }
+}
+var listTableColumns = (db) => db.prepare(
+  `SELECT t.name AS tbl, c.name AS col FROM pragma_table_list t, pragma_table_xinfo(t.name, t.schema) c
+       WHERE t.schema = 'main' AND t.type = 'table' AND c.hidden = ${SQLITE_HIDDEN.NORMAL} ORDER BY t.name, c.cid`
+).all().reduce((columnsByTable, r3) => {
+  const table = String(r3.tbl);
+  return columnsByTable.set(table, [...columnsByTable.get(table) ?? [], String(r3.col)]);
+}, /* @__PURE__ */ new Map());
+var findRename = (before, after) => {
+  const [from, ...otherGone] = [...before.keys()].filter((name2) => !after.has(name2));
+  const [to, ...otherNew] = [...after.keys()].filter((name2) => !before.has(name2));
+  const isRename = from !== void 0 && to !== void 0 && otherGone.length === 0 && otherNew.length === 0;
+  return isRename ? [{ kind: RENAME_KIND.TABLE, from, to }] : [];
+};
+var findColumnRename = (before, after, statement) => {
+  const isSameTables = before.size === after.size && [...after.keys()].every((t2) => before.has(t2));
+  const [table, ...otherTables] = [...after].flatMap(
+    ([name2, columns]) => isSameList(before.get(name2) ?? [], columns) ? [] : [name2]
+  );
+  if (!isSameTables || table === void 0 || otherTables.length > 0) {
+    return [];
+  }
+  const old = before.get(table) ?? [];
+  const now = after.get(table) ?? [];
+  const [position, ...otherPositions] = now.flatMap((name2, i2) => name2 === old[i2] ? [] : [i2]);
+  const from = position === void 0 ? void 0 : old[position];
+  const to = position === void 0 ? void 0 : now[position];
+  const isRename = old.length === now.length && from !== void 0 && to !== void 0 && otherPositions.length === 0;
+  return isRename ? [{ kind: RENAME_KIND.COLUMN, table, from, to, isQuoted: isLastNameQuoted(statement) }] : [];
+};
+var isSameList = (a3, b4) => a3.length === b4.length && a3.every((x8, i2) => x8 === b4[i2]);
 var renameColumn2 = (db, rename2) => {
   const to = rename2.isQuoted || !SQLITE_PLAIN_NAME.test(rename2.to) ? quoteName(rename2.to) : rename2.to;
   try {
@@ -37845,27 +37962,6 @@ var renameColumn2 = (db, rename2) => {
   }
 };
 var quoteName = (name2) => `${SQL_CHAR.DOUBLE_QUOTE}${name2.replaceAll(SQL_CHAR.DOUBLE_QUOTE, SQL_CHAR.DOUBLE_QUOTE.repeat(2))}${SQL_CHAR.DOUBLE_QUOTE}`;
-var applySql = (db, sql) => {
-  if (!SQLITE_FILE_KEYWORD.test(sql)) {
-    db.exec(sql);
-    return;
-  }
-  Array.from(runStatements(db, sql));
-};
-function* runStatements(db, sql) {
-  let rest = sql.replace(SQLITE_LEADING_FILLER, "");
-  while (rest.length > 0) {
-    const statement = db.prepare(rest).sourceSQL;
-    if (SQLITE_FILE_WRITE.test(statement)) {
-      throw new Error(
-        "ATTACH and VACUUM INTO are not allowed: migrations run in an in-memory database."
-      );
-    }
-    db.exec(statement);
-    yield statement;
-    rest = rest.slice(statement.length).replace(SQLITE_LEADING_FILLER, "");
-  }
-}
 var readSqlite = (db) => {
   const queries = prepareQueries(db);
   const entries = db.prepare(
@@ -37896,16 +37992,16 @@ var readSqlite = (db) => {
   return buildSchema(DIALECT.SQLITE, tables, others);
 };
 var prepareQueries = (db) => ({
-  sqlOf: db.prepare("SELECT sql FROM sqlite_schema WHERE name = ?"),
+  sqlByName: readSqlByName(db),
   tableInfo: db.prepare("SELECT * FROM pragma_table_xinfo(?)"),
   foreignKeyList: db.prepare("SELECT * FROM pragma_foreign_key_list(?)"),
   indexList: db.prepare("SELECT * FROM pragma_index_list(?)"),
   indexInfo: db.prepare("SELECT * FROM pragma_index_info(?) ORDER BY seqno")
 });
-var findSql = (queries, name2) => {
-  const sql = queries.sqlOf.get(name2)?.sql;
-  return sql === null || sql === void 0 ? null : String(sql);
-};
+var readSqlByName = (db) => new Map(
+  db.prepare(`SELECT name, sql FROM sqlite_schema WHERE type <> '${SQLITE_SCHEMA_TYPE.TRIGGER}'`).all().map((r3) => [String(r3.name), r3.sql === null ? null : String(r3.sql)])
+);
+var findSql = (queries, name2) => queries.sqlByName.get(name2) ?? null;
 var readTable2 = (queries, entry) => {
   const info3 = queries.tableInfo.all(entry.name);
   const generatedColumns = info3.filter((r3) => isGeneratedColumn(Number(r3.hidden))).map(
@@ -38048,120 +38144,20 @@ var readTriggers2 = (db) => db.prepare("SELECT name, tbl_name, sql FROM sqlite_s
     definition: String(r3.sql ?? "")
   })
 );
-var listTableColumns = (db) => db.prepare(
-  `SELECT t.name AS tbl, c.name AS col FROM pragma_table_list t, pragma_table_xinfo(t.name, t.schema) c
-       WHERE t.schema = 'main' AND t.type = 'table' AND c.hidden = ${SQLITE_HIDDEN.NORMAL} ORDER BY t.name, c.cid`
-).all().reduce((columnsByTable, r3) => {
-  const table = String(r3.tbl);
-  return columnsByTable.set(table, [...columnsByTable.get(table) ?? [], String(r3.col)]);
-}, /* @__PURE__ */ new Map());
-var findRename = (before, after) => {
-  const [from, ...otherGone] = [...before.keys()].filter((name2) => !after.has(name2));
-  const [to, ...otherNew] = [...after.keys()].filter((name2) => !before.has(name2));
-  const isRename = from !== void 0 && to !== void 0 && otherGone.length === 0 && otherNew.length === 0;
-  return isRename ? [{ kind: RENAME_KIND.TABLE, from, to }] : [];
-};
-var findColumnRename = (before, after, statement) => {
-  const isSameTables = before.size === after.size && [...after.keys()].every((t2) => before.has(t2));
-  const [table, ...otherTables] = [...after].flatMap(
-    ([name2, columns]) => isSameList(before.get(name2) ?? [], columns) ? [] : [name2]
-  );
-  if (!isSameTables || table === void 0 || otherTables.length > 0) {
-    return [];
-  }
-  const old = before.get(table) ?? [];
-  const now = after.get(table) ?? [];
-  const [position, ...otherPositions] = now.flatMap((name2, i2) => name2 === old[i2] ? [] : [i2]);
-  const from = position === void 0 ? void 0 : old[position];
-  const to = position === void 0 ? void 0 : now[position];
-  const isRename = old.length === now.length && from !== void 0 && to !== void 0 && otherPositions.length === 0;
-  return isRename ? [{ kind: RENAME_KIND.COLUMN, table, from, to, isQuoted: isLastNameQuoted(statement) }] : [];
-};
-var isSameList = (a3, b4) => a3.length === b4.length && a3.every((x8, i2) => x8 === b4[i2]);
 
 // src/schema/load.ts
 var LOADERS = {
   [DIALECT.SQLITE]: loadSqlite,
-  [DIALECT.POSTGRES]: loadPostgres
+  [DIALECT.POSTGRES]: async (files, renames, touched) => ({
+    schema: await loadPostgres(files, renames),
+    steps: await findPostgresRenames(files, touched)
+  })
 };
-var loadSchema = async (dialect, files, renames = []) => LOADERS[dialect](files, renames);
-
-// src/schema/renames.ts
-var findRenames = async (files, touched, dialect) => {
-  const steps = dialect === DIALECT.SQLITE ? findSqliteRenames(files, touched) : await findPostgresRenames(files, touched);
-  const names = createNameRules(dialect);
-  const chains = steps.reduce((joined, step) => joinStep(joined, step, names), {
-    tables: [],
-    columns: []
-  });
-  return {
-    tables: chains.tables.filter((c4) => !names.isSame(c4.from, c4.to)),
-    columns: chains.columns.filter((c4) => !names.isSame(c4.from, c4.to)).map((c4) => ({ table: c4.table, from: c4.from, to: c4.to, isQuoted: c4.isQuoted }))
-  };
+var loadSchema = async (dialect, files, renames = []) => (await LOADERS[dialect](files, renames, /* @__PURE__ */ new Set())).schema;
+var loadMigrations = async (dialect, files, touched) => {
+  const { schema, steps } = await LOADERS[dialect](files, [], touched);
+  return { schema, renames: joinRenames(steps, dialect) };
 };
-var filterEffectiveRenames = (renames, before, after) => {
-  const names = createNameRules(after.dialect);
-  const tables = renames.tables.flatMap((rename2) => {
-    const from = names.findTable(before.tables, rename2.from)?.name;
-    const to = names.findTable(after.tables, rename2.to)?.name;
-    const isExplained = from !== void 0 && to !== void 0 && !names.findTable(after.tables, rename2.from) && !names.findTable(before.tables, rename2.to);
-    return isExplained ? [{ from, to }] : [];
-  });
-  const explained = renames.columns.flatMap((rename2) => {
-    const old = names.findTable(before.tables, rename2.table);
-    const now = names.findTable(
-      after.tables,
-      tables.find((t2) => names.isSame(t2.from, rename2.table))?.to ?? rename2.table
-    );
-    const from = findColumn(old, rename2.from, names);
-    const to = findColumn(now, rename2.to, names);
-    const isExplained = old !== void 0 && from !== void 0 && to !== void 0 && !findColumn(old, rename2.to, names) && !findColumn(now, rename2.from, names);
-    return isExplained ? [{ table: old.name, from: from.name, to: to.name, isQuoted: rename2.isQuoted }] : [];
-  });
-  const columns = explained.filter(
-    (rename2) => !explained.some(
-      (other) => other !== rename2 && names.isSame(other.table, rename2.table) && (names.isSame(other.from, rename2.from) || names.isSame(other.to, rename2.to))
-    )
-  );
-  return { tables, columns };
-};
-var joinStep = (joined, step, names) => {
-  if (step.kind === RENAME_KIND.TABLE) {
-    const chain2 = joined.tables.find((c4) => names.isSame(c4.to, step.from));
-    const tables = chain2 ? joined.tables.map((c4) => c4 === chain2 ? { from: c4.from, to: step.to } : c4) : joined.tables.concat({ from: step.from, to: step.to });
-    return {
-      tables,
-      // Columns renamed earlier follow their table.
-      columns: joined.columns.map(
-        (c4) => names.isSame(c4.current, step.from) ? { ...c4, current: step.to } : c4
-      )
-    };
-  }
-  const chain = joined.columns.find(
-    (c4) => names.isSame(c4.current, step.table) && names.isSame(c4.to, step.from)
-  );
-  if (chain) {
-    return {
-      tables: joined.tables,
-      // SQLite keeps a name quoted once a rename quoted it, so one quoted step is enough.
-      columns: joined.columns.map(
-        (c4) => c4 === chain ? { ...c4, to: step.to, isQuoted: c4.isQuoted || step.isQuoted } : c4
-      )
-    };
-  }
-  const origin = joined.tables.find((t2) => names.isSame(t2.to, step.table))?.from ?? step.table;
-  return {
-    tables: joined.tables,
-    columns: joined.columns.concat({
-      table: origin,
-      current: step.table,
-      from: step.from,
-      to: step.to,
-      isQuoted: step.isQuoted
-    })
-  };
-};
-var findColumn = (table, name2, names) => table?.columns.find((c4) => names.isSame(c4.name, name2));
 
 // src/diff/keys.ts
 var buildKeySignature = (table, column, names) => {
@@ -38732,22 +38728,23 @@ var hasSameColumns = (x8, y6, names) => x8.columns.length === y6.columns.length 
 
 // src/diff/compare.ts
 var compareMigrations = async (sides, dialect) => {
-  const base = await loadSide(SIDE.BASE, sides.base, dialect);
+  const base = await loadSide(SIDE.BASE, sides.base, /* @__PURE__ */ new Set(), dialect);
   if (base.kind === SIDE_LOAD.FAILED) {
     return base.failure;
-  }
-  const head = await loadSide(SIDE.PULL_REQUEST, sides.head, dialect);
-  if (head.kind === SIDE_LOAD.FAILED) {
-    return head.failure;
   }
   const touched = sides.head.filter(
     (file) => !sides.base.some((old) => old.name === file.name && old.sql === file.sql)
   );
-  const renames = filterEffectiveRenames(
-    await findRenames(sides.head, new Set(touched.map((file) => file.name)), dialect),
-    base.schema,
-    head.schema
+  const head = await loadSide(
+    SIDE.PULL_REQUEST,
+    sides.head,
+    new Set(touched.map((file) => file.name)),
+    dialect
   );
+  if (head.kind === SIDE_LOAD.FAILED) {
+    return head.failure;
+  }
+  const renames = filterEffectiveRenames(head.renames, base.schema, head.schema);
   const renamed = renames.columns.length === 0 ? base.schema : await loadSchema(dialect, sides.base, renames.columns);
   const before = applyRenames(renamed, renames);
   const after = head.schema;
@@ -38760,11 +38757,11 @@ var compareMigrations = async (sides, dialect) => {
     risks: findRisks(diff, dialect)
   };
 };
-var loadSide = async (side, files, dialect) => {
+var loadSide = async (side, files, touched, dialect) => {
   try {
     return {
       kind: SIDE_LOAD.LOADED,
-      schema: await loadSchema(dialect, files)
+      ...await loadMigrations(dialect, files, touched)
     };
   } catch (err2) {
     if (!(err2 instanceof MigrationError)) {

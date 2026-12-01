@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { identity } from '../utils/function.ts'
 import { DIALECT } from './const.ts'
-import { loadSchema } from './load.ts'
+import { loadMigrations, loadSchema } from './load.ts'
 import { MigrationError } from './migrationError.ts'
 import type { Dialect, Schema } from './type.ts'
 
@@ -113,6 +113,15 @@ describe('loadSchema', () => {
 
     expect([...schema.tables.keys()]).toEqual(['Users', 'users'])
     expect(schema.tables.get('users')?.columns.map((c) => c.name)).toEqual(['id', 'Name', 'name'])
+  })
+
+  it('sqlite: reads the checks of a table that shares its name with a trigger', async () => {
+    const schema = await loadSqlite(`
+      CREATE TABLE a (x);
+      CREATE TRIGGER b AFTER INSERT ON a BEGIN SELECT 1; END;
+      CREATE TABLE b (y CHECK (y > 0));`)
+
+    expect(listOthers(schema)).toEqual(['check constraint:b: CHECK (y > 0)', 'trigger:b'])
   })
 
   it('sqlite: keeps views, triggers, checks, generated columns and virtual tables apart', async () => {
@@ -248,6 +257,22 @@ describe('loadSchema', () => {
       VACUUM;`)
 
     expect([...schema.tables.keys()]).toEqual(['attachments'])
+  })
+
+  it.each([
+    'ALTER TABLE a RENAME TO b; INSERT INTO nope VALUES (1);',
+    "ALTER TABLE a RENAME TO b; ATTACH '/tmp/er-diff-attach.db' AS x;",
+  ])('sqlite: a touched migration that renames fails as when it runs whole: %s', async (sql) => {
+    const files = [
+      { name: '001.sql', sql: 'CREATE TABLE a (id INT);' },
+      { name: '002.sql', sql },
+    ]
+    const whole = await loadSchema(DIALECT.SQLITE, files).catch(identity)
+    const error = await loadMigrations(DIALECT.SQLITE, files, new Set(['002.sql'])).catch(identity)
+
+    expect(error).toBeInstanceOf(MigrationError)
+    expect(error).toEqual(whole)
+    expect((error as MigrationError).file).toBe('002.sql')
   })
 
   it.each([DIALECT.SQLITE, DIALECT.POSTGRES])(
