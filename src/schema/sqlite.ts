@@ -4,15 +4,19 @@ import {
   FIRST_SEQUENCE,
   OTHER_KIND,
   PAREN_PADDING,
+  QUOTED_IDENTIFIER,
   SINGLE_COLUMN_KEY,
+  SQL_CHAR,
+  SQL_QUOTED,
+  SQLITE_FILE_KEYWORD,
+  SQLITE_FILE_WRITE,
   SQLITE_FLAG_ON,
   SQLITE_HIDDEN,
   SQLITE_INDEX_ORIGIN,
   SQLITE_INDEX_WHERE,
-  SQLITE_OBJECT_TYPE,
+  SQLITE_LEADING_FILLER,
   SQLITE_ROWID_TYPE,
   SQLITE_TABLE_TYPE,
-  STRING_LITERAL,
   TRAILING_SEMICOLON,
   WHITESPACE_RUN,
 } from './const.ts'
@@ -35,10 +39,6 @@ import type {
 
 type Row = Record<string, SQLOutputValue>
 
-/**
- * Applies migrations, in order, to an empty in-memory SQLite database and
- * reads the schema.
- */
 export const loadSqlite = async (files: readonly MigrationFile[]) => {
   const db = new DatabaseSync(':memory:', {
     // Match the defaults of the sqlite3 command line shell, which migrations
@@ -50,7 +50,7 @@ export const loadSqlite = async (files: readonly MigrationFile[]) => {
   try {
     for (const file of files) {
       try {
-        db.exec(file.sql)
+        applySql(db, file.sql)
       } catch (err) {
         throw new MigrationError(file.name, err instanceof Error ? err.message : String(err))
       }
@@ -59,6 +59,33 @@ export const loadSqlite = async (files: readonly MigrationFile[]) => {
     return readSqlite(db)
   } finally {
     db.close()
+  }
+}
+
+/**
+ * Runs a migration but refuses ATTACH and VACUUM INTO, which would write files
+ * on the runner outside the in-memory database. node:sqlite in Node 22 has no
+ * authorizer or limits, so each statement is checked before it runs.
+ */
+const applySql = (db: DatabaseSync, sql: string) => {
+  // SQL keywords cannot be escaped, so text that never spells them runs whole.
+  if (!SQLITE_FILE_KEYWORD.test(sql)) {
+    db.exec(sql)
+    return
+  }
+
+  let rest = sql.replace(SQLITE_LEADING_FILLER, '')
+  while (rest.length > 0) {
+    // SQLite's own parser finds where the first statement ends, so no quoting trick can hide one.
+    const statement = db.prepare(rest).sourceSQL
+    if (SQLITE_FILE_WRITE.test(statement)) {
+      throw new Error(
+        'ATTACH and VACUUM INTO are not allowed: migrations run in an in-memory database.',
+      )
+    }
+
+    db.exec(statement)
+    rest = rest.slice(statement.length).replace(SQLITE_LEADING_FILLER, '')
   }
 }
 
@@ -96,7 +123,8 @@ const readSqlite = (db: DatabaseSync) => {
   const others = [
     ...virtualTables,
     ...readings.flatMap((reading) => reading.others),
-    ...readViewsAndTriggers(db),
+    ...readViews(db),
+    ...readTriggers(db),
   ]
 
   return buildSchema(DIALECT.SQLITE, tables, others)
@@ -200,14 +228,10 @@ const readIndexes = (queries: SqliteQueries, tableName: string) =>
         definition: sql ?? `UNIQUE (${keyColumns.join(', ')})`,
         keys: parts.keys,
         where: parts.where,
-        // What the index does, without its name: an index renamed, or a
-        // UNIQUE constraint replaced by a unique index on the same columns,
-        // is the same index.
         signature: `${isUnique ? 'unique' : 'index'} (${toSqlKey(parts.keys)})${parts.where ? ` where ${toSqlKey(parts.where)}` : ''}`,
       }
     })
 
-/** The key list and WHERE clause of a CREATE INDEX statement. */
 const parseIndexParts = (sql: string): IndexParts => {
   const open = sql.indexOf('(')
   if (open < 0) {
@@ -225,16 +249,32 @@ const parseIndexParts = (sql: string): IndexParts => {
 
 /**
  * SQL text in a form where spelling that SQLite ignores does not count:
- * whitespace collapsed and, outside string literals, case folded.
+ * whitespace collapsed and, outside string literals, identifiers unquoted and
+ * case folded.
  */
 const toSqlKey = (text: string) =>
   text
     .replace(WHITESPACE_RUN, ' ')
-    .split(STRING_LITERAL)
-    // split keeps the captured string literals at the odd positions.
-    .map((part, i) => (i % 2 ? part : part.toLowerCase().replace(PAREN_PADDING, '$1')))
+    .split(SQL_QUOTED)
+    // split keeps the captured quoted parts at the odd positions.
+    .map((part, i) => {
+      if (i % 2) {
+        return part.startsWith(SQL_CHAR.SINGLE_QUOTE)
+          ? part
+          : unquoteIdentifiers(part).toLowerCase()
+      }
+
+      return part.toLowerCase().replace(PAREN_PADDING, '$1')
+    })
     .join('')
     .trim()
+
+const unquoteIdentifiers = (text: string) =>
+  text.replace(
+    QUOTED_IDENTIFIER,
+    (_, double?: string, backtick?: string, bracket?: string) =>
+      double?.replaceAll('""', '"') ?? backtick?.replaceAll('``', '`') ?? bracket ?? '',
+  )
 
 const readForeignKeys = (queries: SqliteQueries, tableName: string) => {
   const rows: Row[] = queries.foreignKeyList.all(tableName)
@@ -256,10 +296,6 @@ const readForeignKeys = (queries: SqliteQueries, tableName: string) => {
     })
 }
 
-/**
- * Resolves referenced table names (identifiers are case-insensitive) and
- * implicit references to the parent's primary key.
- */
 const resolveForeignKeys = (tables: readonly SqliteTable[]) =>
   tables.map((table) => ({
     ...table,
@@ -296,17 +332,28 @@ const resolveReferencedColumns = (fk: SqliteForeignKey, parent: SqliteTable | un
   })
 }
 
-const readViewsAndTriggers = (db: DatabaseSync) =>
+const readViews = (db: DatabaseSync) =>
   db
-    .prepare(
-      "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE type IN ('view', 'trigger')",
-    )
+    .prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'view'")
     .all()
     .map(
       (r): OtherObject => ({
-        kind: r.type === SQLITE_OBJECT_TYPE.VIEW ? OTHER_KIND.VIEW : OTHER_KIND.TRIGGER,
+        kind: OTHER_KIND.VIEW,
         name: String(r.name),
-        table: r.type === SQLITE_OBJECT_TYPE.TRIGGER ? String(r.tbl_name) : null,
+        table: null,
+        definition: String(r.sql ?? ''),
+      }),
+    )
+
+const readTriggers = (db: DatabaseSync) =>
+  db
+    .prepare("SELECT name, tbl_name, sql FROM sqlite_schema WHERE type = 'trigger'")
+    .all()
+    .map(
+      (r): OtherObject => ({
+        kind: OTHER_KIND.TRIGGER,
+        name: String(r.name),
+        table: String(r.tbl_name),
         definition: String(r.sql ?? ''),
       }),
     )

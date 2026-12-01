@@ -4,7 +4,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     setupFiles: ['./src/testing.ts'],
-    // PGlite の起動と Graphviz の描画を含むテストがあるため、既定の 5 秒では足りない。
+    // Some tests start PGlite and draw with Graphviz, which takes longer than the default 5 seconds.
     testTimeout: 30_000,
   },
 })

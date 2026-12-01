@@ -115643,7 +115643,17 @@ var findComment = async (octokit, { owner, repo, issueNumber }, hasMarker) => {
 };
 var writeComment = async (octokit, { owner, repo, issueNumber }, existing, body3) => {
   try {
-    const { data } = existing ? await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: body3 }) : await octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body: body3 });
+    const { data } = existing ? await octokit.rest.issues.updateComment({
+      owner,
+      repo,
+      comment_id: existing.id,
+      body: body3
+    }) : await octokit.rest.issues.createComment({
+      owner,
+      repo,
+      issue_number: issueNumber,
+      body: body3
+    });
     setOutput(OUTPUT.COMMENT_URL, data.html_url);
     return data.html_url;
   } catch (err2) {
@@ -115695,6 +115705,7 @@ var DOUBLE_QUOTE = /"/g;
 var AT_SIGN = /@/g;
 var BACKTICK = /`/g;
 var LINE_BREAKS = /[\r\n]+/g;
+var NOT_FOUND = -1;
 
 // src/diff/const.ts
 var STATUS = {
@@ -115771,9 +115782,21 @@ var PORT_SIDE = {
   WEST: "w"
 };
 var COLORS = {
-  [STATUS.REMOVED]: { fill: "#ffd7d5", line: "#cf222e", mark: "-" },
-  [STATUS.ADDED]: { fill: "#d2f4d9", line: "#1a7f37", mark: "+" },
-  [STATUS.CHANGED]: { fill: "#fff0a8", line: "#bf8700", mark: "~" }
+  [STATUS.REMOVED]: {
+    fill: "#ffd7d5",
+    line: "#cf222e",
+    mark: "-"
+  },
+  [STATUS.ADDED]: {
+    fill: "#d2f4d9",
+    line: "#1a7f37",
+    mark: "+"
+  },
+  [STATUS.CHANGED]: {
+    fill: "#fff0a8",
+    line: "#bf8700",
+    mark: "~"
+  }
 };
 var MUTED = {
   text: "#8c959f",
@@ -115916,15 +115939,15 @@ var BACKTICK_QUOTED_NAME = /^`.*`$/;
 var BRACKET_QUOTED_NAME = /^\[.*\]$/;
 var SQLITE_INDEX_WHERE = /\bWHERE\b([\s\S]*)$/i;
 var TRAILING_SEMICOLON = /;$/;
-var STRING_LITERAL = /('(?:[^']|'')*')/;
+var SQL_QUOTED = /('(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])/;
 var PAREN_PADDING = /\s*([(),])\s*/g;
+var QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g;
+var SQLITE_FILE_KEYWORD = /ATTACH|VACUUM/i;
+var SQLITE_FILE_WRITE = /^(?:ATTACH\b|VACUUM\b[\s\S]*\bINTO\b)/i;
+var SQLITE_LEADING_FILLER = /^(?:\s+|;|--[^\n]*(?:\n|$)|\/\*[\s\S]*?(?:\*\/|$))*/;
 var SQLITE_TABLE_TYPE = {
   TABLE: "table",
   VIRTUAL: "virtual"
-};
-var SQLITE_OBJECT_TYPE = {
-  VIEW: "view",
-  TRIGGER: "trigger"
 };
 var SQLITE_HIDDEN = {
   NORMAL: 0,
@@ -115966,6 +115989,7 @@ var PG_QUOTED = String.raw`(?:"(?:[^"]|"")*"|[^\s."]+)`;
 var PG_INDEX_NAMES = new RegExp(
   String.raw`^CREATE (UNIQUE )?INDEX ${PG_QUOTED} ON (?:ONLY )?${PG_QUOTED}(?:\.${PG_QUOTED})? `
 );
+var PG_OUTSIDE_TRANSACTION = /^(?:VACUUM|REINDEX|CREATE DATABASE|DROP DATABASE|ALTER SYSTEM)\b|\bCONCURRENTLY\b/i;
 var PG_INDEX_USING = / USING \w+ \(/;
 var PG_INDEX_WHERE = / WHERE \(?([\s\S]*?)\)?$/;
 
@@ -116029,13 +116053,13 @@ var buildChangesBody = ({
   maxLength = MAX_BODY
 }) => {
   const tables = [...diff.tables.values()];
-  const countOf = (status) => tables.filter((table) => table.status === status).length;
+  const countTablesWith = (status) => tables.filter((table) => table.status === status).length;
   const others = diff.others.added.length + diff.others.removed.length + diff.others.changed.length;
   const head = [
     marker2,
     HEADING,
     "",
-    `${dialect} migrations ${patterns.map((p5) => `\`${escapeCode(p5)}\``).join(", ")}, base \`${baseSha.slice(0, SHORT_SHA_LENGTH)}\` \u2192 merge \`${headSha.slice(0, SHORT_SHA_LENGTH)}\`: ${countOf(STATUS.ADDED)} table(s) added, ${countOf(STATUS.REMOVED)} removed, ${countOf(STATUS.CHANGED)} changed` + (others > 0 ? `, ${others} other object(s) changed.` : "."),
+    `${dialect} migrations ${patterns.map((p5) => `\`${escapeCode(p5)}\``).join(", ")}, base \`${baseSha.slice(0, SHORT_SHA_LENGTH)}\` \u2192 merge \`${headSha.slice(0, SHORT_SHA_LENGTH)}\`: ${countTablesWith(STATUS.ADDED)} table(s) added, ${countTablesWith(STATUS.REMOVED)} removed, ${countTablesWith(STATUS.CHANGED)} changed` + (others > 0 ? `, ${others} other object(s) changed.` : "."),
     ""
   ];
   const image = [...describeImage(imageUrl, omittedReason, expires), ""];
@@ -116051,28 +116075,22 @@ var buildChangesBody = ({
     ...describeOthers(diff.others.changed, STATUS.CHANGED)
   ];
   const fixed = [...head, ...image, ...tail].join("\n").length + BODY_SLACK;
-  let budget = maxLength - fixed;
-  const riskLines = [];
-  if (risks.length > 0) {
-    const fitted = fitList(
-      risks.map((risk) => escapeMarkdown(risk.text)),
-      Math.max(0, Math.floor(budget * RISK_SHARE))
-    );
-    riskLines.push("**Changes to review**", "", ...fitted.lines, "");
-    budget -= fitted.used + RISK_OVERHEAD;
-  }
-  const changeLines = [];
-  if (changes.length > 0) {
-    const fitted = fitList(changes, Math.max(0, budget));
-    changeLines.push(
-      `<details><summary>All changes (${changes.length})</summary>`,
-      "",
-      ...fitted.lines,
-      "",
-      "</details>",
-      ""
-    );
-  }
+  const total = maxLength - fixed;
+  const fittedRisks = risks.length > 0 ? fitList(
+    risks.map((risk) => escapeMarkdown(risk.text)),
+    Math.max(0, Math.floor(total * RISK_SHARE))
+  ) : null;
+  const riskLines = fittedRisks ? ["**Changes to review**", "", ...fittedRisks.lines, ""] : [];
+  const budget = fittedRisks ? total - fittedRisks.used - RISK_OVERHEAD : total;
+  const fittedChanges = changes.length > 0 ? fitList(changes, Math.max(0, budget)) : null;
+  const changeLines = fittedChanges ? [
+    `<details><summary>All changes (${changes.length})</summary>`,
+    "",
+    ...fittedChanges.lines,
+    "",
+    "</details>",
+    ""
+  ] : [];
   return `${[...head, ...riskLines, ...image, ...changeLines, ...tail].join("\n")}
 `;
 };
@@ -116111,22 +116129,24 @@ var describeImage = (imageUrl, omittedReason, expires) => {
   return omittedReason ? [`The diagram was left out: ${escapeMarkdown(omittedReason)}`] : [];
 };
 var describeOthers = (objects, verb) => objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`));
+var lineCost = (line) => line.length + 1;
 var fitList = (items, budget) => {
-  const lines = [];
-  let used = 0;
-  for (const [i2, item] of items.entries()) {
-    const line = `- ${item}`;
+  const lines = items.map((item) => `- ${item}`);
+  const costs = lines.map(lineCost);
+  const sum = (values) => values.reduce((total, value) => total + value, 0);
+  const cutoff = items.findIndex((_4, i2) => {
     const rest = items.length - i2 - 1;
-    const reserve = rest > 0 ? `- and ${items.length} more`.length + 1 : 0;
-    if (used + line.length + 1 + reserve > budget) {
-      const more = `- and ${items.length - i2} more`;
-      lines.push(more);
-      return { lines, used: used + more.length + 1 };
-    }
-    lines.push(line);
-    used += line.length + 1;
+    const reserve = rest > 0 ? lineCost(`- and ${items.length} more`) : 0;
+    return sum(costs.slice(0, i2 + 1)) + reserve > budget;
+  });
+  if (cutoff === NOT_FOUND) {
+    return { lines, used: sum(costs) };
   }
-  return { lines, used };
+  const more = `- and ${items.length - cutoff} more`;
+  return {
+    lines: [...lines.slice(0, cutoff), more],
+    used: sum(costs.slice(0, cutoff)) + lineCost(more)
+  };
 };
 var escapeMarkdown = (text) => text.replace(MARKDOWN_SPECIAL_CHAR, "\\$1").replace(AMPERSAND, "&amp;").replace(LESS_THAN, "&lt;").replace(GREATER_THAN, "&gt;").replace(DOUBLE_QUOTE, "&quot;").replace(AT_SIGN, "&#64;").replace(LINE_BREAKS, " ");
 var escapeHtml = (text) => text.replace(AMPERSAND, "&amp;").replace(LESS_THAN, "&lt;").replace(GREATER_THAN, "&gt;").replace(AT_SIGN, "&#64;");
@@ -116423,15 +116443,36 @@ var planEdges = (child, before, after) => [
   ...child.after ? planCurrentEdges(child, child.after, after) : []
 ];
 var planRemovedEdges = (child, table, schema) => (child.diff?.relations.removed ?? []).map(
-  (fk) => ({ child, schema, table, fk, status: STATUS.REMOVED, what: [] })
+  (fk) => ({
+    child,
+    schema,
+    table,
+    fk,
+    status: STATUS.REMOVED,
+    what: []
+  })
 );
 var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
   const change = child.diff?.relations.changed.find((relation) => relation.after === fk);
   if (change) {
-    return { child, schema, table, fk, status: STATUS.CHANGED, what: change.what };
+    return {
+      child,
+      schema,
+      table,
+      fk,
+      status: STATUS.CHANGED,
+      what: change.what
+    };
   }
   const isAdded = child.diff?.relations.added.includes(fk);
-  return { child, schema, table, fk, status: isAdded ? STATUS.ADDED : void 0, what: [] };
+  return {
+    child,
+    schema,
+    table,
+    fk,
+    status: isAdded ? STATUS.ADDED : void 0,
+    what: []
+  };
 });
 var drawEdge = ({ child, schema, table, fk, status, what }, nodes, { isOrtho, isVertical, hasLineLabels }) => {
   const parentTable = findTable(schema.tables, fk.refTable);
@@ -120313,7 +120354,11 @@ var diffTable = (before, after, displayName) => {
           { status: STATUS.REMOVED, changed: {} }
         ])
       ),
-      relations: { removed: [...before.foreignKeys], added: [], changed: [] },
+      relations: {
+        removed: [...before.foreignKeys],
+        added: [],
+        changed: []
+      },
       indexes: { removed: [...before.indexes], added: [] },
       notes: ["table removed"]
     };
@@ -120328,7 +120373,11 @@ var diffTable = (before, after, displayName) => {
           { status: STATUS.ADDED, changed: {} }
         ])
       ),
-      relations: { removed: [], added: [...after.foreignKeys], changed: [] },
+      relations: {
+        removed: [],
+        added: [...after.foreignKeys],
+        changed: []
+      },
       indexes: { removed: [], added: [...after.indexes] },
       notes: ["table added"]
     };
@@ -120360,10 +120409,24 @@ var diffColumns = (before, after) => {
     const ac = after.columns.find((c4) => isSameName(c4.name, bc.name));
     if (!ac) {
       const diff2 = { status: STATUS.REMOVED, changed: {} };
-      return [{ key, diff: diff2, note: `column ${bc.name} removed`, isRemoved: true }];
+      return [
+        {
+          key,
+          diff: diff2,
+          note: `column ${bc.name} removed`,
+          isRemoved: true
+        }
+      ];
     }
     const { diff, what } = compareColumn(before, bc, after, ac);
-    return what.length > 0 ? [{ key, diff, note: `column ${ac.name}: ${what.join("; ")}`, isRemoved: false }] : [];
+    return what.length > 0 ? [
+      {
+        key,
+        diff,
+        note: `column ${ac.name}: ${what.join("; ")}`,
+        isRemoved: false
+      }
+    ] : [];
   });
   const added = after.columns.filter(
     (ac) => !before.columns.some((c4) => isSameName(c4.name, ac.name))
@@ -120436,7 +120499,11 @@ var diffRelations = (before, after) => {
     ...same.added.filter((fk) => !same.removed.some((o5) => joinColumns(o5) === joinColumns(fk))).map((fk) => `foreign key ${describeKey(fk)} added`)
   ];
   return {
-    diff: { removed: same.removed, added: same.added, changed },
+    diff: {
+      removed: same.removed,
+      added: same.added,
+      changed
+    },
     notes
   };
 };
@@ -120533,7 +120600,13 @@ var findRisks = (before, after, diff) => {
 };
 var listTableRisks = (before, after, td) => {
   if (td.status === STATUS.REMOVED) {
-    return [{ kind: RISK_KIND.TABLE_REMOVED, table: td.name, text: `Drops table ${td.name}` }];
+    return [
+      {
+        kind: RISK_KIND.TABLE_REMOVED,
+        table: td.name,
+        text: `Drops table ${td.name}`
+      }
+    ];
   }
   const renamed = td.renamedFrom ? [
     {
@@ -120594,7 +120667,11 @@ var listColumnRisks = (td, b4, a3) => [...td.columns.entries()].flatMap(([key, c
     return [];
   }
   const notNull = describeNotNullRisks(td.name, cd, col).map(
-    (text) => ({ kind: RISK_KIND.NOT_NULL, table: td.name, text })
+    (text) => ({
+      kind: RISK_KIND.NOT_NULL,
+      table: td.name,
+      text
+    })
   );
   const typeChanged = cd.status === STATUS.CHANGED && cd.changed.type && old ? [
     {
@@ -120651,7 +120728,11 @@ var runGit = (cwd, args2) => new Promise((resolve3, reject) => {
   execFile(
     "git",
     [...args2],
-    { cwd, maxBuffer: MAX_BUFFER, encoding: "utf8" },
+    {
+      cwd,
+      maxBuffer: MAX_BUFFER,
+      encoding: "utf8"
+    },
     (err2, stdout, stderr) => {
       if (err2) {
         err2.message = `git ${args2[0]} failed: ${String(stderr || err2.message).trim()}`;
@@ -120670,22 +120751,9 @@ var assertObjectId = (sha) => {
 };
 var listParents = async (cwd, commit) => {
   assertObjectId(commit);
-  const found = await readParents(cwd, commit) ?? await fetchAndReadParents(cwd, commit);
+  const known = await readParents(cwd, commit);
+  const found = known ?? await fetchCommit(cwd, commit).then(() => readParents(cwd, commit));
   return (found ?? []).map(assertObjectId);
-};
-var fetchAndReadParents = async (cwd, commit) => {
-  try {
-    await runGit(cwd, [
-      "fetch",
-      "--no-tags",
-      "--no-recurse-submodules",
-      "--depth=2",
-      "origin",
-      commit
-    ]);
-  } catch {
-  }
-  return readParents(cwd, commit);
 };
 var readParents = async (cwd, commit) => {
   try {
@@ -120697,6 +120765,19 @@ var readParents = async (cwd, commit) => {
     return parents.length > 0 ? parents : null;
   } catch {
     return null;
+  }
+};
+var fetchCommit = async (cwd, commit) => {
+  try {
+    await runGit(cwd, [
+      "fetch",
+      "--no-tags",
+      "--no-recurse-submodules",
+      "--depth=2",
+      "origin",
+      commit
+    ]);
+  } catch {
   }
 };
 
@@ -120723,36 +120804,72 @@ var readToken = (pattern, position, braces) => {
     return readStar(pattern, position, braces);
   }
   if (char === GLOB_CHAR.QUESTION) {
-    return { source: "[^/]", width: 1, braces };
+    return {
+      source: "[^/]",
+      width: 1,
+      braces
+    };
   }
   if (char === GLOB_CHAR.OPEN_BRACKET) {
     return readCharacterClass(pattern, position, braces);
   }
   if (char === GLOB_CHAR.OPEN_BRACE) {
-    return { source: "(?:", width: 1, braces: braces + 1 };
+    return {
+      source: "(?:",
+      width: 1,
+      braces: braces + 1
+    };
   }
   if (char === GLOB_CHAR.CLOSE_BRACE && braces > 0) {
-    return { source: ")", width: 1, braces: braces - 1 };
+    return {
+      source: ")",
+      width: 1,
+      braces: braces - 1
+    };
   }
   if (char === GLOB_CHAR.COMMA && braces > 0) {
-    return { source: "|", width: 1, braces };
+    return {
+      source: "|",
+      width: 1,
+      braces
+    };
   }
-  return { source: char.replace(REGEXP_SPECIAL_CHAR, "\\$&"), width: 1, braces };
+  return {
+    source: char.replace(REGEXP_SPECIAL_CHAR, "\\$&"),
+    width: 1,
+    braces
+  };
 };
 var readStar = (pattern, position, braces) => {
   if (pattern.charAt(position + 1) !== GLOB_CHAR.STAR) {
-    return { source: "[^/]*", width: 1, braces };
+    return {
+      source: "[^/]*",
+      width: 1,
+      braces
+    };
   }
   const hasSlash = pattern.charAt(position + 2) === GLOB_CHAR.SLASH;
-  return { source: hasSlash ? "(?:.*/)?" : ".*", width: hasSlash ? 3 : 2, braces };
+  return {
+    source: hasSlash ? "(?:.*/)?" : ".*",
+    width: hasSlash ? 3 : 2,
+    braces
+  };
 };
 var readCharacterClass = (pattern, position, braces) => {
   const end = pattern.indexOf(GLOB_CHAR.CLOSE_BRACKET, position + 1);
   if (end < 0) {
-    return { source: "\\[", width: 1, braces };
+    return {
+      source: "\\[",
+      width: 1,
+      braces
+    };
   }
   const body3 = pattern.slice(position + 1, end).replace(NEGATED_CLASS, "^").replace(BACKSLASH, "\\\\");
-  return { source: `[${body3}]`, width: end + 1 - position, braces };
+  return {
+    source: `[${body3}]`,
+    width: end + 1 - position,
+    braces
+  };
 };
 
 // src/git/path.ts
@@ -120804,7 +120921,12 @@ var listFiles = async (cwd, commit) => {
   return out2.split("\0").filter(Boolean).map((line) => {
     const tab = line.indexOf("	");
     const [mode, type, sha] = line.slice(0, tab).split(" ");
-    return { mode, type, sha: sha ?? "", path: line.slice(tab + 1) };
+    return {
+      mode,
+      type,
+      sha: sha ?? "",
+      path: line.slice(tab + 1)
+    };
   }).filter((entry) => entry.type === GIT_OBJECT_TYPE.BLOB && entry.mode !== GIT_FILE_MODE.SYMLINK).map(({ path: path6, sha }) => ({ path: path6, sha }));
 };
 var selectFiles = (all, options) => {
@@ -120824,14 +120946,16 @@ var selectFiles = (all, options) => {
     options.order
   );
 };
-var readFiles = async (cwd, files) => {
-  const read = [];
-  for (const file of files) {
-    const sql = await runGit(cwd, ["cat-file", "blob", assertObjectId(file.sha)]);
-    read.push({ name: file.path, sql });
-  }
-  return read;
-};
+var readFiles = (cwd, files) => files.reduce(
+  async (previous, file) => [
+    ...await previous,
+    {
+      name: file.path,
+      sql: await runGit(cwd, ["cat-file", "blob", assertObjectId(file.sha)])
+    }
+  ],
+  Promise.resolve([])
+);
 var buildFingerprint = (parts) => createHash4("sha256").update(JSON.stringify(parts)).digest("hex");
 var isSameFileList = (a3, b4) => a3.length === b4.length && a3.every((file, i2) => file.path === b4[i2]?.path && file.sha === b4[i2]?.sha);
 
@@ -120861,12 +120985,24 @@ var buildSchema = (dialect, tables, others) => {
         nameKey(`${b4.columns.join(",")}|${b4.refTable}`)
       )
     );
-    return [t2.name, { ...t2, foreignKeys, indexes, uniques: listUniqueColumnSets(t2, indexes) }];
+    return [
+      t2.name,
+      {
+        ...t2,
+        foreignKeys,
+        indexes,
+        uniques: listUniqueColumnSets(t2, indexes)
+      }
+    ];
   });
   const sortedOthers = [...others].sort(
     (a3, b4) => compareNames(`${a3.kind}|${a3.table ?? ""}|${a3.name}`, `${b4.kind}|${b4.table ?? ""}|${b4.name}`)
   );
-  return { dialect, tables: new Map(entries), others: sortedOthers };
+  return {
+    dialect,
+    tables: new Map(entries),
+    others: sortedOthers
+  };
 };
 var normalizeType = (type) => String(type ?? "").trim();
 var normalizeAction = (value) => {
@@ -120884,7 +121020,7 @@ var listUniqueColumnSets = (table, indexes) => {
 };
 
 // src/schema/sql.ts
-var splitStatements = (sql) => [...scanStatements(sql)];
+var splitStatements = (sql, dialect) => [...scanStatements(sql, dialect)];
 var findChecks = (sql) => [...scanChecks(sql)];
 var matchParen = (sql, open2) => {
   let depth = 0;
@@ -120909,8 +121045,9 @@ var matchParen = (sql, open2) => {
   return sql.length;
 };
 var collapseWhitespace = (text) => text.replace(WHITESPACE_RUN, " ").trim();
-function* scanStatements(sql) {
+function* scanStatements(sql, dialect) {
   let current = "";
+  let start2 = 0;
   let i2 = 0;
   while (i2 < sql.length) {
     const ch = sql.charAt(i2);
@@ -120922,7 +121059,7 @@ function* scanStatements(sql) {
       const end = skipQuoted(sql, i2, ch);
       current += sql.slice(i2, end);
       i2 = end;
-    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+    } else if (ch === SQL_CHAR.OPEN_BRACKET && dialect === DIALECT.SQLITE) {
       const end = skipBracketed(sql, i2);
       current += sql.slice(i2, end);
       i2 = end;
@@ -120931,17 +121068,26 @@ function* scanStatements(sql) {
       current += " ";
     } else if (ch === SQL_CHAR.SEMICOLON) {
       if (current.trim()) {
-        yield current.trim();
+        yield {
+          text: current.trim(),
+          start: start2,
+          end: i2
+        };
       }
       current = "";
       i2 += 1;
+      start2 = i2;
     } else {
       current += ch;
       i2 += 1;
     }
   }
   if (current.trim()) {
-    yield current.trim();
+    yield {
+      text: current.trim(),
+      start: start2,
+      end: sql.length
+    };
   }
 }
 function* scanChecks(sql) {
@@ -121024,7 +121170,9 @@ var loadPostgres = async (files) => {
     await db.waitReady;
     for (const file of files) {
       try {
-        await db.exec(file.sql);
+        for (const batch of splitBatches(file.sql)) {
+          await db.exec(batch);
+        }
       } catch (err2) {
         throw new MigrationError(file.name, err2 instanceof Error ? err2.message : String(err2));
       }
@@ -121033,6 +121181,11 @@ var loadPostgres = async (files) => {
   } finally {
     await db.close();
   }
+};
+var splitBatches = (sql) => {
+  const cuts = splitStatements(sql, DIALECT.POSTGRES).filter((statement) => PG_OUTSIDE_TRANSACTION.test(collapseWhitespace(statement.text))).flatMap((statement) => [statement.start, statement.end]);
+  const bounds = [0, ...cuts, sql.length];
+  return bounds.slice(0, -1).map((start2, i2) => sql.slice(start2, bounds[i2 + 1]));
 };
 var readPostgres = async (db) => {
   const relations = await queryRows(
@@ -121119,7 +121272,7 @@ var readConstraints = (db, oids) => queryRows(
 var readIndexes = (db, oids) => queryRows(
   db,
   `
-    SELECT i.indrelid AS oid, ic.relname AS name, i.indkey::int2[] AS key, i.indisunique AS uniq,
+    SELECT i.indrelid AS oid, ic.relname AS name, i.indkey::int2[] AS key, i.indnkeyatts AS "keyCount", i.indisunique AS uniq,
            i.indpred IS NOT NULL AS partial, pg_get_indexdef(i.indexrelid) AS def
     FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
     WHERE i.indrelid IN ${oids} AND NOT i.indisprimary
@@ -121179,18 +121332,16 @@ var readTable = (catalog, oid, relation) => {
       };
     }),
     indexes: catalog.indexes.filter((idx) => idx.oid === oid).map((idx) => {
-      const key = toNumbers(idx.key);
+      const key = toNumbers(idx.key).slice(0, idx.keyCount);
       const parts = parseIndexParts(idx.def);
       return {
         name: idx.name,
-        columns: key.includes(PG_EXPRESSION_ATTNUM) ? null : toAttributeList(idx.key, relation.attnames),
+        columns: key.includes(PG_EXPRESSION_ATTNUM) ? null : toAttributeList(key, relation.attnames),
         unique: idx.uniq,
         partial: idx.partial,
         definition: idx.def,
         keys: parts.keys,
         where: parts.where,
-        // pg_get_indexdef without the index and table names: the method, key
-        // order, collation, INCLUDE and WHERE all count; the names do not.
         signature: idx.def.replace(PG_INDEX_NAMES, "CREATE $1INDEX ON ")
       };
     })
@@ -121241,24 +121392,9 @@ var toNumbers = (value) => {
 var parseIndexParts = (def) => {
   const using = def.search(PG_INDEX_USING);
   const open2 = def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using);
-  const close = findClosingParen(def, open2);
+  const close = matchParen(def, open2);
   const where2 = PG_INDEX_WHERE.exec(def.slice(close + 1))?.[1];
   return { keys: def.slice(open2 + 1, close), where: where2 ?? null };
-};
-var findClosingParen = (def, open2) => {
-  let depth = 0;
-  for (let i2 = open2; i2 < def.length; i2++) {
-    if (def.charAt(i2) === SQL_CHAR.OPEN_PAREN) {
-      depth += 1;
-    }
-    if (def.charAt(i2) === SQL_CHAR.CLOSE_PAREN) {
-      depth -= 1;
-      if (depth === BALANCED_DEPTH) {
-        return i2;
-      }
-    }
-  }
-  return open2;
 };
 
 // src/schema/sqlite.ts
@@ -121273,7 +121409,7 @@ var loadSqlite = async (files) => {
   try {
     for (const file of files) {
       try {
-        db.exec(file.sql);
+        applySql(db, file.sql);
       } catch (err2) {
         throw new MigrationError(file.name, err2 instanceof Error ? err2.message : String(err2));
       }
@@ -121281,6 +121417,23 @@ var loadSqlite = async (files) => {
     return readSqlite(db);
   } finally {
     db.close();
+  }
+};
+var applySql = (db, sql) => {
+  if (!SQLITE_FILE_KEYWORD.test(sql)) {
+    db.exec(sql);
+    return;
+  }
+  let rest = sql.replace(SQLITE_LEADING_FILLER, "");
+  while (rest.length > 0) {
+    const statement = db.prepare(rest).sourceSQL;
+    if (SQLITE_FILE_WRITE.test(statement)) {
+      throw new Error(
+        "ATTACH and VACUUM INTO are not allowed: migrations run in an in-memory database."
+      );
+    }
+    db.exec(statement);
+    rest = rest.slice(statement.length).replace(SQLITE_LEADING_FILLER, "");
   }
 };
 var readSqlite = (db) => {
@@ -121308,7 +121461,8 @@ var readSqlite = (db) => {
   const others = [
     ...virtualTables,
     ...readings.flatMap((reading) => reading.others),
-    ...readViewsAndTriggers(db)
+    ...readViews2(db),
+    ...readTriggers2(db)
   ];
   return buildSchema(DIALECT.SQLITE, tables, others);
 };
@@ -121382,9 +121536,6 @@ var readIndexes2 = (queries, tableName) => queries.indexList.all(tableName).filt
     definition: sql ?? `UNIQUE (${keyColumns.join(", ")})`,
     keys: parts.keys,
     where: parts.where,
-    // What the index does, without its name: an index renamed, or a
-    // UNIQUE constraint replaced by a unique index on the same columns,
-    // is the same index.
     signature: `${isUnique ? "unique" : "index"} (${toSqlKey(parts.keys)})${parts.where ? ` where ${toSqlKey(parts.where)}` : ""}`
   };
 });
@@ -121400,7 +121551,16 @@ var parseIndexParts2 = (sql) => {
     where: where2 === void 0 ? null : collapseWhitespace(where2).replace(TRAILING_SEMICOLON, "")
   };
 };
-var toSqlKey = (text) => text.replace(WHITESPACE_RUN, " ").split(STRING_LITERAL).map((part, i2) => i2 % 2 ? part : part.toLowerCase().replace(PAREN_PADDING, "$1")).join("").trim();
+var toSqlKey = (text) => text.replace(WHITESPACE_RUN, " ").split(SQL_QUOTED).map((part, i2) => {
+  if (i2 % 2) {
+    return part.startsWith(SQL_CHAR.SINGLE_QUOTE) ? part : unquoteIdentifiers(part).toLowerCase();
+  }
+  return part.toLowerCase().replace(PAREN_PADDING, "$1");
+}).join("").trim();
+var unquoteIdentifiers = (text) => text.replace(
+  QUOTED_IDENTIFIER,
+  (_4, double, backtick, bracket) => double?.replaceAll('""', '"') ?? backtick?.replaceAll("``", "`") ?? bracket ?? ""
+);
 var readForeignKeys = (queries, tableName) => {
   const rows = queries.foreignKeyList.all(tableName);
   return rows.filter((r3) => Number(r3.seq) === FIRST_SEQUENCE).map((first) => {
@@ -121440,13 +121600,19 @@ var resolveReferencedColumns = (fk, parent) => {
     return parent?.columns.find((c4) => isSameName(c4.name, to))?.name ?? to;
   });
 };
-var readViewsAndTriggers = (db) => db.prepare(
-  "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE type IN ('view', 'trigger')"
-).all().map(
+var readViews2 = (db) => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'view'").all().map(
   (r3) => ({
-    kind: r3.type === SQLITE_OBJECT_TYPE.VIEW ? OTHER_KIND.VIEW : OTHER_KIND.TRIGGER,
+    kind: OTHER_KIND.VIEW,
     name: String(r3.name),
-    table: r3.type === SQLITE_OBJECT_TYPE.TRIGGER ? String(r3.tbl_name) : null,
+    table: null,
+    definition: String(r3.sql ?? "")
+  })
+);
+var readTriggers2 = (db) => db.prepare("SELECT name, tbl_name, sql FROM sqlite_schema WHERE type = 'trigger'").all().map(
+  (r3) => ({
+    kind: OTHER_KIND.TRIGGER,
+    name: String(r3.name),
+    table: String(r3.tbl_name),
     definition: String(r3.sql ?? "")
   })
 );
@@ -121469,8 +121635,8 @@ var loadSchema = async (dialect, files) => {
 // src/schema/renames.ts
 var findRenames = (files, dialect) => {
   useDialect(dialect);
-  const steps = files.flatMap((file) => splitStatements(file.sql)).flatMap((statement) => {
-    const [, rawFrom, rawTo] = RENAME_TABLE.exec(collapseWhitespace(statement)) ?? [];
+  const steps = files.flatMap((file) => splitStatements(file.sql, dialect)).flatMap((statement) => {
+    const [, rawFrom, rawTo] = RENAME_TABLE.exec(collapseWhitespace(statement.text)) ?? [];
     if (rawFrom === void 0 || rawTo === void 0) {
       return [];
     }
@@ -121480,12 +121646,10 @@ var findRenames = (files, dialect) => {
   });
   const chains = steps.reduce((joined, step) => {
     const chain = joined.find((c4) => isSameName(c4.to, step.from));
-    if (chain) {
-      chain.to = step.to;
-    } else {
-      joined.push(step);
+    if (!chain) {
+      return joined.concat(step);
     }
-    return joined;
+    return joined.map((c4) => c4 === chain ? { from: c4.from, to: step.to } : c4);
   }, []);
   return chains.filter((c4) => !isSameName(c4.from, c4.to));
 };
@@ -121541,7 +121705,11 @@ var run2 = async (assets) => {
   const repoUrl = `${context5.serverUrl}/${owner}/${repo}`;
   const runUrl = `${repoUrl}/actions/runs/${context5.runId}`;
   const octokit = getOctokit(inputs.token);
-  const where2 = { owner, repo, issueNumber: pr.number };
+  const where2 = {
+    owner,
+    repo,
+    issueNumber: pr.number
+  };
   const existing = await findComment(octokit, where2, (body4) => parseMarker(body4, id) !== null);
   setOutput("skipped", "false");
   setOutput("changed", "false");
@@ -121555,7 +121723,13 @@ var run2 = async (assets) => {
       octokit,
       where2,
       existing,
-      buildConflictBody(formatMarker({ id, key: null, state: STATE.CONFLICT }))
+      buildConflictBody(
+        formatMarker({
+          id,
+          key: null,
+          state: STATE.CONFLICT
+        })
+      )
     );
     return;
   }
@@ -121572,7 +121746,12 @@ var run2 = async (assets) => {
     `Base ${baseSha}: ${baseFiles.length} migration file(s). Merge ${headSha}: ${headFiles.length}.`
   );
   const { token, ...options } = inputs;
-  const key = buildFingerprint({ format: FORMAT, options, base: baseFiles, head: headFiles });
+  const key = buildFingerprint({
+    format: FORMAT,
+    options,
+    base: baseFiles,
+    head: headFiles
+  });
   if (existing && isUpToDate(parseMarker(existing.body, id), key)) {
     info2("The comment already shows these migrations; nothing to do.");
     setOutput("skipped", "true");
@@ -121587,7 +121766,13 @@ var run2 = async (assets) => {
         octokit,
         where2,
         existing,
-        buildNoChangesBody(formatMarker({ id, key, state: STATE.NO_CHANGE }))
+        buildNoChangesBody(
+          formatMarker({
+            id,
+            key,
+            state: STATE.NO_CHANGE
+          })
+        )
       );
     }
     await summary.addHeading("ER diagram of schema changes", 3).addRaw("No schema changes.").write();
@@ -121604,7 +121789,11 @@ var run2 = async (assets) => {
         throw err2;
       }
       const body4 = buildErrorBody({
-        marker: formatMarker({ id, key, state: STATE.ERROR }),
+        marker: formatMarker({
+          id,
+          key,
+          state: STATE.ERROR
+        }),
         side,
         sha,
         file: err2.file,
@@ -121673,7 +121862,11 @@ var run2 = async (assets) => {
       runId: context5.runId
     });
     setOutput("image-url", imageUrl2);
-    return { imageUrl: imageUrl2, omittedReason: null, expires: buildExpiry(inputs.retentionDays) };
+    return {
+      imageUrl: imageUrl2,
+      omittedReason: null,
+      expires: buildExpiry(inputs.retentionDays)
+    };
   };
   const { imageUrl, omittedReason, expires } = await drawDiagram();
   if (omittedReason) {

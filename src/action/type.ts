@@ -21,7 +21,6 @@ export type Inputs = {
   token: string
 }
 
-/** The pull request a comment belongs to. */
 export type CommentTarget = {
   owner: string
   repo: string

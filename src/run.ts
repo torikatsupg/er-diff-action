@@ -28,7 +28,6 @@ import { loadSchema } from './schema/load.ts'
 import { MigrationError } from './schema/migrationError.ts'
 import { filterEffectiveRenames, findRenames } from './schema/renames.ts'
 
-/** The whole run of the action for one pull request event. */
 export const run = async (assets: RendererAssets) => {
   const pullRequestEvent = 'pull_request'
   const { context } = github
@@ -47,7 +46,11 @@ export const run = async (assets: RendererAssets) => {
   const repoUrl = `${context.serverUrl}/${owner}/${repo}`
   const runUrl = `${repoUrl}/actions/runs/${context.runId}`
   const octokit = github.getOctokit(inputs.token)
-  const where = { owner, repo, issueNumber: pr.number }
+  const where = {
+    owner,
+    repo,
+    issueNumber: pr.number,
+  }
   const existing = await findComment(octokit, where, (body) => parseMarker(body, id) !== null)
   core.setOutput('skipped', 'false')
   core.setOutput('changed', 'false')
@@ -63,7 +66,13 @@ export const run = async (assets: RendererAssets) => {
       octokit,
       where,
       existing,
-      buildConflictBody(formatMarker({ id, key: null, state: STATE.CONFLICT })),
+      buildConflictBody(
+        formatMarker({
+          id,
+          key: null,
+          state: STATE.CONFLICT,
+        }),
+      ),
     )
 
     return
@@ -82,7 +91,12 @@ export const run = async (assets: RendererAssets) => {
     `Base ${baseSha}: ${baseFiles.length} migration file(s). Merge ${headSha}: ${headFiles.length}.`,
   )
   const { token, ...options } = inputs
-  const key = buildFingerprint({ format: FORMAT, options, base: baseFiles, head: headFiles })
+  const key = buildFingerprint({
+    format: FORMAT,
+    options,
+    base: baseFiles,
+    head: headFiles,
+  })
 
   if (existing && isUpToDate(parseMarker(existing.body, id), key)) {
     core.info('The comment already shows these migrations; nothing to do.')
@@ -100,7 +114,13 @@ export const run = async (assets: RendererAssets) => {
         octokit,
         where,
         existing,
-        buildNoChangesBody(formatMarker({ id, key, state: STATE.NO_CHANGE })),
+        buildNoChangesBody(
+          formatMarker({
+            id,
+            key,
+            state: STATE.NO_CHANGE,
+          }),
+        ),
       )
     }
     await core.summary
@@ -122,7 +142,11 @@ export const run = async (assets: RendererAssets) => {
         throw err
       }
       const body = buildErrorBody({
-        marker: formatMarker({ id, key, state: STATE.ERROR }),
+        marker: formatMarker({
+          id,
+          key,
+          state: STATE.ERROR,
+        }),
         side,
         sha,
         file: err.file,
@@ -198,7 +222,11 @@ export const run = async (assets: RendererAssets) => {
     core.setOutput('image-url', imageUrl)
 
     // The artifact may be kept for less time if the repository's own limit is lower.
-    return { imageUrl, omittedReason: null, expires: buildExpiry(inputs.retentionDays) }
+    return {
+      imageUrl,
+      omittedReason: null,
+      expires: buildExpiry(inputs.retentionDays),
+    }
   }
   const { imageUrl, omittedReason, expires } = await drawDiagram()
   if (omittedReason) {
@@ -228,7 +256,6 @@ export const run = async (assets: RendererAssets) => {
   await writeComment(octokit, where, existing, body)
 }
 
-/** The result when the diagram is left out; the comment says why. */
 const omit = (omittedReason: string) => ({
   imageUrl: null,
   omittedReason,

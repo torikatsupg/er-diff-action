@@ -1,4 +1,3 @@
-/** A migration file could not be applied; the comment shows the file and the error. */
 export class MigrationError extends Error {
   readonly file: string
   readonly detail: string

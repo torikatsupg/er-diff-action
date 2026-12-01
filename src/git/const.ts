@@ -11,7 +11,6 @@ export const GIT_FILE_MODE = {
   SYMLINK: '120000',
 } as const
 
-/** How migration files are sorted. */
 export const ORDER = {
   NUMERIC: 'numeric',
   LEXICAL: 'lexical',
@@ -19,7 +18,6 @@ export const ORDER = {
 
 export const PATH_SEPARATOR = '/'
 
-/** Characters that have a meaning in a glob pattern. */
 export const GLOB_CHAR = {
   STAR: '*',
   QUESTION: '?',

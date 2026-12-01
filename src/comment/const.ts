@@ -16,7 +16,6 @@ export const SIDE = {
 /**
  * Version of what the comment shows. Bump it when the diagram or the comment
  * changes, so existing comments are redrawn even if the migrations did not change.
- * 10: the drawing code was rewritten in TypeScript.
  */
 export const FORMAT = 10
 
@@ -59,3 +58,5 @@ export const DOUBLE_QUOTE = /"/g
 export const AT_SIGN = /@/g
 export const BACKTICK = /`/g
 export const LINE_BREAKS = /[\r\n]+/g
+
+export const NOT_FOUND = -1

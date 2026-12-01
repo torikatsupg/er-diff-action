@@ -10,7 +10,7 @@ pair_reason: 外から見える振る舞いは危ない変更の一覧の見直�
 
 ## 1. 目的とスコープ
 
-`src/` の JavaScript を TypeScript に書き換える（Issue #5）。あわせて、torioki-yoyaku の規約（`docs/coding-standards.md`）に合わせて関心ごとのディレクトリに分ける。振る舞いは JS 版と同じにする。例外は §5 の危ない変更の一覧の見直しだけである。
+`src/` は TypeScript で書き、`docs/coding-standards.md` に合わせて関心ごとのディレクトリに分ける（Issue #5）。振る舞いは書き換え前の JavaScript 版と同じにする。例外は §3 の危ない変更の一覧だけである。
 
 ## 2. 依存の向き
 
@@ -23,86 +23,63 @@ pair_reason: 外から見える振る舞いは危ない変更の一覧の見直�
 - `src/git` は git でファイルを並べて読む。SQL は読まない。
 - `src/action` は GitHub Actions の入力・コメントの読み書き・artifact を受け持つ。`@actions/*` を import してよいのは `src/action`・`src/run.ts`・`src/index.ts` だけである。
 
-## 3. 契約
+`src/run.ts` と `src/index.ts` は I/O のつなぎなので、単体のテストを置かない。ビルドした `dist/` を通しで動かして確かめる。
 
-並列に書くため、モジュールの間で使う型と公開の関数を先に決める。型は各ディレクトリの `type.ts` にあり、ここには関数の形だけを書く。
+## 3. 危ない変更の一覧
 
-### 3.1 src/schema（作業 A）
-
-- `load.ts`: `loadSchema(dialect: Dialect, files: readonly MigrationFile[]): Promise<Schema>`。流せないファイルがあれば `MigrationError`（`migrationError.ts`）を投げる。
-- `sqlite.ts`: `loadSqlite(files)`。`postgres.ts`: `loadPostgres(files)`。どちらも `load.ts` だけが使う。
-- `sql.ts`: SQL の字句の読み取り（文への分割・CHECK の式・対応する括弧）。`sqlite.ts`・`renames.ts` が使う。
-- `renames.ts`: 次の 2 つ。
-  - `findRenames(files, dialect): Rename[]`
-  - `filterEffectiveRenames(renames, before, after): Rename[]`
-- 契約として先に置いたもの: `type.ts`・`const.ts`・`name.ts`・`schema.ts`・`migrationError.ts`。
-
-### 3.2 src/diff（作業 B）
-
-- `cardinality.ts`: `deriveRelationEnds(table, fk): RelationEnds`。
-- `keys.ts`: `buildKeyLabels(table): KeyLabels`。
-- `diff.ts`: 次の 3 つ。
-  - `diffSchemas(before, after): SchemaDiff`
-  - `applyRenames(before, renames): Schema`
-  - `describeIndex(index): string`
-- `risk.ts`: `findRisks(before, after, diff): Risk[]`。
-- 契約として先に置いたもの: `type.ts`・`const.ts`。
-
-### 3.3 src/diagram（作業 C）
-
-`const.ts`（`SCOPE`・`EDGE_STYLE`・`DIRECTION`）と `type.ts` は、D の入力の読み取りも使うので契約として先に置いた。
-
-- `select.ts`: `selectTables(before, after, diff, scope): Set<string>`（`nameKey` の名前）。
-- `dot.ts`: `buildDot(options): string`。options は `before`・`after`・`diff`・`selected`・`title`・`edgeStyle`・`direction`・`collapse` と、内部用の `lineLabels`。
-- `render.ts`: `createRenderer(assets): Promise<Renderer>`。`Renderer` は `renderSvg(dot)`・`measurePng(svg)`・`renderPng(svg)` を持つ。
-- 色などの描画の定数は `const.ts` に足した。`dot.ts` の内部で使う型（`Row`・`TableNode`・`EdgePlan`）は `type.ts` に足した。
-- DOT は JS 版と同じ文字列になる。デモの migration で、向き・線の引き方・折りたたみ・線の名前の組み合わせを JS 版と突き合わせて確かめた。
-
-### 3.4 src/git・src/comment・src/action（作業 D）と入口（作業 C）
-
-- `git/git.ts`: `runGit(cwd, args)`・`listParents(cwd, commit)`。
-- `git/files.ts`: `listFiles`・`selectFiles`・`readFiles`・`buildFingerprint`・`isSameFileList`。glob と並べ方は別のモジュールに置く。
-- `comment/marker.ts`: `formatMarker`・`parseMarker`・`isUpToDate`・`buildExpiry`。
-- `comment/body.ts`: `buildChangesBody`・`buildNoChangesBody`・`buildConflictBody`・`buildErrorBody`。
-- `action/inputs.ts`: `readInputs()`。`action/comment.ts`: `findComment`・`writeComment`。`action/artifact.ts`: `uploadImage`。
-- 作業 C が書く入口: `run.ts` の `run(assets)`、dist の入口の `index.ts`、`scripts/build.ts`・`scripts/renderLocal.ts`。スクリプトは型の除去だけで動くので、`node scripts/build.ts` のように直接実行する。`run.ts` と `index.ts` は I/O のつなぎなので、単体のテストを置かず、ビルドした dist での通しで確かめる。
-
-## 4. 進め方
-
-作業の間の依存に合わせて、次の順に進める。各作業は自分の Boundary の外を編集しない。
-
-1. 作業 A（`src/schema`）。B・C・D のテストは、SQL からスキーマを作るので A に依存する。
-2. 作業 B（`src/diff`）と作業 D（`src/git`・`src/comment`・`src/action`）を並列に進める。D のテストは、差分の値を手で組み立てて B に依存しない。
-3. 作業 C（`src/diagram` と `src/run.ts`・`src/index.ts`・`scripts/`）。図の組み立ては B の関数を使い、`run.ts` は全部をつなぐ。
-4. 統合はメインのセッションが行う。古い JS の削除・`package.json` の scripts・dist・CI である。
-
-## 5. 危ない変更の一覧の見直し
-
-作業 B が `risk.ts` に入れる。
+`src/diff/risk.ts` の `findRisks` が返す。書き換え前の JavaScript 版から、次の 3 点を変えた。
 
 - 既存のカラムを NOT NULL にする変更は、既定値があっても出す。既定値は既存の行の NULL を埋めないため。
 - 主キーの変更（カラムの組が変わる）を出す。
 - CHECK 制約・ビュー・トリガーなど図に描かないものの、定義の変更を出す。
 
-## 6. File Structure Plan
+## 4. やらないこと
 
-| ファイル | 操作 | 作業 |
-| --- | --- | --- |
-| `src/utils/types.ts` | 新規（済み） | 契約 |
-| `src/schema/{type,const,name,schema,migrationError}.ts` | 新規（済み） | 契約 |
-| `src/schema/{load,sqlite,postgres,sql,renames}.ts` とテスト | 新規 | A |
-| `src/diff/{type,const}.ts` | 新規（済み） | 契約 |
-| `src/diff/{cardinality,keys,diff,risk}.ts` とテスト | 新規 | B |
-| `src/diagram/*.ts` とテスト | 新規 | C |
-| `src/git/*.ts`・`src/comment/*.ts`・`src/action/*.ts` とテスト | 新規 | D |
-| `src/diagram/{const,type}.ts`・`src/testing.ts` | 新規（済み） | 契約 |
-| `src/run.ts`・`src/index.ts` | 新規 | C |
-| `scripts/build.ts`・`scripts/renderLocal.ts` | 新規 | C |
-| `src/*.js`・`src/dialects/*.js`・`test/*.js`・`scripts/*.mjs` | 削除 | 統合 |
-| `package.json`・`.github/workflows/*`・`dist/`・`README.md` | 更新 | 統合 |
-
-## 7. やらないこと
-
-- 振る舞いの変更（§5 を除く）。図の見た目と目印の形式は変えない。目印の版（`FORMAT`）だけを上げ、既存のコメントを描き直させる。
+- 振る舞いの変更（§3 を除く）。図の見た目と目印の形式は変えない。目印の版（`src/comment/const.ts` の `FORMAT`）だけを上げ、既存のコメントを描き直させる。
 - torioki-yoyaku の `tooling/conventions`（AST で規約を確かめる自前のチェック）の取り込み。この規模では Biome・GritQL・dependency-cruiser・knip で足りる。
 - モノレポ（turbo・ワークスペース）への分割。1 つの Action なので 1 つのパッケージにする。
+
+## 脅威モデル
+
+この設計は、PR 由来の SQL を読み、データベースに流し、結果を PR のコメントに書く。入力経路、出力先、権限のどれにも触れるので、脅威モデルを置く。プロジェクトの原則は `docs/constitution.project.md` の「セキュリティ原則」節にあり、ここでは重ねて書かず、TM ごとの対策から参照する。
+
+### 資産
+
+| 資産 | 守る性質 | 置き場所 |
+| --- | --- | --- |
+| ランナーのファイルシステムと環境変数（`GITHUB_TOKEN` を含む） | 機密性・完全性 | GitHub Actions のランナー |
+| `GITHUB_TOKEN` の権限 | 完全性 | ジョブの `permissions` |
+| PR のコメント欄 | 完全性 | GitHub |
+| ジョブの実行時間 | 可用性 | ランナー |
+
+### 信頼境界
+
+| ID | 境界 | 越えるデータ | 向き |
+| --- | --- | --- | --- |
+| B1 | PR（リポジトリのファイル、ブランチ） → ランナー上の Action | migration の SQL、ファイル名、コミット SHA | 内向き |
+| B2 | Action → データベースエンジン | migration の SQL | 内向き |
+| B3 | Action → PR のコメント・artifact | テーブル名などの名前、PNG、エラーの文面 | 外向き |
+| B4 | GitHub のコメント欄 → Action | 既存のコメントの本文と投稿者 | 内向き |
+
+PR の SQL、ファイル名、SHA は、ランナー上でも信頼しない。B1 から先は、すべて検証するか、権限の無い場所で扱う。
+
+### 脅威と対策
+
+| ID | 境界 | 分類 | 脅威 | 対策 | 原則 | 残るリスク |
+| --- | --- | --- | --- | --- | --- | --- |
+| TM1 | B2 | T | SQLite の `ATTACH` や `VACUUM ... INTO` で、ランナー上の任意のファイルを書き換えられる | DB をインメモリにする。`src/schema/sqlite.ts` の `applySql` が文ごとに `ATTACH` と `VACUUM ... INTO` を拒否する。文の切れ目は SQLite 自身の `sourceSQL` で求めるので、引用符の細工で隠せない | P3, P4, P8 | 文の切れ目を `node:sqlite` の `sourceSQL` の挙動に頼る。Node が更新されて挙動が変わると拒否が抜ける。`src/schema/load.test.ts` のテストで確かめ続ける。`ATTACH` と `VACUUM` を綴らない SQL は検査せずに流す |
+| TM2 | B2 | E | PostgreSQL の SQL でランナーのファイルやプロセスに触れられる | PostgreSQL の SQL は `src/schema/postgres.ts` の `loadPostgres` が PGlite（WASM、プロセス内の仮想 FS）で流す。ランナーのファイルシステムとネットワークに届かない | P1, P3 | 仮想 FS が前提であり、SQL 側の拒否は持たない。PGlite が実ファイルに触れる機能を足したときに崩れる |
+| TM3 | B1 | E | ファイル名や SHA に細工をして、git の引数やシェルのコマンドとして実行される | `src/git/git.ts` の `runGit` は `execFile` に引数の配列で渡し、シェルを使わない。SHA は `assertObjectId` で完全なオブジェクト ID だけを通し、オプションや ref にならないようにする。原則は `docs/constitution.project.md` の 1 | P5, P8 | なし |
+| TM4 | B3 | T | テーブル名やカラム名に細工をして、DOT・HTML・Markdown の構造を壊し、コメントに偽のリンクやメンションを入れる | `src/diagram/dot.ts` の `escapeDotString` と `escapeHtml` で DOT に入れる前に、`src/comment/body.ts` の `escapeMarkdown`・`escapeHtml`・`escapeCode` でコメントに入れる前に名前をエスケープする。原則は `docs/constitution.project.md` の 2 | P3, P8 | なし |
+| TM5 | B3 | I | 図から SVG や内部の文面が外に出て、スクリプトの混入や情報の漏えいにつながる | Graphviz と resvg は WASM でプロセス内に閉じ、`src/diagram/render.ts` が PNG だけを出す。SVG はプロセスの外に出ない | P5, P3 | なし |
+| TM6 | B3 | I | エラーの文面にランナーの内部の情報が混ざり、コメントに載る | 載せるのは migration のファイル名とエンジンのエラーの文面だけにし、`src/comment/body.ts` が長さを `MAX_ERROR_DETAIL` で切り、HTML をエスケープする | P5 | エンジンのエラーの文面はそのまま載るので、PR の SQL に書かれた文字列は読める。SQL は PR の作者自身が書いたものなので受け入れる |
+| TM7 | B3 | E | Action の権限で、リポジトリの書き込みやほかの PR への操作ができてしまう | 権限は `contents: read` と `pull-requests: write` だけにする。PAT の入力を作らず、`pull_request_target` を使わない。原則は `docs/constitution.project.md` の 3 | P1, P2 | `pull-requests: write` で同じ PR のコメントは書けるので、コメントの書き換えは TM8 の対策に頼る |
+| TM8 | B4 | S | 人が目印を含むコメントを書いて、bot のコメントになりすまし、図の更新を止めたり、他人のコメントを書き換えさせたりする | `src/action/comment.ts` が、投稿者が bot のコメントで、本文に目印があるものだけを自分のコメントとして扱う | P6, P8 | 別の bot が同じ目印を書くと誤認する。目印の ID は Action ごとに分けているので受け入れる |
+| TM9 | B2 | D | 終わらない SQL（再帰 CTE など）や巨大な SQL で、ジョブの時間やメモリを使い切る | 入力は `max-tables` と `max-pixels` で図の大きさを抑え、`src/git/const.ts` の `MAX_BUFFER` で git の出力を抑える。SQL の実行そのものには、時間やメモリの上限を持たない（`node:sqlite` が上限を設定する手段を持たない） | P5 | 受け入れる。影響は PR を出した本人のジョブが遅くなるか落ちることに限られ、ランナーはジョブの終了で捨てられる。ジョブのタイムアウトは利用側のワークフローで決める |
+
+当たらなかった分類は次の通りである。
+
+- B1 の S・R・I: 入力はリポジトリの内容で、認証は GitHub が行う。操作は PR とコメントに残る。
+- B2 の S・R・I: プロセス内の呼び出しで、扱うのは PR の SQL だけである。
+- B3 の S・R・D: 書き先は同じ PR のコメントで、Action の書き込みは GitHub の履歴に残る。
+- B4 の T・R・I・D: 読むだけで、書き換えない。

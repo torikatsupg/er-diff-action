@@ -7,7 +7,11 @@ export const runGit = (cwd: string, args: readonly string[]) =>
     execFile(
       'git',
       [...args],
-      { cwd, maxBuffer: MAX_BUFFER, encoding: 'utf8' },
+      {
+        cwd,
+        maxBuffer: MAX_BUFFER,
+        encoding: 'utf8',
+      },
       (err, stdout, stderr) => {
         if (err) {
           err.message = `git ${args[0]} failed: ${String(stderr || err.message).trim()}`
@@ -34,29 +38,12 @@ export const assertObjectId = (sha: string) => {
  */
 export const listParents = async (cwd: string, commit: string) => {
   assertObjectId(commit)
-  const found = (await readParents(cwd, commit)) ?? (await fetchAndReadParents(cwd, commit))
+  const known = await readParents(cwd, commit)
+  const found = known ?? (await fetchCommit(cwd, commit).then(() => readParents(cwd, commit)))
 
   return (found ?? []).map(assertObjectId)
 }
 
-const fetchAndReadParents = async (cwd: string, commit: string) => {
-  try {
-    await runGit(cwd, [
-      'fetch',
-      '--no-tags',
-      '--no-recurse-submodules',
-      '--depth=2',
-      'origin',
-      commit,
-    ])
-  } catch {
-    // Fall through: the caller reports what is missing.
-  }
-
-  return readParents(cwd, commit)
-}
-
-/** Null when the parents are unknown, so the caller can fetch and try again. */
 const readParents = async (cwd: string, commit: string) => {
   try {
     const line = (await runGit(cwd, ['rev-list', '--parents', '-n', '1', commit]))
@@ -71,5 +58,20 @@ const readParents = async (cwd: string, commit: string) => {
     return parents.length > 0 ? parents : null
   } catch {
     return null
+  }
+}
+
+const fetchCommit = async (cwd: string, commit: string) => {
+  try {
+    await runGit(cwd, [
+      'fetch',
+      '--no-tags',
+      '--no-recurse-submodules',
+      '--depth=2',
+      'origin',
+      commit,
+    ])
+  } catch {
+    // Best effort: a commit that is still missing shows up as unknown parents.
   }
 }

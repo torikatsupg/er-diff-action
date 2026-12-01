@@ -14,6 +14,7 @@ import {
   MARKDOWN_SPECIAL_CHAR,
   MAX_BODY,
   MAX_ERROR_DETAIL,
+  NOT_FOUND,
   RISK_OVERHEAD,
   RISK_SHARE,
   SHORT_SHA_LENGTH,
@@ -35,7 +36,8 @@ export const buildChangesBody = ({
   maxLength = MAX_BODY,
 }: ChangesBodyInput) => {
   const tables = [...diff.tables.values()]
-  const countOf = (status: string) => tables.filter((table) => table.status === status).length
+  const countTablesWith = (status: string) =>
+    tables.filter((table) => table.status === status).length
   const others = diff.others.added.length + diff.others.removed.length + diff.others.changed.length
 
   const head = [
@@ -44,7 +46,7 @@ export const buildChangesBody = ({
     '',
     `${dialect} migrations ${patterns.map((p) => `\`${escapeCode(p)}\``).join(', ')}, ` +
       `base \`${baseSha.slice(0, SHORT_SHA_LENGTH)}\` → merge \`${headSha.slice(0, SHORT_SHA_LENGTH)}\`: ` +
-      `${countOf(STATUS.ADDED)} table(s) added, ${countOf(STATUS.REMOVED)} removed, ${countOf(STATUS.CHANGED)} changed` +
+      `${countTablesWith(STATUS.ADDED)} table(s) added, ${countTablesWith(STATUS.REMOVED)} removed, ${countTablesWith(STATUS.CHANGED)} changed` +
       (others > 0 ? `, ${others} other object(s) changed.` : '.'),
     '',
   ]
@@ -62,30 +64,29 @@ export const buildChangesBody = ({
   ]
 
   const fixed = [...head, ...image, ...tail].join('\n').length + BODY_SLACK
-  let budget = maxLength - fixed
+  const total = maxLength - fixed
 
   // The risks come first and may take most of the room; the full list gets what is left.
-  const riskLines = [] as string[]
-  if (risks.length > 0) {
-    const fitted = fitList(
-      risks.map((risk) => escapeMarkdown(risk.text)),
-      Math.max(0, Math.floor(budget * RISK_SHARE)),
-    )
-    riskLines.push('**Changes to review**', '', ...fitted.lines, '')
-    budget -= fitted.used + RISK_OVERHEAD
-  }
-  const changeLines = [] as string[]
-  if (changes.length > 0) {
-    const fitted = fitList(changes, Math.max(0, budget))
-    changeLines.push(
-      `<details><summary>All changes (${changes.length})</summary>`,
-      '',
-      ...fitted.lines,
-      '',
-      '</details>',
-      '',
-    )
-  }
+  const fittedRisks =
+    risks.length > 0
+      ? fitList(
+          risks.map((risk) => escapeMarkdown(risk.text)),
+          Math.max(0, Math.floor(total * RISK_SHARE)),
+        )
+      : null
+  const riskLines = fittedRisks ? ['**Changes to review**', '', ...fittedRisks.lines, ''] : []
+  const budget = fittedRisks ? total - fittedRisks.used - RISK_OVERHEAD : total
+  const fittedChanges = changes.length > 0 ? fitList(changes, Math.max(0, budget)) : null
+  const changeLines = fittedChanges
+    ? [
+        `<details><summary>All changes (${changes.length})</summary>`,
+        '',
+        ...fittedChanges.lines,
+        '',
+        '</details>',
+        '',
+      ]
+    : []
 
   return `${[...head, ...riskLines, ...image, ...changeLines, ...tail].join('\n')}\n`
 }
@@ -133,29 +134,32 @@ const describeImage = (
 const describeOthers = (objects: readonly OtherObject[], verb: string) =>
   objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`))
 
+const lineCost = (line: string) => line.length + 1
+
 /**
  * Adds list items until the budget runs out, then "and N more". The items are
  * already escaped.
  */
 const fitList = (items: readonly string[], budget: number): FittedList => {
-  const lines = [] as string[]
-  let used = 0
-  for (const [i, item] of items.entries()) {
-    const line = `- ${item}`
+  const lines = items.map((item) => `- ${item}`)
+  const costs = lines.map(lineCost)
+  const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0)
+  const cutoff = items.findIndex((_, i) => {
     const rest = items.length - i - 1
     // Keep room for the "and N more" line when more items follow.
-    const reserve = rest > 0 ? `- and ${items.length} more`.length + 1 : 0
-    if (used + line.length + 1 + reserve > budget) {
-      const more = `- and ${items.length - i} more`
-      lines.push(more)
+    const reserve = rest > 0 ? lineCost(`- and ${items.length} more`) : 0
 
-      return { lines, used: used + more.length + 1 }
-    }
-    lines.push(line)
-    used += line.length + 1
+    return sum(costs.slice(0, i + 1)) + reserve > budget
+  })
+  if (cutoff === NOT_FOUND) {
+    return { lines, used: sum(costs) }
   }
+  const more = `- and ${items.length - cutoff} more`
 
-  return { lines, used }
+  return {
+    lines: [...lines.slice(0, cutoff), more],
+    used: sum(costs.slice(0, cutoff)) + lineCost(more),
+  }
 }
 
 /** Escapes text for safe use in the comment: HTML, Markdown emphasis, links, code and @-mentions. */

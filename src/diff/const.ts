@@ -19,7 +19,6 @@ export const SYMBOL = {
   [CARDINALITY.ZERO_OR_MORE]: 'crowodot',
 } as const
 
-/** Short UML-style multiplicities used in text. */
 export const MULTIPLICITY = {
   [CARDINALITY.ONE]: '1',
   [CARDINALITY.ZERO_OR_ONE]: '0..1',
@@ -43,7 +42,6 @@ export const RISK_KIND = {
   OTHER_CHANGED: 'other changed',
 } as const
 
-/** The markers a column carries in the box when it is part of a key. */
 export const KEY_LABEL = {
   PRIMARY_KEY: 'PK',
   FOREIGN_KEY: 'FK',
@@ -51,7 +49,6 @@ export const KEY_LABEL = {
   INDEX: 'IX',
 } as const
 
-/** Added to a unique or ordinary index label when the index only covers some rows. */
 export const PARTIAL_MARK = '*'
 
 /** Stands for "nothing" in "old → new" texts. */

@@ -24,12 +24,24 @@ export const buildSchema = (
         nameKey(`${b.columns.join(',')}|${b.refTable}`),
       ),
     )
-    return [t.name, { ...t, foreignKeys, indexes, uniques: listUniqueColumnSets(t, indexes) }]
+    return [
+      t.name,
+      {
+        ...t,
+        foreignKeys,
+        indexes,
+        uniques: listUniqueColumnSets(t, indexes),
+      },
+    ]
   })
   const sortedOthers = [...others].sort((a, b) =>
     compareNames(`${a.kind}|${a.table ?? ''}|${a.name}`, `${b.kind}|${b.table ?? ''}|${b.name}`),
   )
-  return { dialect, tables: new Map(entries), others: sortedOthers }
+  return {
+    dialect,
+    tables: new Map(entries),
+    others: sortedOthers,
+  }
 }
 
 export const createEmptySchema = (dialect: Dialect): Schema => ({
@@ -51,7 +63,6 @@ export const normalizeAction = (value: unknown): Action => {
 const sortKeyOfIndex = (idx: Index) =>
   `${idx.unique ? 0 : 1}|${idx.columns ? nameKey(idx.columns.join(',')) : `~${idx.definition}`}`
 
-/** The primary key and non-partial unique indexes or constraints, used to derive cardinality. */
 const listUniqueColumnSets = (table: RawTable, indexes: readonly Index[]) => {
   const pk = table.columns
     .filter((c) => c.pk > 0)

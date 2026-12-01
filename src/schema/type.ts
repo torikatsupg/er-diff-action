@@ -15,7 +15,6 @@ type OtherKind = ValueOf<typeof OTHER_KIND>
 
 export type Column = {
   name: string
-  /** The declared type as the database reports it, trimmed. */
   type: string
   notNull: boolean
   /** 1-based position in the primary key, 0 when not part of it. */
@@ -40,9 +39,7 @@ export type Index = {
   unique: boolean
   partial: boolean
   definition: string
-  /** The key list as written, e.g. "lower(email)" or "a, b DESC". */
   keys: string
-  /** The predicate of a partial index. */
   where: string | null
   /** What the index does, without the index and table names; equal signatures mean the same index. */
   signature: string
@@ -62,7 +59,6 @@ export type Table = {
 
 export type RawTable = Omit<Table, 'uniques'>
 
-/** Something the diagram does not draw in v1. */
 export type OtherObject = {
   kind: OtherKind
   name: string
@@ -118,7 +114,6 @@ export type SqliteTableEntry = {
   isWithoutRowid: boolean
 }
 
-/** The key list and WHERE clause of an index. */
 export type IndexParts = {
   keys: string
   where: string | null
@@ -173,6 +168,8 @@ export type PgIndexRow = {
   oid: number
   name: string
   key: unknown
+  /** How many of key are key columns; the rest are INCLUDE columns. */
+  keyCount: number
   uniq: boolean
   partial: boolean
   def: string
@@ -200,4 +197,12 @@ export type PgCatalog = {
   constraints: PgConstraintRow[]
   indexes: PgIndexRow[]
   triggers: PgTriggerRow[]
+}
+
+/** A statement with comments left out, and where it sits in the SQL text it came from. */
+export type Statement = {
+  text: string
+  start: number
+  /** The index of its ";", or the text length. */
+  end: number
 }

@@ -5,7 +5,6 @@ export const INPUT_DEFAULT = {
   RETENTION_DAYS: '7',
 } as const
 
-/** A boolean input arrives as text. */
 export const BOOLEAN_INPUT = {
   TRUE: 'true',
   FALSE: 'false',

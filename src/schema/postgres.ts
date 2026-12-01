@@ -1,7 +1,6 @@
 import type { PGlite } from '@electric-sql/pglite'
 import {
   ACTION,
-  BALANCED_DEPTH,
   DIALECT,
   OTHER_KIND,
   PG_ACTION_CODE,
@@ -10,6 +9,7 @@ import {
   PG_INDEX_NAMES,
   PG_INDEX_USING,
   PG_INDEX_WHERE,
+  PG_OUTSIDE_TRANSACTION,
   PG_RELATION_TYPE,
   PG_RELKIND,
   PG_SCHEMA,
@@ -19,7 +19,7 @@ import {
 } from './const.ts'
 import { MigrationError } from './migrationError.ts'
 import { buildSchema, normalizeType } from './schema.ts'
-import { collapseWhitespace } from './sql.ts'
+import { collapseWhitespace, matchParen, splitStatements } from './sql.ts'
 import type {
   Action,
   IndexParts,
@@ -37,11 +37,6 @@ import type {
   RawTable,
 } from './type.ts'
 
-/**
- * Applies migrations, in order, to an empty PostgreSQL database running in
- * this process (PGlite) and reads the schema from information_schema and
- * pg_catalog.
- */
 export const loadPostgres = async (files: readonly MigrationFile[]) => {
   // Loaded on demand so a SQLite run does not pay for starting PGlite.
   const { PGlite } = await import('@electric-sql/pglite')
@@ -51,7 +46,9 @@ export const loadPostgres = async (files: readonly MigrationFile[]) => {
     await db.waitReady
     for (const file of files) {
       try {
-        await db.exec(file.sql)
+        for (const batch of splitBatches(file.sql)) {
+          await db.exec(batch)
+        }
       } catch (err) {
         throw new MigrationError(file.name, err instanceof Error ? err.message : String(err))
       }
@@ -61,6 +58,19 @@ export const loadPostgres = async (files: readonly MigrationFile[]) => {
   } finally {
     await db.close()
   }
+}
+
+/**
+ * A multi-statement exec runs as one transaction block, so statements that
+ * cannot run inside one (PG_OUTSIDE_TRANSACTION) run on their own.
+ */
+const splitBatches = (sql: string) => {
+  const cuts = splitStatements(sql, DIALECT.POSTGRES)
+    .filter((statement) => PG_OUTSIDE_TRANSACTION.test(collapseWhitespace(statement.text)))
+    .flatMap((statement) => [statement.start, statement.end])
+  const bounds = [0, ...cuts, sql.length]
+
+  return bounds.slice(0, -1).map((start, i) => sql.slice(start, bounds[i + 1]))
 }
 
 const readPostgres = async (db: PGlite) => {
@@ -161,7 +171,7 @@ const readIndexes = (db: PGlite, oids: string) =>
   queryRows<PgIndexRow>(
     db,
     `
-    SELECT i.indrelid AS oid, ic.relname AS name, i.indkey::int2[] AS key, i.indisunique AS uniq,
+    SELECT i.indrelid AS oid, ic.relname AS name, i.indkey::int2[] AS key, i.indnkeyatts AS "keyCount", i.indisunique AS uniq,
            i.indpred IS NOT NULL AS partial, pg_get_indexdef(i.indexrelid) AS def
     FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
     WHERE i.indrelid IN ${oids} AND NOT i.indisprimary
@@ -247,21 +257,19 @@ const readTable = (catalog: PgCatalog, oid: number, relation: PgRelation) => {
     indexes: catalog.indexes
       .filter((idx) => idx.oid === oid)
       .map((idx) => {
-        const key = toNumbers(idx.key)
+        const key = toNumbers(idx.key).slice(0, idx.keyCount)
         const parts = parseIndexParts(idx.def)
 
         return {
           name: idx.name,
           columns: key.includes(PG_EXPRESSION_ATTNUM)
             ? null
-            : toAttributeList(idx.key, relation.attnames),
+            : toAttributeList(key, relation.attnames),
           unique: idx.uniq,
           partial: idx.partial,
           definition: idx.def,
           keys: parts.keys,
           where: parts.where,
-          // pg_get_indexdef without the index and table names: the method, key
-          // order, collation, INCLUDE and WHERE all count; the names do not.
           signature: idx.def.replace(PG_INDEX_NAMES, 'CREATE $1INDEX ON '),
         }
       }),
@@ -305,7 +313,6 @@ const readTable = (catalog: PgCatalog, oid: number, relation: PgRelation) => {
 const isForeignKey = (constraint: PgConstraintRow) =>
   constraint.type === PG_CONSTRAINT_TYPE.FOREIGN_KEY
 
-/** attgenerated is an empty string for an ordinary column. */
 const isGenerated = (attribute: PgAttributeRow) => Boolean(attribute.generated)
 
 /** Tables outside the public schema are shown with their schema. */
@@ -342,33 +349,11 @@ const toNumbers = (value: unknown) => {
     .map(Number)
 }
 
-/**
- * The key list (inside the parentheses after USING method) and the WHERE
- * clause of an index definition from pg_get_indexdef.
- */
 const parseIndexParts = (def: string): IndexParts => {
   const using = def.search(PG_INDEX_USING)
   const open = def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using)
-  const close = findClosingParen(def, open)
+  const close = matchParen(def, open)
   const where = PG_INDEX_WHERE.exec(def.slice(close + 1))?.[1]
 
   return { keys: def.slice(open + 1, close), where: where ?? null }
-}
-
-const findClosingParen = (def: string, open: number) => {
-  let depth = 0
-
-  for (let i = open; i < def.length; i++) {
-    if (def.charAt(i) === SQL_CHAR.OPEN_PAREN) {
-      depth += 1
-    }
-    if (def.charAt(i) === SQL_CHAR.CLOSE_PAREN) {
-      depth -= 1
-      if (depth === BALANCED_DEPTH) {
-        return i
-      }
-    }
-  }
-
-  return open
 }

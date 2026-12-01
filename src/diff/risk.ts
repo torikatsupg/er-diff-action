@@ -41,7 +41,13 @@ export const findRisks = (before: Schema, after: Schema, diff: SchemaDiff): Risk
 
 const listTableRisks = (before: Schema, after: Schema, td: TableDiff): Risk[] => {
   if (td.status === STATUS.REMOVED) {
-    return [{ kind: RISK_KIND.TABLE_REMOVED, table: td.name, text: `Drops table ${td.name}` }]
+    return [
+      {
+        kind: RISK_KIND.TABLE_REMOVED,
+        table: td.name,
+        text: `Drops table ${td.name}`,
+      },
+    ]
   }
 
   const renamed = td.renamedFrom
@@ -116,7 +122,11 @@ const listColumnRisks = (td: TableDiff, b: Table, a: Table) =>
     }
 
     const notNull = describeNotNullRisks(td.name, cd, col).map(
-      (text): Risk => ({ kind: RISK_KIND.NOT_NULL, table: td.name, text }),
+      (text): Risk => ({
+        kind: RISK_KIND.NOT_NULL,
+        table: td.name,
+        text,
+      }),
     )
     const typeChanged =
       cd.status === STATUS.CHANGED && cd.changed.type && old

@@ -3,10 +3,6 @@ import { loadPostgres } from './postgres.ts'
 import { loadSqlite } from './sqlite.ts'
 import type { Dialect, MigrationFile } from './type.ts'
 
-/**
- * Each dialect applies migrations to an empty database and returns the schema
- * in the common shape of type.ts. MySQL is planned as another entry here.
- */
 const LOADERS = {
   [DIALECT.SQLITE]: loadSqlite,
   [DIALECT.POSTGRES]: loadPostgres,

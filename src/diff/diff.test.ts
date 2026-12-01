@@ -193,7 +193,11 @@ describe('diffSchemas', () => {
       await loadSqlite(BASE, 'ALTER TABLE books ADD COLUMN x INT;'),
     )
 
-    expect(getTableDiff(diff, 'books').relations).toEqual({ removed: [], added: [], changed: [] })
+    expect(getTableDiff(diff, 'books').relations).toEqual({
+      removed: [],
+      added: [],
+      changed: [],
+    })
   })
 
   it('finds indexes and unique constraints added and removed', async () => {

@@ -20,9 +20,9 @@ import type { Dialect, MigrationFile, Rename, Schema } from './type.ts'
 export const findRenames = (files: readonly MigrationFile[], dialect: Dialect): Rename[] => {
   useDialect(dialect)
   const steps = files
-    .flatMap((file) => splitStatements(file.sql))
+    .flatMap((file) => splitStatements(file.sql, dialect))
     .flatMap((statement): Rename[] => {
-      const [, rawFrom, rawTo] = RENAME_TABLE.exec(collapseWhitespace(statement)) ?? []
+      const [, rawFrom, rawTo] = RENAME_TABLE.exec(collapseWhitespace(statement.text)) ?? []
       if (rawFrom === undefined || rawTo === undefined) {
         return []
       }
@@ -35,13 +35,11 @@ export const findRenames = (files: readonly MigrationFile[], dialect: Dialect): 
   const chains = steps.reduce<Rename[]>((joined, step) => {
     // A rename that starts where another ended extends that chain.
     const chain = joined.find((c) => isSameName(c.to, step.from))
-    if (chain) {
-      chain.to = step.to
-    } else {
-      joined.push(step)
+    if (!chain) {
+      return joined.concat(step)
     }
 
-    return joined
+    return joined.map((c) => (c === chain ? { from: c.from, to: step.to } : c))
   }, [])
 
   return chains.filter((c) => !isSameName(c.from, c.to))

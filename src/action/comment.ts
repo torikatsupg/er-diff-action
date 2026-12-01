@@ -44,8 +44,18 @@ export const writeComment = async (
 ) => {
   try {
     const { data } = existing
-      ? await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body })
-      : await octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body })
+      ? await octokit.rest.issues.updateComment({
+          owner,
+          repo,
+          comment_id: existing.id,
+          body,
+        })
+      : await octokit.rest.issues.createComment({
+          owner,
+          repo,
+          issue_number: issueNumber,
+          body,
+        })
     core.setOutput(OUTPUT.COMMENT_URL, data.html_url)
 
     return data.html_url
