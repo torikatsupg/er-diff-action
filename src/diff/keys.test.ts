@@ -42,6 +42,14 @@ describe('buildKeySignature', () => {
     expect(signatureOf(one, 'b')).not.toBe(signatureOf(two, 'b'))
   })
 
+  it('tells foreign keys on the same columns apart by the table they point at', async () => {
+    const sql = (target: string) =>
+      `CREATE TABLE u (id INTEGER PRIMARY KEY); CREATE TABLE v (id INTEGER PRIMARY KEY); CREATE TABLE c (a INT REFERENCES ${target});`
+
+    expect(signatureOf(await loadSqlite(sql('u')), 'a')).toBe('FK(a)→u')
+    expect(signatureOf(await loadSqlite(sql('v')), 'a')).toBe('FK(a)→v')
+  })
+
   it('treats a partial unique index as a key without making the column unique', async () => {
     const schema = await loadSqlite(`
       CREATE TABLE c (id INTEGER PRIMARY KEY, email TEXT, deleted_at TEXT);

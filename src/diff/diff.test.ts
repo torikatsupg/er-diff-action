@@ -119,9 +119,38 @@ describe('diffSchemas', () => {
 
     expect(listRelations(books.relations.removed)).toEqual(['imprint_id->publishers'])
     expect(listRelations(books.relations.added)).toEqual(['imprint_id->imprints'])
-    expect(books.columns.size).toBe(0)
     expect(books.relations.changed).toEqual([])
     expect(books.notes).toContain('foreign key (imprint_id): now references imprints')
+    // The column is a foreign key on both sides, but to another table.
+    expect([...books.columns.keys()]).toEqual(['imprint_id'])
+    expect(summarizeColumn(books, 'imprint_id')).toEqual({
+      status: STATUS.CHANGED,
+      changed: { keys: true },
+    })
+    expect(books.notes).toContain(
+      'column imprint_id: keys FK(imprint_id)→publishers → FK(imprint_id)→imprints',
+    )
+  })
+
+  it('does not mark a column whose foreign key only got another number', async () => {
+    const sql = (columns: string) => `
+      CREATE TABLE u (id INTEGER PRIMARY KEY);
+      CREATE TABLE v (id INTEGER PRIMARY KEY);
+      CREATE TABLE c (id INTEGER PRIMARY KEY, ${columns});`
+    const diff = diffSchemas(
+      await loadSqlite(sql('d INT REFERENCES u, e INT REFERENCES u')),
+      await loadSqlite(sql('a INT REFERENCES v, d INT REFERENCES u, e TEXT REFERENCES u')),
+    )
+    const c = getTableDiff(diff, 'c')
+
+    // The added FK1 on a moves d from FK1 to FK2 and e from FK2 to FK3.
+    expect(c.columns.has('d')).toBe(false)
+    expect(summarizeColumn(c, 'e')).toEqual({ status: STATUS.CHANGED, changed: { type: true } })
+    expect(c.notes).toEqual([
+      'column e: type INT → TEXT',
+      'column a added',
+      'foreign key (a) → v added',
+    ])
   })
 
   it('treats a cardinality change between the same tables as one changed relationship', async () => {
@@ -176,8 +205,8 @@ describe('diffSchemas', () => {
     expect(loans.relations.added).toEqual([])
     expect(listChanges(diff, 'loans')).toEqual(['branch,no->copies: (branch) → (branch, no)'])
     expect(loans.notes).toEqual([
-      'column branch: keys FK(branch) → FK(branch,no)',
-      'column no: keys — → FK(branch,no)',
+      'column branch: keys FK(branch)→copies → FK(branch,no)→copies',
+      'column no: keys — → FK(branch,no)→copies',
       'foreign key (branch, no) → copies: (branch) → (branch, no)',
     ])
   })
