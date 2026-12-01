@@ -107,7 +107,11 @@ const diffTable = (
           { status: STATUS.REMOVED, changed: {} },
         ]),
       ),
-      relations: { removed: [...before.foreignKeys], added: [], changed: [] },
+      relations: {
+        removed: [...before.foreignKeys],
+        added: [],
+        changed: [],
+      },
       indexes: { removed: [...before.indexes], added: [] },
       notes: ['table removed'],
     }
@@ -122,7 +126,11 @@ const diffTable = (
           { status: STATUS.ADDED, changed: {} },
         ]),
       ),
-      relations: { removed: [], added: [...after.foreignKeys], changed: [] },
+      relations: {
+        removed: [],
+        added: [...after.foreignKeys],
+        changed: [],
+      },
       indexes: { removed: [], added: [...after.indexes] },
       notes: ['table added'],
     }
@@ -157,12 +165,26 @@ const diffColumns = (before: Table, after: Table) => {
     const ac = after.columns.find((c) => isSameName(c.name, bc.name))
     if (!ac) {
       const diff = { status: STATUS.REMOVED, changed: {} } satisfies ColumnDiff
-      return [{ key, diff, note: `column ${bc.name} removed`, isRemoved: true }]
+      return [
+        {
+          key,
+          diff,
+          note: `column ${bc.name} removed`,
+          isRemoved: true,
+        },
+      ]
     }
 
     const { diff, what } = compareColumn(before, bc, after, ac)
     return what.length > 0
-      ? [{ key, diff, note: `column ${ac.name}: ${what.join('; ')}`, isRemoved: false }]
+      ? [
+          {
+            key,
+            diff,
+            note: `column ${ac.name}: ${what.join('; ')}`,
+            isRemoved: false,
+          },
+        ]
       : []
   })
   const added = after.columns.filter(
@@ -255,7 +277,11 @@ const diffRelations = (before: Table, after: Table) => {
   ]
 
   return {
-    diff: { removed: same.removed, added: same.added, changed },
+    diff: {
+      removed: same.removed,
+      added: same.added,
+      changed,
+    },
     notes,
   }
 }

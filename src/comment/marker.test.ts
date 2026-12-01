@@ -25,7 +25,16 @@ describe('formatMarker and parseMarker', () => {
       state: STATE.OK,
       expires: '2026-01-08T00:00:00Z',
     })
-    expect(parseMarker(formatMarker({ id: 'x', key: null, state: STATE.CONFLICT }), 'x')).toEqual({
+    expect(
+      parseMarker(
+        formatMarker({
+          id: 'x',
+          key: null,
+          state: STATE.CONFLICT,
+        }),
+        'x',
+      ),
+    ).toEqual({
       id: 'x',
       format: FORMAT,
       key: null,
@@ -36,8 +45,16 @@ describe('formatMarker and parseMarker', () => {
 
   it('only matches the requested id, so two workflows can share a pull request', () => {
     const body = [
-      formatMarker({ id: 'pg', key: KEY, state: STATE.OK }),
-      formatMarker({ id: 'default', key: OTHER_KEY, state: STATE.NO_CHANGE }),
+      formatMarker({
+        id: 'pg',
+        key: KEY,
+        state: STATE.OK,
+      }),
+      formatMarker({
+        id: 'default',
+        key: OTHER_KEY,
+        state: STATE.NO_CHANGE,
+      }),
     ].join('\n')
 
     expect(parseMarker(body, 'default')?.key).toBe(OTHER_KEY)
@@ -71,11 +88,34 @@ describe('formatMarker and parseMarker', () => {
   })
 
   it('refuses values that would break out of the comment', () => {
-    expect(() => formatMarker({ id: 'x -->', key: KEY, state: STATE.OK })).toThrow()
-    expect(() => formatMarker({ id: 'x', key: 'HEAD', state: STATE.OK })).toThrow()
-    expect(() => formatMarker({ id: 'x', key: KEY, state: 'bad' as typeof STATE.OK })).toThrow()
     expect(() =>
-      formatMarker({ id: 'x', key: KEY, state: STATE.OK, expires: 'soon -->' }),
+      formatMarker({
+        id: 'x -->',
+        key: KEY,
+        state: STATE.OK,
+      }),
+    ).toThrow()
+    expect(() =>
+      formatMarker({
+        id: 'x',
+        key: 'HEAD',
+        state: STATE.OK,
+      }),
+    ).toThrow()
+    expect(() =>
+      formatMarker({
+        id: 'x',
+        key: KEY,
+        state: 'bad' as typeof STATE.OK,
+      }),
+    ).toThrow()
+    expect(() =>
+      formatMarker({
+        id: 'x',
+        key: KEY,
+        state: STATE.OK,
+        expires: 'soon -->',
+      }),
     ).toThrow()
   })
 })
@@ -95,8 +135,28 @@ describe('isUpToDate', () => {
   })
 
   it('is true for a final state that has no image', () => {
-    expect(isUpToDate({ ...previous, state: STATE.NO_CHANGE, expires: null }, KEY, now)).toBe(true)
-    expect(isUpToDate({ ...previous, state: STATE.OVERSIZE, expires: null }, KEY, now)).toBe(true)
+    expect(
+      isUpToDate(
+        {
+          ...previous,
+          state: STATE.NO_CHANGE,
+          expires: null,
+        },
+        KEY,
+        now,
+      ),
+    ).toBe(true)
+    expect(
+      isUpToDate(
+        {
+          ...previous,
+          state: STATE.OVERSIZE,
+          expires: null,
+        },
+        KEY,
+        now,
+      ),
+    ).toBe(true)
   })
 
   it('is false when the inputs, the format or the image changed', () => {

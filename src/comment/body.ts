@@ -36,7 +36,8 @@ export const buildChangesBody = ({
   maxLength = MAX_BODY,
 }: ChangesBodyInput) => {
   const tables = [...diff.tables.values()]
-  const countOf = (status: string) => tables.filter((table) => table.status === status).length
+  const countTablesWith = (status: string) =>
+    tables.filter((table) => table.status === status).length
   const others = diff.others.added.length + diff.others.removed.length + diff.others.changed.length
 
   const head = [
@@ -45,7 +46,7 @@ export const buildChangesBody = ({
     '',
     `${dialect} migrations ${patterns.map((p) => `\`${escapeCode(p)}\``).join(', ')}, ` +
       `base \`${baseSha.slice(0, SHORT_SHA_LENGTH)}\` → merge \`${headSha.slice(0, SHORT_SHA_LENGTH)}\`: ` +
-      `${countOf(STATUS.ADDED)} table(s) added, ${countOf(STATUS.REMOVED)} removed, ${countOf(STATUS.CHANGED)} changed` +
+      `${countTablesWith(STATUS.ADDED)} table(s) added, ${countTablesWith(STATUS.REMOVED)} removed, ${countTablesWith(STATUS.CHANGED)} changed` +
       (others > 0 ? `, ${others} other object(s) changed.` : '.'),
     '',
   ]
@@ -133,19 +134,20 @@ const describeImage = (
 const describeOthers = (objects: readonly OtherObject[], verb: string) =>
   objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`))
 
+const lineCost = (line: string) => line.length + 1
+
 /**
  * Adds list items until the budget runs out, then "and N more". The items are
  * already escaped.
  */
 const fitList = (items: readonly string[], budget: number): FittedList => {
   const lines = items.map((item) => `- ${item}`)
-  // Each line costs its length plus a newline.
-  const costs = lines.map((line) => line.length + 1)
+  const costs = lines.map(lineCost)
   const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0)
   const cutoff = items.findIndex((_, i) => {
     const rest = items.length - i - 1
     // Keep room for the "and N more" line when more items follow.
-    const reserve = rest > 0 ? `- and ${items.length} more`.length + 1 : 0
+    const reserve = rest > 0 ? lineCost(`- and ${items.length} more`) : 0
 
     return sum(costs.slice(0, i + 1)) + reserve > budget
   })
@@ -156,7 +158,7 @@ const fitList = (items: readonly string[], budget: number): FittedList => {
 
   return {
     lines: [...lines.slice(0, cutoff), more],
-    used: sum(costs.slice(0, cutoff)) + more.length + 1,
+    used: sum(costs.slice(0, cutoff)) + lineCost(more),
   }
 }
 

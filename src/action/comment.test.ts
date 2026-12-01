@@ -4,8 +4,16 @@ import { formatMarker, parseMarker } from '../comment/marker.ts'
 import { findComment, writeComment } from './comment.ts'
 import type { Octokit } from './type.ts'
 
-const MARKER = formatMarker({ id: 'default', key: 'a'.repeat(64), state: STATE.OK })
-const WHERE = { owner: 'o', repo: 'r', issueNumber: 1 }
+const MARKER = formatMarker({
+  id: 'default',
+  key: 'a'.repeat(64),
+  state: STATE.OK,
+})
+const WHERE = {
+  owner: 'o',
+  repo: 'r',
+  issueNumber: 1,
+}
 const hasMarker = (body: string) => parseMarker(body, 'default') != null
 
 type FakeComment = { id: number; body: string; user: { type: string } }
@@ -24,7 +32,13 @@ describe('findComment', () => {
           user: { type: i === 5 ? 'User' : 'Bot' },
         }),
       ),
-      [{ id: 200, body: `${MARKER}\nx`, user: { type: 'Bot' } }],
+      [
+        {
+          id: 200,
+          body: `${MARKER}\nx`,
+          user: { type: 'Bot' },
+        },
+      ],
     ]
     const requested = [] as number[]
     const octokit = fakeOctokit({
@@ -47,7 +61,15 @@ describe('findComment', () => {
       listComments: async (params: { page: number }) => {
         requested.push(params.page)
 
-        return { data: [{ id: 1, body: 'hi', user: { type: 'Bot' } }] }
+        return {
+          data: [
+            {
+              id: 1,
+              body: 'hi',
+              user: { type: 'Bot' },
+            },
+          ],
+        }
       },
     })
 

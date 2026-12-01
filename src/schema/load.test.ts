@@ -217,6 +217,16 @@ describe('loadSchema', () => {
     expect(readSignatures(index)).toEqual(readSignatures(constraint))
   })
 
+  it('sqlite: an apostrophe inside a quoted identifier does not shift the string literals in a signature', async () => {
+    const schema = await loadSqlite(
+      `CREATE TABLE t ("it's" INT, b TEXT); CREATE INDEX i ON t("it's") WHERE B = 'Q' AND b <> 'It''s';`,
+    )
+
+    expect(schema.tables.get('t')?.indexes.map((i) => i.signature)).toEqual([
+      "index (it's) where b = 'Q' and b <> 'It''s'",
+    ])
+  })
+
   it.each([
     "ATTACH DATABASE '/tmp/er-diff-attach.db' AS x;",
     "CREATE TABLE a (id INT); /* ; */ attach '/tmp/er-diff-attach.db' AS x;",

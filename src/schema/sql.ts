@@ -77,7 +77,11 @@ function* scanStatements(sql: string, dialect: Dialect): Generator<Statement> {
       current += ' '
     } else if (ch === SQL_CHAR.SEMICOLON) {
       if (current.trim()) {
-        yield { text: current.trim(), start, end: i }
+        yield {
+          text: current.trim(),
+          start,
+          end: i,
+        }
       }
       current = ''
       i += 1
@@ -89,7 +93,11 @@ function* scanStatements(sql: string, dialect: Dialect): Generator<Statement> {
   }
 
   if (current.trim()) {
-    yield { text: current.trim(), start, end: sql.length }
+    yield {
+      text: current.trim(),
+      start,
+      end: sql.length,
+    }
   }
 }
 

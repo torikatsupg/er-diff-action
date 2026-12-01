@@ -34,9 +34,21 @@ export const PORT_SIDE = {
 } as const
 
 export const COLORS = {
-  [STATUS.REMOVED]: { fill: '#ffd7d5', line: '#cf222e', mark: '-' },
-  [STATUS.ADDED]: { fill: '#d2f4d9', line: '#1a7f37', mark: '+' },
-  [STATUS.CHANGED]: { fill: '#fff0a8', line: '#bf8700', mark: '~' },
+  [STATUS.REMOVED]: {
+    fill: '#ffd7d5',
+    line: '#cf222e',
+    mark: '-',
+  },
+  [STATUS.ADDED]: {
+    fill: '#d2f4d9',
+    line: '#1a7f37',
+    mark: '+',
+  },
+  [STATUS.CHANGED]: {
+    fill: '#fff0a8',
+    line: '#bf8700',
+    mark: '~',
+  },
 } as const
 
 /** Unchanged things are drawn in muted colours so the changes stand out. */

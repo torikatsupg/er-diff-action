@@ -7,7 +7,7 @@ import { orderFiles } from './order.ts'
 import { getBaseName } from './path.ts'
 import type { FileEntry, SelectOptions } from './type.ts'
 
-/** Symbolic links are skipped. */
+/** A symbolic link's blob is its target path, not SQL, so links are skipped. */
 export const listFiles = async (cwd: string, commit: string) => {
   const out = await runGit(cwd, ['ls-tree', '-r', '-z', '--full-tree', assertObjectId(commit)])
 
@@ -18,7 +18,12 @@ export const listFiles = async (cwd: string, commit: string) => {
       const tab = line.indexOf('\t')
       const [mode, type, sha] = line.slice(0, tab).split(' ')
 
-      return { mode, type, sha: sha ?? '', path: line.slice(tab + 1) }
+      return {
+        mode,
+        type,
+        sha: sha ?? '',
+        path: line.slice(tab + 1),
+      }
     })
     .filter((entry) => entry.type === GIT_OBJECT_TYPE.BLOB && entry.mode !== GIT_FILE_MODE.SYMLINK)
     .map(({ path, sha }): FileEntry => ({ path, sha }))

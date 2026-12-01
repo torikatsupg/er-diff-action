@@ -216,18 +216,39 @@ const planEdges = (child: TableNode, before: Schema, after: Schema): EdgePlan[] 
 
 const planRemovedEdges = (child: TableNode, table: Table, schema: Schema) =>
   (child.diff?.relations.removed ?? []).map(
-    (fk): EdgePlan => ({ child, schema, table, fk, status: STATUS.REMOVED, what: [] }),
+    (fk): EdgePlan => ({
+      child,
+      schema,
+      table,
+      fk,
+      status: STATUS.REMOVED,
+      what: [],
+    }),
   )
 
 const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
   table.foreignKeys.map((fk): EdgePlan => {
     const change = child.diff?.relations.changed.find((relation) => relation.after === fk)
     if (change) {
-      return { child, schema, table, fk, status: STATUS.CHANGED, what: change.what }
+      return {
+        child,
+        schema,
+        table,
+        fk,
+        status: STATUS.CHANGED,
+        what: change.what,
+      }
     }
     const isAdded = child.diff?.relations.added.includes(fk)
 
-    return { child, schema, table, fk, status: isAdded ? STATUS.ADDED : undefined, what: [] }
+    return {
+      child,
+      schema,
+      table,
+      fk,
+      status: isAdded ? STATUS.ADDED : undefined,
+      what: [],
+    }
   })
 
 /**

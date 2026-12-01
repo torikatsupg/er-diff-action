@@ -35,7 +35,7 @@ export type PngSize = {
 }
 
 export type Renderer = {
-  /** DOT to SVG with Graphviz; throws on Graphviz errors. */
+  /** Throws on Graphviz errors. */
   renderSvg: (dot: string) => string
   measurePng: (svg: string) => PngSize
   renderPng: (svg: string) => Uint8Array

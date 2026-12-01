@@ -36,8 +36,16 @@ describe('splitStatements', () => {
     const sql = 'CREATE TABLE a (x int); -- note\n VACUUM a'
 
     expect(splitStatements(sql, DIALECT.POSTGRES)).toEqual([
-      { text: 'CREATE TABLE a (x int)', start: 0, end: 22 },
-      { text: 'VACUUM a', start: 23, end: sql.length },
+      {
+        text: 'CREATE TABLE a (x int)',
+        start: 0,
+        end: 22,
+      },
+      {
+        text: 'VACUUM a',
+        start: 23,
+        end: sql.length,
+      },
     ])
   })
 })

@@ -61,10 +61,8 @@ export const loadPostgres = async (files: readonly MigrationFile[]) => {
 }
 
 /**
- * A multi-statement exec runs as one transaction block, which statements such
- * as CREATE INDEX CONCURRENTLY and VACUUM refuse, so each of those runs on its
- * own. Everything else stays together, so the rest of the text reaches
- * PostgreSQL exactly as written.
+ * A multi-statement exec runs as one transaction block, so statements that
+ * cannot run inside one (PG_OUTSIDE_TRANSACTION) run on their own.
  */
 const splitBatches = (sql: string) => {
   const cuts = splitStatements(sql, DIALECT.POSTGRES)

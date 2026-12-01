@@ -27,7 +27,11 @@ const tableDiff = (name: string, status: Status, notes: string[]) =>
       name,
       status,
       columns: new Map(),
-      relations: { removed: [], added: [], changed: [] },
+      relations: {
+        removed: [],
+        added: [],
+        changed: [],
+      },
       indexes: { removed: [], added: [] },
       notes,
     },
@@ -36,7 +40,11 @@ const tableDiff = (name: string, status: Status, notes: string[]) =>
 const buildDiff = (...tables: (readonly [string, TableDiff])[]) =>
   ({
     tables: new Map(tables),
-    others: { added: [], removed: [], changed: [] },
+    others: {
+      added: [],
+      removed: [],
+      changed: [],
+    },
     hasChanges: true,
   }) satisfies SchemaDiff
 
@@ -46,8 +54,16 @@ const diff = buildDiff(
   tableDiff('<img src=x>', STATUS.ADDED, ['Adds table']),
 )
 const risks = [
-  { kind: RISK_KIND.COLUMN_REMOVED, table: 'a', text: 'Drops column a.x' },
-  { kind: RISK_KIND.TABLE_REMOVED, table: 'gone', text: 'Drops table gone' },
+  {
+    kind: RISK_KIND.COLUMN_REMOVED,
+    table: 'a',
+    text: 'Drops column a.x',
+  },
+  {
+    kind: RISK_KIND.TABLE_REMOVED,
+    table: 'gone',
+    text: 'Drops table gone',
+  },
 ] satisfies Risk[]
 
 const input = {
@@ -108,8 +124,22 @@ describe('buildChangesBody', () => {
       diff: {
         ...buildDiff(),
         others: {
-          added: [{ kind: OTHER_KIND.VIEW, name: 'v', table: null, definition: '' }],
-          removed: [{ kind: OTHER_KIND.TRIGGER, name: 't', table: 'a', definition: '' }],
+          added: [
+            {
+              kind: OTHER_KIND.VIEW,
+              name: 'v',
+              table: null,
+              definition: '',
+            },
+          ],
+          removed: [
+            {
+              kind: OTHER_KIND.TRIGGER,
+              name: 't',
+              table: 'a',
+              definition: '',
+            },
+          ],
           changed: [],
         },
       },
@@ -141,7 +171,11 @@ describe('buildChangesBody', () => {
       table: 't',
       text: `Drops column t.column_number_${i}`,
     }))
-    const body = buildChangesBody({ ...input, risks: many, maxLength: 20000 })
+    const body = buildChangesBody({
+      ...input,
+      risks: many,
+      maxLength: 20000,
+    })
 
     expect(body.length).toBeLessThanOrEqual(20000)
     expect(body).toMatch(/- and \d+ more/)

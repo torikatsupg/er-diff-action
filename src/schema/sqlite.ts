@@ -6,6 +6,8 @@ import {
   PAREN_PADDING,
   QUOTED_IDENTIFIER,
   SINGLE_COLUMN_KEY,
+  SQL_CHAR,
+  SQL_QUOTED,
   SQLITE_FILE_KEYWORD,
   SQLITE_FILE_WRITE,
   SQLITE_FLAG_ON,
@@ -15,7 +17,6 @@ import {
   SQLITE_LEADING_FILLER,
   SQLITE_ROWID_TYPE,
   SQLITE_TABLE_TYPE,
-  STRING_LITERAL,
   TRAILING_SEMICOLON,
   WHITESPACE_RUN,
 } from './const.ts'
@@ -254,11 +255,17 @@ const parseIndexParts = (sql: string): IndexParts => {
 const toSqlKey = (text: string) =>
   text
     .replace(WHITESPACE_RUN, ' ')
-    .split(STRING_LITERAL)
-    // split keeps the captured string literals at the odd positions.
-    .map((part, i) =>
-      i % 2 ? part : unquoteIdentifiers(part).toLowerCase().replace(PAREN_PADDING, '$1'),
-    )
+    .split(SQL_QUOTED)
+    // split keeps the captured quoted parts at the odd positions.
+    .map((part, i) => {
+      if (i % 2) {
+        return part.startsWith(SQL_CHAR.SINGLE_QUOTE)
+          ? part
+          : unquoteIdentifiers(part).toLowerCase()
+      }
+
+      return part.toLowerCase().replace(PAREN_PADDING, '$1')
+    })
     .join('')
     .trim()
 

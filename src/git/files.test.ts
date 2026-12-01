@@ -86,7 +86,11 @@ describe('a git repository with a merge commit', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  const options = { include: ['db/*.sql'], exclude: [], order: ORDER.NUMERIC }
+  const options = {
+    include: ['db/*.sql'],
+    exclude: [],
+    order: ORDER.NUMERIC,
+  }
 
   it('lists the first parent first, as the base of the comparison', async () => {
     expect(await listParents(dir, merge)).toHaveLength(2)

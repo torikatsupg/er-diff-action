@@ -85,7 +85,7 @@ export const BRACKET_QUOTED_NAME = /^\[.*\]$/
 export const SQLITE_INDEX_WHERE = /\bWHERE\b([\s\S]*)$/i
 export const TRAILING_SEMICOLON = /;$/
 
-export const STRING_LITERAL = /('(?:[^']|'')*')/
+export const SQL_QUOTED = /('(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])/
 export const PAREN_PADDING = /\s*([(),])\s*/g
 export const QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g
 

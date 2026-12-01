@@ -59,5 +59,4 @@ export const AT_SIGN = /@/g
 export const BACKTICK = /`/g
 export const LINE_BREAKS = /[\r\n]+/g
 
-/** What findIndex returns when nothing matches. */
 export const NOT_FOUND = -1

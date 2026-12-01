@@ -24,12 +24,24 @@ export const buildSchema = (
         nameKey(`${b.columns.join(',')}|${b.refTable}`),
       ),
     )
-    return [t.name, { ...t, foreignKeys, indexes, uniques: listUniqueColumnSets(t, indexes) }]
+    return [
+      t.name,
+      {
+        ...t,
+        foreignKeys,
+        indexes,
+        uniques: listUniqueColumnSets(t, indexes),
+      },
+    ]
   })
   const sortedOthers = [...others].sort((a, b) =>
     compareNames(`${a.kind}|${a.table ?? ''}|${a.name}`, `${b.kind}|${b.table ?? ''}|${b.name}`),
   )
-  return { dialect, tables: new Map(entries), others: sortedOthers }
+  return {
+    dialect,
+    tables: new Map(entries),
+    others: sortedOthers,
+  }
 }
 
 export const createEmptySchema = (dialect: Dialect): Schema => ({
