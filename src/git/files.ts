@@ -69,6 +69,3 @@ export const readFiles = (cwd: string, files: readonly FileEntry[]) =>
  */
 export const buildFingerprint = (parts: unknown) =>
   createHash('sha256').update(JSON.stringify(parts)).digest('hex')
-
-export const isSameFileList = (a: readonly FileEntry[], b: readonly FileEntry[]) =>
-  a.length === b.length && a.every((file, i) => file.path === b[i]?.path && file.sha === b[i]?.sha)

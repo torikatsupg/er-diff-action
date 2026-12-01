@@ -95,9 +95,6 @@ export const buildChangesBody = ({
 export const buildNoChangesBody = (marker: string) =>
   `${marker}\n${HEADING}\n\nNo schema changes.\n`
 
-export const buildConflictBody = (marker: string) =>
-  `${marker}\n${HEADING}\n\nResolve conflicts to see the schema diff.\n`
-
 export const buildErrorBody = ({ marker, side, sha, file, error }: ErrorBodyInput) => {
   const detail = error.length > MAX_ERROR_DETAIL ? `${error.slice(0, MAX_ERROR_DETAIL)}...` : error
 
