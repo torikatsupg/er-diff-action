@@ -170,6 +170,7 @@ describe('compareMigrations', () => {
   it.each([
     ['backticks', 'ALTER TABLE `p` RENAME COLUMN `a` TO `b`;'],
     ['double quotes', 'ALTER TABLE p RENAME COLUMN a TO "b";'],
+    ['single quotes', "ALTER TABLE p RENAME COLUMN a TO 'b';"],
     ['a bare name', 'ALTER TABLE p RENAME a TO b;'],
     ['quotes, then bare', 'ALTER TABLE p RENAME a TO "x"; ALTER TABLE p RENAME x TO b;'],
     ['bare, then quotes', 'ALTER TABLE p RENAME a TO x; ALTER TABLE p RENAME x TO [b];'],

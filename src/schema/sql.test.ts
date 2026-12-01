@@ -16,6 +16,7 @@ describe('isLastNameQuoted', () => {
     expect(isLastNameQuoted('ALTER TABLE "t" RENAME a TO b /* "c" */ ;')).toBe(false)
     expect(isLastNameQuoted('ALTER TABLE t RENAME a TO `b` -- c\n;')).toBe(true)
     expect(isLastNameQuoted('ALTER TABLE t RENAME a TO [b];')).toBe(true)
+    expect(isLastNameQuoted("ALTER TABLE t RENAME a TO 'b';")).toBe(true)
     expect(isLastNameQuoted('ALTER TABLE t RENAME a TO "it\'s"')).toBe(true)
   })
 })

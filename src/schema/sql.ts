@@ -50,7 +50,7 @@ export const splitList = (sql: string) => {
 }
 
 /**
- * Whether the last name of a statement is quoted ("b", `b` or [b]). Spaces,
+ * Whether the last name of a statement is quoted ("b", `b`, [b] or 'b'). Spaces,
  * comments and ";" after it do not count.
  */
 export const isLastNameQuoted = (sql: string) => {
@@ -61,7 +61,8 @@ export const isLastNameQuoted = (sql: string) => {
     const ch = sql.charAt(i)
 
     if (QUOTE_CHARS.has(ch)) {
-      isQuoted = ch !== SQL_CHAR.SINGLE_QUOTE
+      // SQLite takes a string in place of a name too, and writes it quoted.
+      isQuoted = true
       i = skipQuoted(sql, i, ch)
     } else if (ch === SQL_CHAR.OPEN_BRACKET) {
       isQuoted = true
