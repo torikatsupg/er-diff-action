@@ -32986,6 +32986,7 @@ var FONT = "Helvetica";
 var MAX_TEXT_LENGTH = 80;
 var ELLIPSIS = "...";
 var MAX_FOOTER_LINE_LENGTH = 160;
+var MAX_JOINED_FOOTER_LINES = 2;
 var FOOTER_INDENT = "   ";
 var ARROW = " \u2192";
 var MAX_DEFAULT_LENGTH = 20;
@@ -33464,13 +33465,15 @@ var listLabels = (marks) => [...new Map(marks.map((mark) => [mark.label, mark.ki
 var drawKeyChanges = (marksBefore, marksAfter) => listLabels([...marksBefore, ...marksAfter]).flatMap((label) => {
   const before = marksBefore.filter((mark) => mark.label === label);
   const after = marksAfter.filter((mark) => mark.label === label);
+  const kept = before.reduce((matched, mark) => {
+    const match = after.find((other) => other.meaning === mark.meaning && !matched.has(other));
+    return match ? new Set(matched).add(match) : matched;
+  }, /* @__PURE__ */ new Set());
   const text = escapeLabel(label);
-  if (before.some((mark) => after.some((other) => other.meaning === mark.meaning))) {
-    return [text];
-  }
   return [
-    ...before.length > 0 ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.REMOVED])] : [],
-    ...after.length > 0 ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.ADDED])] : []
+    ...kept.size > 0 ? [text] : [],
+    ...before.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.REMOVED])] : [],
+    ...after.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.ADDED])] : []
   ];
 }).join(" ");
 var drawFooter = ({ before, after, diff }, names) => {
@@ -33531,7 +33534,7 @@ var drawFooter = ({ before, after, diff }, names) => {
   ];
 };
 var nameForeignKey = (fk) => `${KEY_LABEL.FOREIGN_KEY} (${fk.columns.join(", ")}) to ${fk.refTable}`;
-var fitLines = (oneLine, lines) => lines.length <= 2 && [...oneLine].length <= MAX_TEXT_LENGTH ? [oneLine] : lines;
+var fitLines = (oneLine, lines) => lines.length <= MAX_JOINED_FOOTER_LINES && [...oneLine].length <= MAX_TEXT_LENGTH ? [oneLine] : lines;
 var listForeignKeyLines = (fk) => fitLines([nameForeignKey(fk), ...listActions(fk)].join(" "), [
   nameForeignKey(fk),
   ...listActions(fk)
