@@ -14,7 +14,7 @@ Write `src/` in TypeScript and split it into a directory per concern, following 
 
 ## 2. Dependency directions
 
-Dependencies run in one direction: `index.ts → run.ts → action, git, comment, diagram → diff → schema → utils`. `.dependency-cruiser.cjs` holds the detailed rules.
+Dependencies run in one direction: `index.ts → run.ts → github, git, comment, diagram → diff → schema → utils`. `.dependency-cruiser.cjs` holds the detailed rules.
 
 - `src/schema` runs the migrations on a database and reads the result into a common shape (`src/schema/type.ts`). `createNameRules` in `src/schema/name.ts` says how a dialect compares names. A module that compares names creates the rules from the schema's dialect and passes them to the helpers that need them; nothing keeps the dialect in module state.
 - `src/diff` compares two schemas and finds the changes and the risky changes. A `TableDiff` and a `ColumnDiff` hold both versions of what they compare, so their users do not look the tables and columns up again. It decides whether a column's keys changed (`buildKeySignature`) but knows nothing about how keys or relationships are drawn.
@@ -22,7 +22,7 @@ Dependencies run in one direction: `index.ts → run.ts → action, git, comment
 - `src/comment` builds the comment body and the marker. It does not write to GitHub.
 - `src/git` lists and reads files with git. It does not read SQL.
 - `src/utils` holds helpers without domain knowledge, such as `escapeHtml`.
-- `src/action` handles the GitHub Actions inputs, reading and writing comments, and the image ref (DESIGN-0002). Only `src/action`, `src/run.ts`, and `src/index.ts` may import `@actions/*`.
+- `src/github` handles the GitHub Actions inputs, reading and writing comments, and the image ref (DESIGN-0002). Only `src/github`, `src/run.ts`, and `src/index.ts` may import `@actions/*`.
 
 `src/run.ts` and `src/index.ts` only wire up I/O, so they have no unit tests. They are checked by running the built `dist/` end to end.
 
@@ -75,7 +75,7 @@ SQL, file names, and SHAs from a PR are not trusted even on the runner. Beyond B
 | TM5 | B3 | I | SVG or internal text leaves the diagram, which lets scripts in or leaks information | Graphviz and resvg are WASM and stay inside the process. `src/diagram/render.ts` outputs PNG only. SVG never leaves the process | P5, P3 | None |
 | TM6 | B3 | I | Error text carries information about the runner's internals into the comment | Only the migration file name and the engine's error text are included. `src/comment/body.ts` cuts the length at `MAX_ERROR_DETAIL` and escapes HTML | P5 | The engine's error text is included as it is, so strings written in the PR's SQL can be read. The PR author wrote that SQL, so this is accepted |
 | TM7 | B3 | E | The Action's permissions allow writing to the repository or acting on other PRs | Only `contents: write` and `pull-requests: write`, and refs only under `refs/er-diff-action/` (TM1 to TM3 of DESIGN-0002). No PAT input, no `pull_request_target`. Principle: item 3 of `docs/constitution.project.md` | P1, P2 | `pull-requests: write` can write comments on the same PR, so protection against rewriting comments relies on the mitigation of TM8 |
-| TM8 | B4 | S | A person writes a comment that contains the marker, impersonates the bot's comment, stops the diagram from updating, or makes the Action rewrite someone else's comment | `src/action/comment.ts` treats a comment as its own only when its author is a bot and its body has the marker | P6, P8 | Another bot that writes the same marker is mistaken for it. The marker ID is separate for each Action, so this is accepted |
+| TM8 | B4 | S | A person writes a comment that contains the marker, impersonates the bot's comment, stops the diagram from updating, or makes the Action rewrite someone else's comment | `src/github/comment.ts` treats a comment as its own only when its author is a bot and its body has the marker | P6, P8 | Another bot that writes the same marker is mistaken for it. The marker ID is separate for each Action, so this is accepted |
 | TM9 | B2 | D | SQL that never ends (a recursive CTE, for example) or huge SQL uses up the job's time or memory | `max-tables` and `MAX_PIXELS` (`src/diagram/const.ts`) limit the diagram size, and `MAX_BUFFER` in `src/git/const.ts` limits git output. Running the SQL has no time or memory limit (`node:sqlite` cannot set one) | P5 | Accepted. The effect is limited to the job of the person who opened the PR getting slow or failing, and the runner is discarded when the job ends. The job timeout is set in the user's workflow |
 
 These classes did not apply.
