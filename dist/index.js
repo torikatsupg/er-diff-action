@@ -33216,58 +33216,34 @@ var buildKeyLabels = (table, names) => {
     label: KEY_LABEL.PRIMARY_KEY,
     meaning: KEY_LABEL.PRIMARY_KEY
   }));
-  const foreignKeys = labelGroups(KEY_LABEL.FOREIGN_KEY, table.foreignKeys, (fk) => fk.columns);
-  const uniques = labelGroups(
-    KEY_LABEL.UNIQUE,
-    table.indexes.filter((i2) => i2.unique),
-    (idx) => idx.columns ?? []
+  const foreignKeyMarks = table.foreignKeys.flatMap(
+    (fk) => fk.columns.map((column) => ({
+      column,
+      kind: KEY_LABEL.FOREIGN_KEY,
+      label: KEY_LABEL.FOREIGN_KEY,
+      meaning: toForeignKeyMeaning(fk, names)
+    }))
   );
-  const ordinaries = labelGroups(
-    KEY_LABEL.INDEX,
-    table.indexes.filter((i2) => !i2.unique),
-    (idx) => idx.columns ?? []
-  );
-  const indexGroups = [...uniques, ...ordinaries].map((group) => ({
-    ...group,
-    label: group.item.partial ? `${group.label}${PARTIAL_MARK}` : group.label
-  }));
-  const marks = [
-    ...primaryKeyMarks,
-    ...foreignKeys.flatMap((group) => listMarks(group, toForeignKeyMeaning(group.item, names))),
-    ...indexGroups.flatMap(
-      (group) => listMarks(group, toIndexMeaning(group.kind, group.item, names))
-    )
-  ];
-  const labelByIndex = new Map(indexGroups.map((group) => [group.item, group.label]));
+  const indexMarks = table.indexes.flatMap((idx) => {
+    const kind = idx.unique ? KEY_LABEL.UNIQUE : KEY_LABEL.INDEX;
+    return (idx.columns ?? []).map((column) => ({
+      column,
+      kind,
+      label: toIndexLabel(idx),
+      meaning: toIndexMeaning(kind, idx, names)
+    }));
+  });
+  const marks = [...primaryKeyMarks, ...foreignKeyMarks, ...indexMarks];
   return {
     columns: new Map(
-      table.columns.map((c4) => {
-        const own = marks.filter((m7) => names.isSame(m7.column, c4.name));
-        return [
-          names.toKey(c4.name),
-          own.filter((m7, i2) => own.findIndex((other) => other.label === m7.label) === i2)
-        ];
-      })
-    ),
-    foreignKeys: foreignKeys.map((group) => group.label),
-    indexes: table.indexes.flatMap((idx) => labelByIndex.get(idx) ?? [])
+      table.columns.map((c4) => [
+        names.toKey(c4.name),
+        marks.filter((m7) => names.isSame(m7.column, c4.name))
+      ])
+    )
   };
 };
-var labelGroups = (kind, items, listColumns) => {
-  const isNumbered = items.length > 1 || items.some((item) => listColumns(item).length > 1);
-  return items.map((item, i2) => ({
-    item,
-    kind,
-    columns: listColumns(item),
-    label: isNumbered ? `${kind}${i2 + 1}` : kind
-  }));
-};
-var listMarks = (group, meaning) => group.columns.map((column) => ({
-  column,
-  kind: group.kind,
-  label: group.label,
-  meaning
-}));
+var toIndexLabel = (index) => `${index.unique ? KEY_LABEL.UNIQUE : KEY_LABEL.INDEX}${index.partial ? PARTIAL_MARK : ""}`;
 
 // src/diagram/dot.ts
 var buildDot = ({ before, after, diff, selected, title, collapse }) => {
@@ -33424,16 +33400,14 @@ var drawEdge = ({ child, schema, table, fk, status }, nodes, names) => {
   if (!status) {
     return `  ${child.id} -> ${parent.id} [${tail}, ${head}];`;
   }
-  const labels = status === STATUS.REMOVED ? child.labelsBefore : child.labelsAfter;
+  const [column, ...otherColumns] = fk.columns;
   const style = [
     `color="${COLORS[status].line}"`,
     "penwidth=2.2",
     ...status === STATUS.REMOVED ? ["style=dashed"] : [],
-    `taillabel="${escapeDotString(pickLabel(labels?.foreignKeys, table.foreignKeys, fk))}"`,
-    `labelfontcolor="${COLORS[status].line}"`,
-    "labelfontsize=9",
-    "labeldistance=2.2",
-    "labelangle=-45"
+    `xlabel="${escapeDotString(otherColumns.length > 0 ? `(${fk.columns.join(", ")})` : column ?? "")}"`,
+    `fontcolor="${COLORS[status].line}"`,
+    "fontsize=9"
   ].join(", ");
   return `  ${child.id} -> ${parent.id} [${tail}, ${head}, ${style}];`;
 };
@@ -33472,51 +33446,38 @@ var drawRow = ({ labelsBefore, labelsAfter }, row, i2, names) => {
   const status = row.diff?.status;
   const color = status ? TEXT : void 0;
   const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
-  const listMarks2 = (labels) => labels?.columns.get(names.toKey(row.name)) ?? [];
-  const keys = status === STATUS.CHANGED ? drawKeyChanges(listMarks2(labelsBefore), listMarks2(labelsAfter)) : escapeLabel(
-    listMarks2(row.after ? labelsAfter : labelsBefore).map((mark) => mark.label).join(" ")
-  );
+  const listMarks = (labels) => labels?.columns.get(names.toKey(row.name)) ?? [];
+  const keys = status === STATUS.CHANGED ? drawKeyChanges(listMarks(labelsBefore), listMarks(labelsAfter)) : escapeLabel(listLabels(listMarks(row.after ? labelsAfter : labelsBefore)).join(" "));
   const renamedFrom = row.diff?.changed.name ? row.diff.before?.renamedFrom : void 0;
   const label = renamedFrom ? `${row.name} (renamed from ${renamedFrom})` : row.name;
   const name2 = row.current.pk > 0 ? `<B>${escapeLabel(label)}</B>` : escapeLabel(label);
   return `<TR><TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${drawFont(escapeLabel(status ? COLORS[status].mark : ""), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(keys, color)}</TD><TD${background} ALIGN="LEFT">${drawFont(name2, color)}</TD><TD${background} ALIGN="LEFT" PORT="c${i2}e">${drawFont(describeAttributes(row), color)}</TD></TR>`;
 };
-var drawKeyChanges = (marksBefore, marksAfter) => {
-  const keptByAfterIndex = marksBefore.reduce((kept, mark) => {
-    const index = marksAfter.findIndex((other, i2) => other.meaning === mark.meaning && !kept.has(i2));
-    return index < 0 ? kept : new Map(kept).set(index, mark);
-  }, /* @__PURE__ */ new Map());
-  const keptBefore = new Set(keptByAfterIndex.values());
-  const shown = [
-    ...marksAfter.flatMap(
-      (mark, i2) => keptByAfterIndex.has(i2) ? [{ mark, status: void 0 }] : []
-    ),
-    ...marksBefore.filter((mark) => !keptBefore.has(mark)).map((mark) => ({ mark, status: STATUS.REMOVED })),
-    ...marksAfter.flatMap(
-      (mark, i2) => keptByAfterIndex.has(i2) ? [] : [{ mark, status: STATUS.ADDED }]
-    )
-  ].toSorted((a3, b4) => KEY_ORDER.indexOf(a3.mark.kind) - KEY_ORDER.indexOf(b4.mark.kind));
-  return shown.map(({ mark, status }) => {
-    const text = escapeLabel(mark.label);
-    if (!status) {
-      return text;
-    }
-    return drawFont(status === STATUS.REMOVED ? `<S>${text}</S>` : text, KEY_CHANGE_TEXT[status]);
-  }).join(" ");
-};
-var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }, names) => {
+var listLabels = (marks) => [...new Map(marks.map((mark) => [mark.label, mark.kind]))].toSorted(
+  ([labelA, kindA], [labelB, kindB]) => KEY_ORDER.indexOf(kindA) - KEY_ORDER.indexOf(kindB) || labelA.localeCompare(labelB)
+).map(([label]) => label);
+var drawKeyChanges = (marksBefore, marksAfter) => listLabels([...marksBefore, ...marksAfter]).flatMap((label) => {
+  const before = marksBefore.filter((mark) => mark.label === label);
+  const after = marksAfter.filter((mark) => mark.label === label);
+  const text = escapeLabel(label);
+  if (before.some((mark) => after.some((other) => other.meaning === mark.meaning))) {
+    return [text];
+  }
+  return [
+    ...before.length > 0 ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.REMOVED])] : [],
+    ...after.length > 0 ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.ADDED])] : []
+  ];
+}).join(" ");
+var drawFooter = ({ before, after, diff }, names) => {
   const tableStatus = diff?.status;
   const removedForeignKeys = (diff?.relations.removed ?? []).flatMap((fk) => {
     if (tableStatus === STATUS.REMOVED && listActions(fk).length === 0) {
       return [];
     }
-    const name2 = pickLabel(labelsBefore?.foreignKeys, before?.foreignKeys, fk);
-    return [
-      drawFooterRow([`${name2} to ${fk.refTable}`, ...listActions(fk)].join(" "), STATUS.REMOVED)
-    ];
+    return [drawFooterRow([nameForeignKey(fk), ...listActions(fk)].join(" "), STATUS.REMOVED)];
   });
   const currentForeignKeys = (after?.foreignKeys ?? []).flatMap((fk) => {
-    const name2 = `${pickLabel(labelsAfter?.foreignKeys, after?.foreignKeys, fk)} to ${fk.refTable}`;
+    const name2 = nameForeignKey(fk);
     const change = diff?.relations.changed.find((relation) => relation.after === fk);
     if (change) {
       return [drawFooterRow(`${name2}: ${change.what.join("; ")}`, STATUS.CHANGED)];
@@ -33532,17 +33493,16 @@ var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }, names) => 
     return hasActions ? [drawFooterRow([name2, ...listActions(fk)].join(" "), void 0)] : [];
   });
   const changedIndexes = diff?.indexes.changed ?? [];
-  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).filter((index) => !changedIndexes.some((change) => change.before === index)).map((index) => {
-    const name2 = pickLabel(labelsBefore?.indexes, before?.indexes, index);
-    return drawFooterRow(`${name2} ${describeKeys(index)}`, STATUS.REMOVED);
-  });
+  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).filter((index) => !changedIndexes.some((change) => change.before === index)).map(
+    (index) => drawFooterRow(`${toIndexLabel(index)} ${describeKeys(index)}`, STATUS.REMOVED)
+  );
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
     const change = changedIndexes.find((candidate) => candidate.after === index);
     if (change) {
-      const name2 = pickLabel(labelsAfter?.indexes, after?.indexes, index);
+      const name2 = change.before.keys === index.keys ? `${toIndexLabel(index)} (${index.keys})` : toIndexLabel(index);
       return [drawFooterRow(`${name2}: ${change.what.join("; ")}`, STATUS.CHANGED)];
     }
-    const text = `${pickLabel(labelsAfter?.indexes, after?.indexes, index)} ${describeKeys(index)}`;
+    const text = `${toIndexLabel(index)} ${describeKeys(index)}`;
     if (diff?.indexes.added.includes(index)) {
       return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(text, STATUS.ADDED)];
     }
@@ -33556,6 +33516,7 @@ var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }, names) => 
     ...currentIndexes
   ];
 };
+var nameForeignKey = (fk) => `${KEY_LABEL.FOREIGN_KEY} (${fk.columns.join(", ")}) to ${fk.refTable}`;
 var drawPrimaryKeyRows = (before, after, tableStatus, names) => {
   if (!before || !after || tableStatus === STATUS.ADDED || tableStatus === STATUS.REMOVED) {
     return [];
@@ -33581,7 +33542,6 @@ var drawPrimaryKeyRows = (before, after, tableStatus, names) => {
     drawFooterRow(`PK: columns ${toText(columnsBefore)} \u2192 ${toText(columnsAfter)}`, STATUS.CHANGED)
   ];
 };
-var pickLabel = (labels, items, item) => labels?.[items?.indexOf(item) ?? -1] ?? "";
 var drawFooterRow = (text, status) => {
   const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
   const mark = status ? `${COLORS[status].mark} ` : "";
@@ -33599,7 +33559,7 @@ var describeAttributes = ({ diff, before, after, current }) => {
 };
 var drawNullabilityChange = (before, after, isTypeChanged) => {
   const type = isTypeChanged ? `${before.type || EMPTY_MARK} \u2192 ${after.type || EMPTY_MARK}` : after.type;
-  const mark = after.notNull ? drawFont("<S>?</S>", KEY_CHANGE_TEXT[STATUS.REMOVED]) : drawFont("?", KEY_CHANGE_TEXT[STATUS.ADDED]);
+  const mark = after.notNull ? drawFont("?", KEY_CHANGE_TEXT[STATUS.REMOVED]) : drawFont("?", KEY_CHANGE_TEXT[STATUS.ADDED]);
   const text = escapeLabel(type);
   const label = text.trimEnd();
   return `${label}<B>${mark}</B>${text.slice(label.length)}`;
