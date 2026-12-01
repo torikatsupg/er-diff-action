@@ -116650,7 +116650,7 @@ var ID = /^[A-Za-z0-9._-]{1,64}$/;
 var KEY = /^[0-9a-f]{64}$/;
 var DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 var STATES = ["ok", "nochange", "oversize", "error", "conflict"];
-var FORMAT = 3;
+var FORMAT = 4;
 function formatMarker({ id, key, state: state3, expires = null }) {
   if (!ID.test(id)) throw new Error(`Invalid marker id: ${id}`);
   if (key != null && !KEY.test(key)) throw new Error("Invalid key in marker");
