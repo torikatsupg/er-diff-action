@@ -32909,9 +32909,11 @@ var RISK_KIND = {
   TYPE_CHANGED: "type changed",
   PRIMARY_KEY_CHANGED: "primary key changed",
   UNIQUE_ADDED: "unique added",
+  UNIQUE_CHANGED: "unique changed",
   FOREIGN_KEY_ADDED: "foreign key added",
   ON_DELETE_CASCADE: "on delete cascade",
   INDEX_REMOVED: "index removed",
+  INDEX_CHANGED: "index changed",
   OTHER_ADDED: "other added",
   OTHER_REMOVED: "other removed",
   OTHER_CHANGED: "other changed"
@@ -32923,6 +32925,7 @@ var KEY_KIND = {
 };
 var PARTIAL_MARK = "*";
 var EMPTY_MARK = "\u2014";
+var IDENTIFIER_QUOTE = /["`[\]]/g;
 
 // src/diagram/const.ts
 var DIAGRAM = {
@@ -33040,7 +33043,8 @@ var SQL_CHAR = {
   OPEN_BRACKET: "[",
   CLOSE_BRACKET: "]",
   OPEN_PAREN: "(",
-  CLOSE_PAREN: ")"
+  CLOSE_PAREN: ")",
+  COMMA: ","
 };
 var IDENTIFIER_START = /[A-Za-z_]/;
 var IDENTIFIER_PART = /[A-Za-z0-9_$]/;
@@ -33253,7 +33257,7 @@ var buildNodes = (after, tableDiffs, selected, collapse, names) => {
             after: after2,
             diff,
             rows,
-            visible: listVisibleRows(rows, labelsBefore, labelsAfter, collapse, names),
+            visible: listVisibleRows(rows, diff, labelsBefore, labelsAfter, collapse, names),
             labelsBefore,
             labelsAfter,
             id: `t${i2}`
@@ -33292,9 +33296,9 @@ var mergeColumns = (table, tableDiff, names) => {
     { rows, previous: -1 }
   ).rows;
 };
-var listVisibleRows = (rows, labelsBefore, labelsAfter, collapse, names) => {
+var listVisibleRows = (rows, tableDiff, labelsBefore, labelsAfter, collapse, names) => {
   const all = new Set(rows.map((_3, i2) => i2));
-  if (!collapse || rows.length <= COLLAPSE_ABOVE) {
+  if (!collapse || tableDiff && rows.length <= COLLAPSE_ABOVE) {
     return all;
   }
   const isKey = (labels) => (labels ?? []).some((label) => !label.startsWith(KEY_LABEL.INDEX));
@@ -33331,7 +33335,7 @@ var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
       status: STATUS.CHANGED
     };
   }
-  const isAdded = child.diff?.relations.added.includes(fk) || child.diff?.relations.moved.some((move) => move.after === fk);
+  const isAdded = child.diff?.relations.added.includes(fk);
   return {
     child,
     schema,
@@ -33414,15 +33418,6 @@ var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
     const change = diff?.relations.changed.find((relation) => relation.after === fk);
     if (change) {
       return [drawFooterRow(`${name2}: ${change.what.join("; ")}`, STATUS.CHANGED)];
-    }
-    const move = diff?.relations.moved.find((relation) => relation.after === fk);
-    if (move) {
-      return [
-        drawFooterRow(
-          [`${name2} (moved from ${move.before.refTable})`, ...listActions(fk)].join(" "),
-          STATUS.ADDED
-        )
-      ];
     }
     const hasActions = listActions(fk).length > 0;
     if (diff?.relations.added.includes(fk)) {
@@ -37271,6 +37266,11 @@ var matchParen = (sql, open2) => {
   return sql.length;
 };
 var collapseWhitespace = (text) => text.replace(WHITESPACE_RUN, " ").trim();
+var splitList = (sql) => {
+  const commas = [...scanListCommas(sql)];
+  const starts = [0, ...commas.map((comma) => comma + 1)];
+  return starts.map((start2, i2) => sql.slice(start2, commas[i2] ?? sql.length).trim());
+};
 function* scanChecks(sql) {
   let i2 = 0;
   while (i2 < sql.length) {
@@ -37337,6 +37337,24 @@ var skipWhitespace = (sql, start2) => {
   }
   return i2;
 };
+function* scanListCommas(sql) {
+  let i2 = 0;
+  while (i2 < sql.length) {
+    const ch = sql.charAt(i2);
+    if (QUOTE_CHARS.has(ch)) {
+      i2 = skipQuoted(sql, i2, ch);
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      i2 = skipBracketed(sql, i2);
+    } else if (ch === SQL_CHAR.OPEN_PAREN) {
+      i2 = matchParen(sql, i2) + 1;
+    } else {
+      if (ch === SQL_CHAR.COMMA) {
+        yield i2;
+      }
+      i2 += 1;
+    }
+  }
+}
 
 // src/schema/postgres.ts
 var loadPostgres = async (files) => {
@@ -37919,8 +37937,7 @@ var diffSchemas = (before, after) => {
         names.findTable(before.tables, displayName),
         names.findTable(after.tables, displayName),
         displayName,
-        names,
-        after.tables
+        names
       );
       return diff ? [[key, diff]] : [];
     })
@@ -37962,10 +37979,10 @@ var applyRenames = (before, renames) => {
 };
 var describeIndex = (index) => {
   const kind = index.unique ? "unique index" : "index";
-  const where = index.where ? ` WHERE ${index.where}` : "";
-  return `${index.partial ? "partial " : ""}${kind} (${index.keys})${where}`;
+  return `${index.partial ? "partial " : ""}${kind} ${describeIndexKeys(index)}`;
 };
-var diffTable = (before, after, displayName, names, afterTables) => {
+var describeIndexKeys = (index) => `(${index.keys})${index.where ? ` WHERE ${index.where}` : ""}`;
+var diffTable = (before, after, displayName, names) => {
   if (before && !after) {
     return {
       name: displayName,
@@ -37986,10 +38003,13 @@ var diffTable = (before, after, displayName, names, afterTables) => {
       relations: {
         removed: [...before.foreignKeys],
         added: [],
-        changed: [],
-        moved: []
+        changed: []
       },
-      indexes: { removed: [...before.indexes], added: [] },
+      indexes: {
+        removed: [...before.indexes],
+        added: [],
+        changed: []
+      },
       notes: ["table removed"]
     };
   }
@@ -38013,10 +38033,13 @@ var diffTable = (before, after, displayName, names, afterTables) => {
       relations: {
         removed: [],
         added: [...after.foreignKeys],
-        changed: [],
-        moved: []
+        changed: []
       },
-      indexes: { removed: [], added: [...after.indexes] },
+      indexes: {
+        removed: [],
+        added: [...after.indexes],
+        changed: []
+      },
       notes: ["table added"]
     };
   }
@@ -38025,8 +38048,8 @@ var diffTable = (before, after, displayName, names, afterTables) => {
   }
   const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : [];
   const columns = diffColumns(before, after, names);
-  const relations = diffRelations(before, after, names, afterTables);
-  const indexes = diffIndexes(before, after);
+  const relations = diffRelations(before, after, names);
+  const indexes = diffIndexes(before, after, names);
   const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes];
   if (notes.length === 0) {
     return void 0;
@@ -38122,7 +38145,7 @@ var compareColumn = (before, bc, after, ac, names) => {
   };
   return { diff, what };
 };
-var diffRelations = (before, after, names, afterTables) => {
+var diffRelations = (before, after, names) => {
   const unchanged = pairForeignKeys(
     before.foreignKeys,
     after.foreignKeys,
@@ -38144,9 +38167,7 @@ var diffRelations = (before, after, names, afterTables) => {
     same.added,
     (o5, n3) => names.isSame(o5.refTable, n3.refTable) && isAloneToTable(o5, same.removed) && isAloneToTable(n3, same.added)
   );
-  const moved = findMove(alone.removed, alone.added, afterTables, names);
-  const removed = alone.removed.filter((old) => !moved.some((m7) => m7.before === old));
-  const added = alone.added.filter((n3) => !moved.some((m7) => m7.after === n3));
+  const { removed, added } = alone;
   const changed = [...same.pairs, ...alone.pairs].map(
     (pair) => ({
       ...pair,
@@ -38156,7 +38177,6 @@ var diffRelations = (before, after, names, afterTables) => {
   const describeKey = (fk) => `(${fk.columns.join(", ")}) \u2192 ${fk.refTable}`;
   const notes = [
     ...changed.map((c4) => `foreign key ${describeKey(c4.after)}: ${c4.what.join("; ")}`),
-    ...moved.map((m7) => `foreign key ${describeKey(m7.before)} moved to ${describeKey(m7.after)}`),
     ...removed.flatMap((old) => {
       const replacement = added.find((n3) => joinColumns(n3) === joinColumns(old));
       return replacement ? [`foreign key (${old.columns.join(", ")}): now references ${replacement.refTable}`] : [`foreign key ${describeKey(old)} removed`];
@@ -38167,8 +38187,7 @@ var diffRelations = (before, after, names, afterTables) => {
     diff: {
       removed,
       added,
-      changed,
-      moved
+      changed
     },
     notes
   };
@@ -38194,21 +38213,6 @@ var describeLine = (table, fk, names) => {
   const line = [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join("|");
   return `${names.toKey(line)}#${names.toKey(`${fk.columns.join(",")}>${fk.refColumns.join(",")}`)}`;
 };
-var findMove = (removed, added, afterTables, names) => {
-  const [old, ...otherRemoved] = removed;
-  const [now, ...otherAdded] = added;
-  if (!old || !now || otherRemoved.length > 0 || otherAdded.length > 0) {
-    return [];
-  }
-  const refColumnByColumn = new Map(
-    now.columns.map((column, i2) => [names.toKey(column), now.refColumns[i2] ?? ""])
-  );
-  const carried = old.columns.flatMap((column) => refColumnByColumn.get(names.toKey(column)) ?? []);
-  const toPairs = (columns, refColumns) => columns.map((column, i2) => names.toKey(`${column}>${refColumns[i2] ?? ""}`)).sort().join(",");
-  const isCarriedOn = (fk) => names.isSame(fk.refTable, old.refTable) && toPairs(fk.columns, fk.refColumns) === toPairs(carried, old.refColumns);
-  const isMove = carried.length === old.columns.length && (names.findTable(afterTables, now.refTable)?.foreignKeys.some(isCarriedOn) ?? false);
-  return isMove ? [{ before: old, after: now }] : [];
-};
 var describeRelationChanges = (before, old, after, now, names) => {
   const list = (columns) => columns.join(", ");
   const areColumnsChanged = names.toKey(list(old.columns)) !== names.toKey(list(now.columns));
@@ -38226,18 +38230,41 @@ var describeRelationChanges = (before, old, after, now, names) => {
     ...oldEnds.child === nowEnds.child ? [] : [`from ${after.name} ${MULTIPLICITY[oldEnds.child]} \u2192 ${MULTIPLICITY[nowEnds.child]}`]
   ];
 };
-var diffIndexes = (before, after) => {
+var diffIndexes = (before, after, names) => {
   const beforeSignatures = new Set(before.indexes.map((i2) => i2.signature));
   const afterSignatures = new Set(after.indexes.map((i2) => i2.signature));
   const removed = before.indexes.filter((i2) => !afterSignatures.has(i2.signature));
   const added = after.indexes.filter((i2) => !beforeSignatures.has(i2.signature));
+  const changed = pairIndexes(removed, added, names);
+  const isPaired = (index) => changed.some((c4) => c4.before === index || c4.after === index);
   return {
-    diff: { removed, added },
+    diff: {
+      removed,
+      added,
+      changed
+    },
     notes: [
-      ...removed.map((i2) => `${describeIndex(i2)} removed`),
-      ...added.map((i2) => `${describeIndex(i2)} added`)
+      ...changed.map((c4) => `${describeIndex(c4.before)} \u2192 ${describeIndexKeys(c4.after)}`),
+      ...removed.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2)} removed`),
+      ...added.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2)} added`)
     ]
   };
+};
+var pairIndexes = (removed, added, names) => {
+  const listKeyParts = (index) => splitList(index.keys).map(
+    (part) => names.toKey(
+      collapseWhitespace(part.replace(IDENTIFIER_QUOTE, "").replace(PAREN_PADDING, "$1"))
+    )
+  );
+  const isCandidate = (old, now) => old.unique === now.unique && old.partial === now.partial && listKeyParts(old).some((part) => listKeyParts(now).includes(part));
+  return removed.flatMap((old) => {
+    const [now, ...otherNews] = added.filter((n3) => isCandidate(old, n3));
+    if (!now || otherNews.length > 0) {
+      return [];
+    }
+    const [, ...otherOlds] = removed.filter((o5) => isCandidate(o5, now));
+    return otherOlds.length === 0 ? [{ before: old, after: now }] : [];
+  });
 };
 var diffOthers = (before, after, names) => {
   const toKey = (o5) => names.toKey(`${o5.kind}|${o5.table ?? ""}|${o5.name}`);
@@ -38301,20 +38328,32 @@ var listTableRisks = (td, names) => {
   if (!before || !after) {
     return renamed;
   }
+  const { changed } = td.indexes;
+  const describeChange = (c4) => `Changes ${describeIndex(c4.before)} on ${td.name} to ${describeIndexKeys(c4.after)}`;
   return [
     ...renamed,
     ...listPrimaryKeyRisks(td, before, after, names),
     ...listColumnRisks(td),
-    ...td.indexes.added.filter((idx) => idx.unique).map((idx) => ({
+    ...td.indexes.added.filter((idx) => idx.unique && !changed.some((c4) => c4.after === idx)).map((idx) => ({
       kind: RISK_KIND.UNIQUE_ADDED,
       table: td.name,
-      text: `Adds a unique constraint on ${td.name} (${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ""}`
+      text: `Adds a unique constraint on ${td.name} ${describeIndexKeys(idx)}`
+    })),
+    ...changed.filter((c4) => c4.after.unique).map((c4) => ({
+      kind: RISK_KIND.UNIQUE_CHANGED,
+      table: td.name,
+      text: describeChange(c4)
     })),
     ...listForeignKeyRisks(td, before, after, names),
-    ...td.indexes.removed.map((idx) => ({
+    ...td.indexes.removed.filter((idx) => !changed.some((c4) => c4.before === idx)).map((idx) => ({
       kind: RISK_KIND.INDEX_REMOVED,
       table: td.name,
       text: `Drops ${describeIndex(idx)} on ${td.name}`
+    })),
+    ...changed.filter((c4) => !c4.after.unique).map((c4) => ({
+      kind: RISK_KIND.INDEX_CHANGED,
+      table: td.name,
+      text: describeChange(c4)
     }))
   ];
 };
