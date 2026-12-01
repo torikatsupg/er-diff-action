@@ -95,14 +95,18 @@ export const isUpToDate = (previous: Marker | null, key: string, now = new Date(
   if (previous == null || previous.format !== FORMAT || previous.key !== key) {
     return false
   }
-  if (previous.state === STATE.ERROR || previous.state === STATE.CONFLICT) {
+  if (
+    previous.state === STATE.ERROR ||
+    previous.state === STATE.CONFLICT ||
+    previous.state === STATE.NO_IMAGE
+  ) {
     return false
   }
 
   return previous.expires == null || Date.parse(previous.expires) > now.getTime()
 }
 
-/** The time the artifact uploaded now expires, to the second. */
+/** The time an image stored now expires, to the second. */
 export const buildExpiry = (retentionDays: number, now = new Date()) =>
   new Date(now.getTime() + retentionDays * MILLISECONDS_PER_DAY)
     .toISOString()

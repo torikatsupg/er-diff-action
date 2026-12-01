@@ -3,7 +3,7 @@ import { RISK_KIND, STATUS } from '../diff/const.ts'
 import type { Risk, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
 import { DIALECT, OTHER_KIND } from '../schema/const.ts'
 import { buildChangesBody, buildConflictBody, buildErrorBody, buildNoChangesBody } from './body.ts'
-import { SIDE, STATE } from './const.ts'
+import { IMAGE_FAILURE, SIDE, STATE } from './const.ts'
 import { formatMarker, parseMarker } from './marker.ts'
 
 const KEY = 'a'.repeat(64)
@@ -18,7 +18,8 @@ const SHAS = {
   headSha: 'c'.repeat(40),
   runUrl: 'https://github.com/o/r/actions/runs/1',
 }
-const IMAGE_URL = 'https://github.com/o/r/actions/runs/1/artifacts/10'
+const IMAGE_URL =
+  'https://github.com/o/r/raw/er-diff-images/20261208T100000Z-pr1-default-aaaaaaaaaaaaaaaa.png'
 
 const tableDiff = (name: string, status: Status, notes: string[]) =>
   [
@@ -72,9 +73,13 @@ const input = {
   patterns: ['db/*.sql'],
   diff,
   risks,
-  imageUrl: IMAGE_URL,
+  image: {
+    url: IMAGE_URL,
+    width: 1600,
+    height: 1200,
+  },
+  imageFailure: null,
   omittedReason: null,
-  expires: '2026-12-08T10:00:00Z',
   ...SHAS,
 }
 
@@ -82,30 +87,98 @@ describe('buildChangesBody', () => {
   it('starts with the marker and counts the tables by status', () => {
     const body = buildChangesBody(input)
 
-    expect(body.startsWith(marker)).toBe(true)
     expect(parseMarker(body, 'default')?.key).toBe(KEY)
-    expect(body).toContain('sqlite migrations `db/*.sql`, base `bbbbbbb` → merge `ccccccc`: ')
+    expect(
+      body.startsWith(
+        `${marker}\n### ER diagram of schema changes\n\nsqlite migrations \`db/*.sql\`, base \`bbbbbbb\` → merge \`ccccccc\`: `,
+      ),
+    ).toBe(true)
     expect(body).toContain('1 table(s) added, 1 removed, 1 changed.')
   })
 
-  it('lists the risks above the diagram link, then the expiry of the image', () => {
+  it('image-ref/AC-1 embeds the diagram as an image linked to its URL, on one line', () => {
     const body = buildChangesBody(input)
-    const riskAt = body.indexOf('**Changes to review**')
-    const linkAt = body.indexOf(`[ER diagram](${IMAGE_URL})`)
 
-    expect(riskAt).toBeGreaterThan(0)
-    expect(linkAt).toBeGreaterThan(riskAt)
-    expect(body).toContain('- Drops column a.x')
-    expect(body).toContain('- Drops table gone')
-    expect(body).toContain(
-      'Image available until 2026-12-08 (UTC). After that, push again or re-run the workflow to regenerate it.',
+    expect(body.split('\n')).toContain(
+      `<a href="${IMAGE_URL}"><img src="${IMAGE_URL}" alt="ER diagram" width="480" height="360"></a>`,
     )
   })
 
-  it('explains how a relationship that moved is drawn', () => {
-    expect(buildChangesBody(input)).toContain(
-      'A relationship that now points at another table is drawn twice (old: dashed red, new: green); one that changed between the same two tables is one yellow line. What changed is written under the referencing table.',
+  it('image-ref/AC-3 lists the risks above the diagram, which is embedded without a legend or an expiry', () => {
+    const body = buildChangesBody(input)
+    const riskAt = body.indexOf('**Changes to review**')
+    const imageAt = body.indexOf(`<a href="${IMAGE_URL}"><img src="${IMAGE_URL}"`)
+
+    expect(riskAt).toBeGreaterThan(0)
+    expect(imageAt).toBeGreaterThan(riskAt)
+    expect(body).toContain('- Drops column a.x')
+    expect(body).toContain('- Drops table gone')
+    expect(body).not.toMatch(/dashed red|available until/)
+  })
+
+  it('image-ref/AC-13 says in one line that the workflow needs contents: write', () => {
+    const body = buildChangesBody({
+      ...input,
+      image: null,
+      imageFailure: IMAGE_FAILURE.NO_PERMISSION,
+    })
+
+    expect(body.split('\n')).toContain(
+      'To show the diagram here, give the workflow `contents: write` permission.',
     )
+    expect(body).not.toContain('<img')
+    expect(body).toContain('**Changes to review**')
+  })
+
+  it('image-ref/AC-14 says in one line to re-run the workflow', () => {
+    const body = buildChangesBody({
+      ...input,
+      image: null,
+      imageFailure: IMAGE_FAILURE.ERROR,
+    })
+
+    expect(body.split('\n')).toContain(
+      'The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.',
+    )
+    expect(body).not.toContain('<img')
+    expect(body).toContain('**Changes to review**')
+  })
+
+  it.each([
+    ['a tall diagram to the height', 1600, 1200, 480, 360],
+    ['a wide diagram to the width', 4000, 500, 800, 100],
+    ['a diagram as large as the box exactly', 800, 360, 800, 360],
+    ['a small diagram not at all', 300, 200, 300, 200],
+  ])(
+    'image-ref/AC-2 scales %s, keeping its aspect ratio, and links to the full size',
+    (_, width, height, w, h) => {
+      const body = buildChangesBody({
+        ...input,
+        image: {
+          url: IMAGE_URL,
+          width,
+          height,
+        },
+      })
+
+      expect(body).toContain(
+        `<a href="${IMAGE_URL}"><img src="${IMAGE_URL}" alt="ER diagram" width="${w}" height="${h}"></a>\n`,
+      )
+    },
+  )
+
+  it('image-ref/AC-21 escapes the image URL inside the HTML attributes', () => {
+    const body = buildChangesBody({
+      ...input,
+      image: {
+        url: 'https://x/"><script>&',
+        width: 10,
+        height: 10,
+      },
+    })
+
+    expect(body).toContain('<a href="https://x/&quot;&gt;&lt;script&gt;&amp;">')
+    expect(body).not.toContain('<script>')
   })
 
   it('escapes table names, so a name cannot inject HTML or a mention', () => {
@@ -114,7 +187,7 @@ describe('buildChangesBody', () => {
       diff: buildDiff(tableDiff('<img src=x>', STATUS.ADDED, ['Adds @team [x](y)'])),
     })
 
-    expect(body).not.toContain('<img')
+    expect(body).not.toContain('<img src=x>')
     expect(body).toContain('&lt;img src=x&gt;: Adds &#64;team \\[x\\](y)')
   })
 
@@ -155,8 +228,7 @@ describe('buildChangesBody', () => {
     const body = buildChangesBody({
       ...input,
       risks: [],
-      imageUrl: null,
-      expires: null,
+      image: null,
       omittedReason: 'it would have 52 tables (max-tables: 40).',
     })
 

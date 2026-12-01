@@ -33,7 +33,7 @@ inputs:
     required: false
     default: '40000000'
   retention-days:
-    description: Days to keep the PNG artifact. GitHub deletes it afterwards.
+    description: Days to keep the PNG. The first run after that removes it.
     required: false
     default: '7'
   direction:
@@ -49,11 +49,11 @@ inputs:
     required: false
     default: 'true'
   id:
-    description: Distinguishes comments and artifacts when the action runs more than once per pull request (for example, for two databases).
+    description: Distinguishes comments and images when the action runs more than once per pull request (for example, for two databases).
     required: false
     default: default
   github-token:
-    description: Token used to read and write the pull request comment.
+    description: Token used to write the pull request comment and to store the image (needs contents write and pull-requests write).
     required: false
     default: ${{ github.token }}
 outputs:
@@ -64,7 +64,7 @@ outputs:
   risky-changes:
     description: Number of changes listed for review.
   image-url:
-    description: URL of the PNG artifact, when the diagram was drawn.
+    description: URL of the PNG, when the diagram was drawn and stored.
   comment-url:
     description: URL of the pull request comment, when one was written.
 runs:
