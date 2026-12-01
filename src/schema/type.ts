@@ -105,6 +105,9 @@ export type ColumnRename = {
   isQuoted: boolean
 }
 
+/** Given the schema the migrations built, the column renames to run on its database. */
+export type FindRenames = (schema: Schema) => readonly ColumnRename[]
+
 /** The renames a pull request makes, in base names (`from`) and head names (`to`). */
 export type Renames = {
   tables: Rename[]

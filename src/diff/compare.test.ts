@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DIALECT } from '../schema/const.ts'
 import type { Dialect } from '../schema/type.ts'
 import { compareMigrations } from './compare.ts'
-import { COMPARISON, STATUS } from './const.ts'
+import { COMPARISON, SIDE, STATUS } from './const.ts'
 
 const compare = async (dialect: Dialect, base: string, change: string) => {
   const files = [{ name: '001.sql', sql: base }]
@@ -188,6 +188,22 @@ describe('compareMigrations', () => {
 
       expect(listNotes(comparison)).toEqual({ p: ['column b: renamed from a'] })
       expect(comparison.risks.map((r) => r.text)).toEqual(['Renames column p.a to b'])
+    },
+  )
+
+  it.each([
+    [SIDE.BASE, 'CREATE TABLE (', 'CREATE TABLE t ('],
+    [SIDE.PULL_REQUEST, 'CREATE TABLE t (id INT);', 'CREATE TABLE ('],
+  ])(
+    'reports the %s side when it fails, and the base when both fail',
+    async (side, base, change) => {
+      const files = [{ name: '001.sql', sql: base }]
+      const comparison = await compareMigrations(
+        { base: files, head: [...files, { name: '002.sql', sql: change }] },
+        DIALECT.SQLITE,
+      )
+
+      expect(comparison).toMatchObject({ kind: COMPARISON.FAILED, side })
     },
   )
 })

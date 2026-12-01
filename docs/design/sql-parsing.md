@@ -38,7 +38,11 @@ SQL keywords cannot be escaped, so a statement that does not spell RENAME rename
 
 The column renames kept start from a base column and end on a name the base does not have, and two renames from or to one name of a table are both dropped. So they can run on the base in any order.
 
-`compareMigrations` loads the base again and runs the column renames on that database (`loadSchema` with `renames`). The database itself then rewrites the keys, foreign keys, indexes, views, triggers and CHECK constraints that use each column, so they compare equal to the head. Nothing is rewritten as text.
+`compareMigrations` loads the pull request side first, so its renames are known when the base loads. `loadRenamed` reads the base after its migrations, runs on the same database the column renames that this schema and the head explain (`filterEffectiveRenames`), and reads it again. The database itself then rewrites the keys, foreign keys, indexes, views, triggers and CHECK constraints that use each column, so they compare equal to the head. Nothing is rewritten as text. The base migrations run once, and the second read happens only when a column rename took effect.
+
+When the pull request side fails, the base still loads, alone, so a base that fails is reported first, as when the base loaded first.
+
+Renaming on a copy of the migrated base (`dumpDataDir` in PGlite) was measured on 300 tables with 3 column renames (Issue #59). The dump holds 80 MB and takes about 0.2 s, and starting from it about 0.65 s, so it saved 0.5 to 0.7 s where renaming on the open database saves about 1.5 s.
 
 Each rename runs as one statement. PostgreSQL builds it with `format('%I')` and bound parameters, from the table found by its display name. A rename the database refuses on the base is left out, and the column stays a removed and an added one.
 
@@ -84,7 +88,7 @@ The migrations are still untrusted input from the PR (B1 and B2 of DESIGN-0001).
 | TM1 | B1 | E | SQL crafted against a bug in libpg-query reaches the runner's files or network | The parser runs as WebAssembly. Its loader opens no file or socket for it; its reads and writes go to Emscripten's in-memory streams | P3, P5 | A bug in the JavaScript loader is outside the sandbox. The version is pinned in `package.json` and the lockfile |
 | TM2 | B1 | D | Deeply nested or huge SQL crashes the parser or runs it out of memory | `parseStatements` in `src/schema/postgres.ts` treats any parse failure as SQL that does not parse, and the migration runs whole on PGlite | P4, P8 | Time spent parsing has no limit. The effect is the same as TM9 of DESIGN-0001 |
 | TM3 | B2 | T, E | A crafted name ends the rename statement and runs other SQL on the base, such as ATTACH writing a file | SQLite: names double-quoted with `"` doubled (`quoteName`); a bare new name must match `SQLITE_PLAIN_NAME`. PostgreSQL: `format('%I')` with bound parameters | P3, P8 | None known. The names only reach the in-memory database of the base |
-| TM4 | B2 | D | Column renames make the base load a second time, doubling its run time | The second load runs only when a column rename took effect, on the same migrations that already loaded once | P5 | No time limit, as TM9 of DESIGN-0001. Accepted for the same reason |
+| TM4 | B2 | D | Column renames make the base read a second time, and a failing base makes the pull request side load for nothing | The base migrations run once, and the renames run on the same database (`loadRenamed`). The schema is read again only when a column rename took effect. A failing base costs one load of the pull request side, as a passing run does | P5 | No time limit, as TM9 of DESIGN-0001. Accepted for the same reason |
 
 These classes did not apply.
 

@@ -1,5 +1,6 @@
 import type { PGlite } from '@electric-sql/pglite'
 import type { Node } from 'libpg-query'
+import { always } from '../utils/function.ts'
 import {
   ACTION,
   DIALECT,
@@ -28,6 +29,7 @@ import { collapseWhitespace, matchParen } from './sql.ts'
 import type {
   Action,
   ColumnRename,
+  FindRenames,
   IndexParts,
   MigrationFile,
   OtherObject,
@@ -46,12 +48,14 @@ import type {
 } from './type.ts'
 
 /**
- * `renames` are column renames run after the migrations, so PostgreSQL rewrites
- * the keys, foreign keys and indexes that use the columns (applyRenames).
+ * The column renames that `findRenames` gives for `schema` run on the same
+ * database after the migrations, so PostgreSQL rewrites the keys, foreign keys
+ * and indexes that use the columns (applyRenames), and `renamed` is the schema
+ * read after them.
  */
 export const loadPostgres = async (
   files: readonly MigrationFile[],
-  renames: readonly ColumnRename[] = [],
+  findRenames: FindRenames = always([]),
 ) => {
   const db = await startEmptyPglite()
 
@@ -65,11 +69,13 @@ export const loadPostgres = async (
         throw new MigrationError(file.name, err instanceof Error ? err.message : String(err))
       }
     }
+    const schema = await readPostgres(db)
+    const renames = findRenames(schema)
     for (const rename of renames) {
       await renameColumn(db, rename)
     }
 
-    return await readPostgres(db)
+    return { schema, renamed: renames.length === 0 ? schema : await readPostgres(db) }
   } finally {
     await db.close()
   }
