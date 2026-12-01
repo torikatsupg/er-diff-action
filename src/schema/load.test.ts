@@ -175,6 +175,70 @@ describe('loadSchema', () => {
     ])
   })
 
+  it('postgres: does not count INCLUDE columns as part of a unique key', async () => {
+    const schema = await loadPostgres(`
+      CREATE TABLE parent (id int PRIMARY KEY);
+      CREATE TABLE child (id int PRIMARY KEY, a int REFERENCES parent, b int);
+      CREATE UNIQUE INDEX child_a ON child (a) INCLUDE (b);`)
+    const child = schema.tables.get('child')
+
+    expect(child?.indexes.map((i) => i.columns)).toEqual([['a']])
+    expect(child?.uniques).toEqual([['id'], ['a']])
+  })
+
+  it('postgres: reads the keys and predicate of an index with a parenthesis in a string', async () => {
+    const schema = await loadPostgres(`
+      CREATE TABLE t (a text, b int);
+      CREATE INDEX t_expr ON t ((a || ')')) WHERE a <> '(';`)
+
+    expect(schema.tables.get('t')?.indexes.map((i) => [i.keys, i.where])).toEqual([
+      ["((a || ')'::text))", "a <> '('::text"],
+    ])
+  })
+
+  it('postgres: applies statements that cannot run inside a transaction block', async () => {
+    const schema = await loadPostgres(
+      `CREATE TABLE t (a int, b int);
+      CREATE INDEX CONCURRENTLY t_a ON t (a);
+      VACUUM t;
+      CREATE UNIQUE INDEX t_b ON t (b)`,
+      'DROP INDEX CONCURRENTLY t_a; CREATE INDEX CONCURRENTLY t_ab ON t (a, b);',
+    )
+
+    expect(schema.tables.get('t')?.indexes.map((i) => i.name)).toEqual(['t_b', 't_ab'])
+  })
+
+  it('sqlite: a unique index replacing a UNIQUE constraint on the same column has its signature', async () => {
+    const constraint = await loadSqlite('CREATE TABLE t (a INT, UNIQUE (a));')
+    const index = await loadSqlite('CREATE TABLE t (a INT); CREATE UNIQUE INDEX i ON t("a");')
+    const readSignatures = (schema: Schema) =>
+      schema.tables.get('t')?.indexes.map((i) => i.signature)
+
+    expect(readSignatures(index)).toEqual(readSignatures(constraint))
+  })
+
+  it.each([
+    "ATTACH DATABASE '/tmp/er-diff-attach.db' AS x;",
+    "CREATE TABLE a (id INT); /* ; */ attach '/tmp/er-diff-attach.db' AS x;",
+    // SQLite reads $a$ as a parameter, so this ATTACH is a statement of its own.
+    "SELECT $a$; ATTACH '/tmp/er-diff-attach.db' AS x; SELECT $a$;",
+    "VACUUM INTO '/tmp/er-diff-vacuum.db';",
+  ])('sqlite: refuses a migration that writes a file: %s', async (sql) => {
+    const error = await loadSqlite(sql).catch((err: unknown) => err)
+
+    expect(error).toBeInstanceOf(MigrationError)
+    expect((error as MigrationError).message).toContain('ATTACH and VACUUM INTO are not allowed')
+  })
+
+  it('sqlite: runs a migration that only mentions ATTACH or VACUUM', async () => {
+    const schema = await loadSqlite(`
+      CREATE TABLE attachments (id INTEGER PRIMARY KEY, note TEXT DEFAULT 'ATTACH x');
+      -- VACUUM INTO 'x';
+      VACUUM;`)
+
+    expect([...schema.tables.keys()]).toEqual(['attachments'])
+  })
+
   it.each([DIALECT.SQLITE, DIALECT.POSTGRES])(
     '%s: a failing migration names the file',
     async (dialect) => {

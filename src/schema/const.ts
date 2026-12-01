@@ -95,15 +95,18 @@ export const TRAILING_SEMICOLON = /;$/
 /** A string literal, kept whole when SQL text is split around it. */
 export const STRING_LITERAL = /('(?:[^']|'')*')/
 export const PAREN_PADDING = /\s*([(),])\s*/g
+/** A "name", `name` or [name] identifier, with what is inside the quotes captured. */
+export const QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g
+
+/** The words of the statements that write a file: ATTACH and VACUUM INTO. */
+export const SQLITE_FILE_KEYWORD = /ATTACH|VACUUM/i
+export const SQLITE_FILE_WRITE = /^(?:ATTACH\b|VACUUM\b[\s\S]*\bINTO\b)/i
+/** Whitespace, comments and empty statements before a statement. */
+export const SQLITE_LEADING_FILLER = /^(?:\s+|;|--[^\n]*(?:\n|$)|\/\*[\s\S]*?(?:\*\/|$))*/
 
 export const SQLITE_TABLE_TYPE = {
   TABLE: 'table',
   VIRTUAL: 'virtual',
-} as const
-
-export const SQLITE_OBJECT_TYPE = {
-  VIEW: 'view',
-  TRIGGER: 'trigger',
 } as const
 
 /** The hidden column of pragma_table_xinfo: 0 is an ordinary column, 2 and 3 are generated. */
@@ -167,5 +170,8 @@ const PG_QUOTED = String.raw`(?:"(?:[^"]|"")*"|[^\s."]+)`
 export const PG_INDEX_NAMES = new RegExp(
   String.raw`^CREATE (UNIQUE )?INDEX ${PG_QUOTED} ON (?:ONLY )?${PG_QUOTED}(?:\.${PG_QUOTED})? `,
 )
+/** Statements PostgreSQL refuses inside a transaction block. */
+export const PG_OUTSIDE_TRANSACTION =
+  /^(?:VACUUM|REINDEX|CREATE DATABASE|DROP DATABASE|ALTER SYSTEM)\b|\bCONCURRENTLY\b/i
 export const PG_INDEX_USING = / USING \w+ \(/
 export const PG_INDEX_WHERE = / WHERE \(?([\s\S]*?)\)?$/

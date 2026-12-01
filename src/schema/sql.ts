@@ -1,5 +1,6 @@
 import {
   BALANCED_DEPTH,
+  DIALECT,
   DOLLAR_TAG,
   IDENTIFIER_PART,
   IDENTIFIER_START,
@@ -10,13 +11,15 @@ import {
   WHITESPACE,
   WHITESPACE_RUN,
 } from './const.ts'
+import type { Dialect, Statement } from './type.ts'
 
 /**
  * Splits SQL into statements, leaving out comments and keeping string
  * literals and quoted identifiers intact. Dollar-quoted bodies (PostgreSQL
  * functions) are skipped as a whole, so a ";" inside one does not split.
+ * Square brackets quote identifiers only in SQLite.
  */
-export const splitStatements = (sql: string) => [...scanStatements(sql)]
+export const splitStatements = (sql: string, dialect: Dialect) => [...scanStatements(sql, dialect)]
 
 /**
  * Finds the expressions of CHECK constraints in a CREATE TABLE statement,
@@ -54,8 +57,9 @@ export const matchParen = (sql: string, open: number) => {
 /** Turns every run of whitespace into one space and trims the ends. */
 export const collapseWhitespace = (text: string) => text.replace(WHITESPACE_RUN, ' ').trim()
 
-function* scanStatements(sql: string) {
+function* scanStatements(sql: string, dialect: Dialect): Generator<Statement> {
   let current = ''
+  let start = 0
   let i = 0
 
   while (i < sql.length) {
@@ -69,7 +73,7 @@ function* scanStatements(sql: string) {
       const end = skipQuoted(sql, i, ch)
       current += sql.slice(i, end)
       i = end
-    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+    } else if (ch === SQL_CHAR.OPEN_BRACKET && dialect === DIALECT.SQLITE) {
       const end = skipBracketed(sql, i)
       current += sql.slice(i, end)
       i = end
@@ -78,10 +82,11 @@ function* scanStatements(sql: string) {
       current += ' '
     } else if (ch === SQL_CHAR.SEMICOLON) {
       if (current.trim()) {
-        yield current.trim()
+        yield { text: current.trim(), start, end: i }
       }
       current = ''
       i += 1
+      start = i
     } else {
       current += ch
       i += 1
@@ -89,7 +94,7 @@ function* scanStatements(sql: string) {
   }
 
   if (current.trim()) {
-    yield current.trim()
+    yield { text: current.trim(), start, end: sql.length }
   }
 }
 

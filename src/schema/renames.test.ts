@@ -61,6 +61,17 @@ describe('findRenames', () => {
 
     expect(findRenames(files, DIALECT.POSTGRES)).toEqual([])
   })
+
+  it('postgres: finds a rename after a string with a square bracket', () => {
+    const files = [
+      {
+        name: 'a.sql',
+        sql: "CREATE TABLE t (tags text[] DEFAULT ARRAY['a]']); ALTER TABLE t RENAME TO u;",
+      },
+    ]
+
+    expect(findRenames(files, DIALECT.POSTGRES)).toEqual([{ from: 't', to: 'u' }])
+  })
 })
 
 describe('filterEffectiveRenames', () => {

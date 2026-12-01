@@ -20,9 +20,9 @@ import type { Dialect, MigrationFile, Rename, Schema } from './type.ts'
 export const findRenames = (files: readonly MigrationFile[], dialect: Dialect): Rename[] => {
   useDialect(dialect)
   const steps = files
-    .flatMap((file) => splitStatements(file.sql))
+    .flatMap((file) => splitStatements(file.sql, dialect))
     .flatMap((statement): Rename[] => {
-      const [, rawFrom, rawTo] = RENAME_TABLE.exec(collapseWhitespace(statement)) ?? []
+      const [, rawFrom, rawTo] = RENAME_TABLE.exec(collapseWhitespace(statement.text)) ?? []
       if (rawFrom === undefined || rawTo === undefined) {
         return []
       }
