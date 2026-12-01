@@ -1,0 +1,30 @@
+# Moves the major tag (v0 for v0.x.y) to the commit of a published release.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  move-major-tag:
+    if: github.event.release.prerelease == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: true # the push below needs the token
+      - name: Move the major tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag '$TAG' is not vMAJOR.MINOR.PATCH"
+            exit 1
+          fi
+          MAJOR="${TAG%%.*}"
+          git tag --force "$MAJOR" "$TAG^{commit}"
+          git push --force origin "refs/tags/$MAJOR"

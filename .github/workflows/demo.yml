@@ -18,6 +18,8 @@ permissions:
 
 jobs:
   er-diff:
+    # Fork pull requests get a read-only token, so the comment cannot be written.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
