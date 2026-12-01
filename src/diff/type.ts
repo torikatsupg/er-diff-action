@@ -52,6 +52,12 @@ export type RelationChange = {
   what: string[]
 }
 
+/** A removed index and the added one that took its place, with the same kind. */
+export type IndexChange = {
+  before: Index
+  after: Index
+}
+
 export type TableDiff = {
   name: string
   status: Status
@@ -66,9 +72,14 @@ export type TableDiff = {
     added: ForeignKey[]
     changed: RelationChange[]
   }
+  /**
+   * `removed` and `added` hold every index missing on the other side, the ones
+   * paired in `changed` included, so the diagram still marks both.
+   */
   indexes: {
     removed: Index[]
     added: Index[]
+    changed: IndexChange[]
   }
   renamedFrom?: string
   notes: string[]

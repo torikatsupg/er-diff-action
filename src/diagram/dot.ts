@@ -112,7 +112,7 @@ const buildNodes = (
             after,
             diff,
             rows,
-            visible: listVisibleRows(rows, labelsBefore, labelsAfter, collapse, names),
+            visible: listVisibleRows(rows, diff, labelsBefore, labelsAfter, collapse, names),
             labelsBefore,
             labelsAfter,
             id: `t${i}`,
@@ -161,15 +161,20 @@ const mergeColumns = (table: Table, tableDiff: TableDiff | undefined, names: Nam
   ).rows
 }
 
+/**
+ * A table the diff does not list is only context for relations, so it collapses at any
+ * size. A changed table collapses only when it is wide.
+ */
 const listVisibleRows = (
   rows: readonly Row[],
+  tableDiff: TableDiff | undefined,
   labelsBefore: KeyLabels | null,
   labelsAfter: KeyLabels | null,
   collapse: boolean,
   names: NameRules,
 ) => {
   const all = new Set(rows.map((_, i) => i))
-  if (!collapse || rows.length <= COLLAPSE_ABOVE) {
+  if (!collapse || (tableDiff && rows.length <= COLLAPSE_ABOVE)) {
     return all
   }
   const isKey = (labels: readonly string[] | undefined) =>

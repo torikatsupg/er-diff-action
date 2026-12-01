@@ -46,6 +46,8 @@ const listChanges = (diff: SchemaDiff, table: string) =>
     (c) => `${c.after.columns.join(',')}->${c.after.refTable}: ${c.what.join('; ')}`,
   )
 
+const listIndexNotes = (td: TableDiff) => td.notes.filter((n) => n.includes('index'))
+
 describe('diffSchemas', () => {
   it('finds no changes in identical schemas', async () => {
     const diff = diffSchemas(await loadSqlite(BASE), await loadSqlite(BASE))
@@ -329,6 +331,89 @@ describe('diffSchemas', () => {
     )
 
     expect(diff.hasChanges).toBe(false)
+  })
+
+  describe('index pairing', () => {
+    const diffIndexNotes = async (beforeSql: string, afterSql: string) =>
+      listIndexNotes(
+        getTableDiff(diffSchemas(await loadSqlite(beforeSql), await loadSqlite(afterSql)), 't'),
+      )
+
+    it('pairs a removed and an added index of the same kind that share a column', async () => {
+      // (store_id, id) shares nothing with the old key, so (store_id, name) is the only candidate.
+      const before = await loadSqlite(
+        'CREATE TABLE t (id INT, organization_id INT, store_id INT, name TEXT, UNIQUE (organization_id, name));',
+      )
+      const after = await loadSqlite(`
+        CREATE TABLE t (id INT, organization_id INT, store_id INT, name TEXT,
+          UNIQUE (store_id, id), UNIQUE (store_id, name));`)
+      const t = getTableDiff(diffSchemas(before, after), 't')
+
+      expect(listIndexNotes(t)).toEqual([
+        'unique index (organization_id, name) → (store_id, name)',
+        'unique index (store_id, id) added',
+      ])
+      expect(t.indexes.changed.map((c) => [c.before.keys, c.after.keys])).toEqual([
+        ['organization_id, name', 'store_id, name'],
+      ])
+      // The diagram still marks the old key removed and the new one added.
+      expect(t.indexes.removed).toHaveLength(1)
+      expect(t.indexes.added).toHaveLength(2)
+    })
+
+    it('pairs indexes whose shared key part is an expression', async () => {
+      const notes = await diffIndexNotes(
+        'CREATE TABLE t (a INT, b INT, c TEXT); CREATE UNIQUE INDEX t_x ON t (a, lower(c));',
+        'CREATE TABLE t (a INT, b INT, c TEXT); CREATE UNIQUE INDEX t_y ON t (b, lower( c ));',
+      )
+
+      expect(notes).toEqual(['unique index (a, lower(c)) → (b, lower( c ))'])
+    })
+
+    it('keeps the lines when either side has two candidates', async () => {
+      expect(
+        await diffIndexNotes(
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ab ON t (a, b);',
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ac ON t (a, c); CREATE INDEX t_bc ON t (b, c);',
+        ),
+      ).toEqual(['index (a, b) removed', 'index (a, c) added', 'index (b, c) added'])
+      expect(
+        await diffIndexNotes(
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ac ON t (a, c); CREATE INDEX t_bc ON t (b, c);',
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ab ON t (a, b);',
+        ),
+      ).toEqual(['index (a, c) removed', 'index (b, c) removed', 'index (a, b) added'])
+    })
+
+    it('does not pair indexes of another kind or without a common column', async () => {
+      expect(
+        await diffIndexNotes(
+          'CREATE TABLE t (a INT, b INT, c INT, UNIQUE (a, b));',
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ac ON t (a, c);',
+        ),
+      ).toEqual(['unique index (a, b) removed', 'index (a, c) added'])
+      expect(
+        await diffIndexNotes(
+          'CREATE TABLE t (a INT, b INT); CREATE UNIQUE INDEX t_a ON t (a);',
+          'CREATE TABLE t (a INT, b INT); CREATE UNIQUE INDEX t_a ON t (a, b) WHERE b > 0;',
+        ),
+      ).toEqual(['unique index (a) removed', 'partial unique index (a, b) WHERE b > 0 added'])
+      expect(
+        await diffIndexNotes(
+          'CREATE TABLE t (a INT, b INT); CREATE INDEX t_a ON t (a);',
+          'CREATE TABLE t (a INT, b INT); CREATE INDEX t_b ON t (b);',
+        ),
+      ).toEqual(['index (a) removed', 'index (b) added'])
+    })
+
+    it('pairs PostgreSQL indexes by their key columns', async () => {
+      const diff = diffSchemas(
+        await loadPostgres('CREATE TABLE t (a int, b int, c int, UNIQUE (a, b));'),
+        await loadPostgres('CREATE TABLE t (a int, b int, c int, UNIQUE (c, b));'),
+      )
+
+      expect(listIndexNotes(getTableDiff(diff, 't'))).toEqual(['unique index (a, b) → (c, b)'])
+    })
   })
 
   it('diffs views, triggers and checks separately', async () => {

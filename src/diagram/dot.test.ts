@@ -199,6 +199,32 @@ describe('buildDot', () => {
     expect(draw({ collapse: false })).not.toContain('unchanged column')
   })
 
+  it('collapses a table without changes whatever its size, but not when it hides under 2 columns', async () => {
+    const next = await loadSqlite(`
+      CREATE TABLE small (id INTEGER PRIMARY KEY, a TEXT, b TEXT, c TEXT);
+      CREATE TABLE tiny (id INTEGER PRIMARY KEY, a TEXT);
+      CREATE TABLE touched (id INTEGER PRIMARY KEY, a TEXT, b TEXT, c TEXT);
+    `)
+    const changed = await loadSqlite(`
+      CREATE TABLE small (id INTEGER PRIMARY KEY, a TEXT, b TEXT, c TEXT);
+      CREATE TABLE tiny (id INTEGER PRIMARY KEY, a TEXT);
+      CREATE TABLE touched (id INTEGER PRIMARY KEY, a TEXT, b TEXT, c TEXT, d TEXT);
+    `)
+    const text = buildDot({
+      before: next,
+      after: changed,
+      diff: diffSchemas(next, changed),
+      selected: new Set(['small', 'tiny', 'touched']),
+      title: 'T',
+      collapse: true,
+    })
+
+    expect(listRows(text, 'small').some((row) => row.includes('+3 unchanged columns'))).toBe(true)
+    expect(listRows(text, 'small').some((row) => row.includes('>a<'))).toBe(false)
+    expect(listRows(text, 'tiny').some((row) => row.includes('>a<'))).toBe(true)
+    expect(listRows(text, 'touched').some((row) => row.includes('>a<'))).toBe(true)
+  })
+
   it('draws another target twice (old dashed red, new green) and the same two tables once in yellow', () => {
     const books = findNodeId(dot, 'books')
     const [publishers, imprints, authors] = ['publishers', 'imprints', 'authors'].map((table) =>
