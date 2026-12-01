@@ -3,8 +3,9 @@ import { identity } from '../utils/function.ts'
 import { MigrationError } from './migrationError.ts'
 import { loadPostgres } from './postgres.ts'
 
-const loadFrom = (...sqls: string[]) =>
-  loadPostgres(sqls.map((sql, i) => ({ name: `${String(i).padStart(3, '0')}.sql`, sql })))
+const loadFrom = async (...sqls: string[]) =>
+  (await loadPostgres(sqls.map((sql, i) => ({ name: `${String(i).padStart(3, '0')}.sql`, sql }))))
+    .schema
 
 describe('loadPostgres', () => {
   it('runs a CONCURRENTLY statement on its own after multibyte text and inside ALTER TABLE', async () => {

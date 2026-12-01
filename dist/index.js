@@ -37242,6 +37242,9 @@ var omit = (reason) => ({
   reason
 });
 
+// src/utils/function.ts
+var always = (value) => (..._args) => value;
+
 // src/schema/migrationError.ts
 var MigrationError = class extends Error {
   file;
@@ -37472,7 +37475,7 @@ function* scanListCommas(sql) {
 }
 
 // src/schema/postgres.ts
-var loadPostgres = async (files, renames = []) => {
+var loadPostgres = async (files, findRenames = always([])) => {
   const db = await startEmptyPglite();
   try {
     for (const file of files) {
@@ -37484,10 +37487,12 @@ var loadPostgres = async (files, renames = []) => {
         throw new MigrationError(file.name, err2 instanceof Error ? err2.message : String(err2));
       }
     }
+    const schema = await readPostgres(db);
+    const renames = findRenames(schema);
     for (const rename2 of renames) {
       await renameColumn(db, rename2);
     }
-    return await readPostgres(db);
+    return { schema, renamed: renames.length === 0 ? schema : await readPostgres(db) };
   } finally {
     await db.close();
   }
@@ -37861,7 +37866,7 @@ var findColumn = (table, name2, names) => table?.columns.find((c4) => names.isSa
 
 // src/schema/sqlite.ts
 import { DatabaseSync } from "node:sqlite";
-var loadSqlite = async (files, renames = [], touched = /* @__PURE__ */ new Set()) => {
+var loadSqlite = async (files, touched = /* @__PURE__ */ new Set(), findRenames = always([])) => {
   const db = new DatabaseSync(":memory:", {
     // Match the defaults of the sqlite3 command line shell, which migrations
     // are usually written against.
@@ -37876,10 +37881,12 @@ var loadSqlite = async (files, renames = [], touched = /* @__PURE__ */ new Set()
         throw new MigrationError(file.name, err2 instanceof Error ? err2.message : String(err2));
       }
     });
+    const schema = readSqlite(db);
+    const renames = findRenames(schema);
     for (const rename2 of renames) {
       renameColumn2(db, rename2);
     }
-    return { schema: readSqlite(db), steps };
+    return { schema, renamed: renames.length === 0 ? schema : readSqlite(db), steps };
   } finally {
     db.close();
   }
@@ -38148,15 +38155,19 @@ var readTriggers2 = (db) => db.prepare("SELECT name, tbl_name, sql FROM sqlite_s
 // src/schema/load.ts
 var LOADERS = {
   [DIALECT.SQLITE]: loadSqlite,
-  [DIALECT.POSTGRES]: async (files, renames, touched) => ({
-    schema: await loadPostgres(files, renames),
+  [DIALECT.POSTGRES]: async (files, touched, findRenames) => ({
+    ...await loadPostgres(files, findRenames),
     steps: await findPostgresRenames(files, touched)
   })
 };
-var loadSchema = async (dialect, files, renames = []) => (await LOADERS[dialect](files, renames, /* @__PURE__ */ new Set())).schema;
+var loadSchema = async (dialect, files) => (await LOADERS[dialect](files, /* @__PURE__ */ new Set())).schema;
 var loadMigrations = async (dialect, files, touched) => {
-  const { schema, steps } = await LOADERS[dialect](files, [], touched);
+  const { schema, steps } = await LOADERS[dialect](files, touched);
   return { schema, renames: joinRenames(steps, dialect) };
+};
+var loadRenamed = async (dialect, files, findRenames) => {
+  const { schema, renamed } = await LOADERS[dialect](files, /* @__PURE__ */ new Set(), findRenames);
+  return { schema, renamed };
 };
 
 // src/diff/keys.ts
@@ -38728,25 +38739,30 @@ var hasSameColumns = (x8, y6, names) => x8.columns.length === y6.columns.length 
 
 // src/diff/compare.ts
 var compareMigrations = async (sides, dialect) => {
-  const base = await loadSide(SIDE.BASE, sides.base, /* @__PURE__ */ new Set(), dialect);
-  if (base.kind === SIDE_LOAD.FAILED) {
-    return base.failure;
-  }
   const touched = sides.head.filter(
     (file) => !sides.base.some((old) => old.name === file.name && old.sql === file.sql)
   );
   const head = await loadSide(
     SIDE.PULL_REQUEST,
-    sides.head,
-    new Set(touched.map((file) => file.name)),
-    dialect
+    () => loadMigrations(dialect, sides.head, new Set(touched.map((file) => file.name)))
   );
   if (head.kind === SIDE_LOAD.FAILED) {
-    return head.failure;
+    const base2 = await loadSide(SIDE.BASE, () => loadSchema(dialect, sides.base));
+    return base2.kind === SIDE_LOAD.FAILED ? base2.failure : head.failure;
+  }
+  const base = await loadSide(
+    SIDE.BASE,
+    () => loadRenamed(
+      dialect,
+      sides.base,
+      (schema) => filterEffectiveRenames(head.renames, schema, head.schema).columns
+    )
+  );
+  if (base.kind === SIDE_LOAD.FAILED) {
+    return base.failure;
   }
   const renames = filterEffectiveRenames(head.renames, base.schema, head.schema);
-  const renamed = renames.columns.length === 0 ? base.schema : await loadSchema(dialect, sides.base, renames.columns);
-  const before = applyRenames(renamed, renames);
+  const before = applyRenames(base.renamed, renames);
   const after = head.schema;
   const diff = diffSchemas(before, after);
   return {
@@ -38757,11 +38773,11 @@ var compareMigrations = async (sides, dialect) => {
     risks: findRisks(diff, dialect)
   };
 };
-var loadSide = async (side, files, touched, dialect) => {
+var loadSide = async (side, load) => {
   try {
     return {
       kind: SIDE_LOAD.LOADED,
-      ...await loadMigrations(dialect, files, touched)
+      ...await load()
     };
   } catch (err2) {
     if (!(err2 instanceof MigrationError)) {
@@ -38801,11 +38817,6 @@ var LINE_FEED = 10;
 
 // src/git/git.ts
 import { execFile } from "node:child_process";
-
-// src/utils/function.ts
-var always = (value) => (..._args) => value;
-
-// src/git/git.ts
 var runGit = (cwd, args2) => new Promise((resolve2, reject) => {
   execFile(
     "git",

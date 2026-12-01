@@ -1,4 +1,5 @@
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
+import { always } from '../utils/function.ts'
 import {
   DIALECT,
   FIRST_SEQUENCE,
@@ -31,6 +32,7 @@ import { collapseWhitespace, findChecks, isLastNameQuoted, matchParen } from './
 import type {
   Column,
   ColumnRename,
+  FindRenames,
   ForeignKey,
   Index,
   IndexParts,
@@ -47,17 +49,18 @@ import type {
 type Row = Record<string, SQLOutputValue>
 
 /**
- * `renames` are column renames run after the migrations, so SQLite rewrites the
- * keys, foreign keys and indexes that use the columns (applyRenames). `steps`
- * are the table and column renames (ALTER TABLE ... RENAME TO / RENAME COLUMN)
- * in the migrations named in `touched`, in order. SQLite splits a migration
- * into statements only on the schema the migrations before it built, so the
- * renames are found while the migrations run.
+ * `steps` are the table and column renames (ALTER TABLE ... RENAME TO / RENAME
+ * COLUMN) in the migrations named in `touched`, in order. SQLite splits a
+ * migration into statements only on the schema the migrations before it built,
+ * so the renames are found while the migrations run. The column renames that
+ * `findRenames` gives for `schema` then run on the same database, so SQLite
+ * rewrites the keys, foreign keys and indexes that use the columns
+ * (applyRenames), and `renamed` is the schema read after them.
  */
 export const loadSqlite = async (
   files: readonly MigrationFile[],
-  renames: readonly ColumnRename[] = [],
   touched: ReadonlySet<string> = new Set(),
+  findRenames: FindRenames = always([]),
 ) => {
   const db = new DatabaseSync(':memory:', {
     // Match the defaults of the sqlite3 command line shell, which migrations
@@ -74,11 +77,13 @@ export const loadSqlite = async (
         throw new MigrationError(file.name, err instanceof Error ? err.message : String(err))
       }
     })
+    const schema = readSqlite(db)
+    const renames = findRenames(schema)
     for (const rename of renames) {
       renameColumn(db, rename)
     }
 
-    return { schema: readSqlite(db), steps }
+    return { schema, renamed: renames.length === 0 ? schema : readSqlite(db), steps }
   } finally {
     db.close()
   }
