@@ -100,6 +100,7 @@ export function mergeColumns(b, a, td) {
  * @property {ReturnType<typeof keyLabels>|null} lb  Key labels before.
  * @property {ReturnType<typeof keyLabels>|null} la  Key labels after.
  * @property {string} id
+ * @property {number} labels  Counter for the name nodes of this table's changed relationships.
  */
 
 /**
@@ -134,7 +135,7 @@ export function buildDot({ before, after, diff, selected, title, edgeStyle = 'or
     const lb = b ? keyLabels(b) : null;
     const la = a ? keyLabels(a) : null;
     const rows = mergeColumns(b, a, td);
-    nodes.set(key, { b, a, td, rows, lb, la, visible: visibleRows(rows, lb, la, collapse), id: `t${i}` });
+    nodes.set(key, { b, a, td, rows, lb, la, visible: visibleRows(rows, lb, la, collapse), id: `t${i}`, labels: 0 });
   });
 
   const ortho = edgeStyle === 'ortho';
@@ -211,16 +212,21 @@ function edge(nodes, schema, child, table, fk, status, ortho) {
     from += port(child, fk.columns[0], 'e');
     to += port(parent, fk.refColumns[0], 'w');
   }
-  const attrs = [`arrowtail=${SYMBOLS[ends.child]}`, `arrowhead=${SYMBOLS[ends.parent]}`];
-  if (status) {
-    const color = COLORS[status].line;
-    attrs.push(`color="${color}"`, 'penwidth=2.2');
-    if (status === 'removed') attrs.push('style=dashed');
-    // A plain label, also with ortho: Graphviz then reserves room for it in the
-    // layout (with a warning), whereas an xlabel can end up under a box.
-    attrs.push(`label=<${edgeLabel(fk, color)}>`);
+  if (!status) {
+    return `  ${from} -> ${to} [arrowtail=${SYMBOLS[ends.child]}, arrowhead=${SYMBOLS[ends.parent]}];`;
   }
-  return `  ${from} -> ${to} [${attrs.join(', ')}];`;
+  // A changed relationship is drawn through a small node that holds its name.
+  // Graphviz places nodes so they never overlap, whereas edge labels (and
+  // xlabels) can end up under a box with ortho lines and rankdir=LR. The line
+  // passes behind the name's white background.
+  const color = COLORS[status].line;
+  const style = [`color="${color}"`, 'penwidth=2.2', ...(status === 'removed' ? ['style=dashed'] : [])].join(', ');
+  const label = `${child.id}_${status === 'removed' ? 'r' : 'a'}${child.labels++}`;
+  return [
+    `  ${label} [shape=plain, label=<${edgeLabel(fk, color)}>];`,
+    `  ${from} -> ${label} [arrowtail=${SYMBOLS[ends.child]}, arrowhead=none, ${style}];`,
+    `  ${label} -> ${to} [arrowtail=none, arrowhead=${SYMBOLS[ends.parent]}, ${style}];`,
+  ].join('\n');
 }
 
 /**

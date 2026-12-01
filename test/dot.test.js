@@ -103,27 +103,39 @@ test('large tables collapse unchanged non-key columns', () => {
   assert.ok(!all.includes('unchanged column'));
 });
 
-test('lines: changed ones twice (old dashed red, new green) with a label; never yellow', () => {
+test('lines: changed ones twice (old dashed red, new green) through a name node; never yellow', () => {
   const books = nodeId(DOT, 'books');
   const [pubs, imprints, authors] = ['publishers', 'imprints', 'authors'].map((t) => nodeId(DOT, t));
-  const lines = edges(DOT);
-  const find = (from, to) => lines.filter((l) => l.startsWith(`  ${from} -> ${to} `));
-  assert.match(find(books, pubs)[0], new RegExp(`color="${COLORS.removed.line}".*style=dashed.*label=<.*pub_id → publishers`));
-  assert.match(find(books, imprints)[0], new RegExp(`color="${COLORS.added.line}".*label=<.*pub_id → imprints`));
-  // ON DELETE changed: drawn twice.
-  assert.equal(find(books, authors).length, 2);
-  assert.match(find(books, authors)[1], /ON DELETE CASCADE/);
+  const lines = DOT.split('\n');
+  /** The name node between two tables, and the line that ends at the parent. */
+  const via = (from, to) =>
+    lines
+      .filter((l) => new RegExp(`^  ${from}(:\\S+)? -> (${from}_[ar]\\d+) `).test(l))
+      .map((l) => l.match(/-> (\S+) /)[1])
+      .filter((n) => lines.some((l) => new RegExp(`^  ${n} -> ${to}(:\\S+)? `).test(l)))
+      .map((n) => ({ node: lines.find((l) => l.startsWith(`  ${n} [shape=plain`)), last: lines.find((l) => l.startsWith(`  ${n} -> `)) }));
+  const [old] = via(books, pubs);
+  assert.match(old.node, /pub_id → publishers/);
+  assert.match(old.last, new RegExp(`arrowtail=none, arrowhead=teeodot, color="${COLORS.removed.line}", penwidth=2.2, style=dashed`));
+  const [neu] = via(books, imprints);
+  assert.match(neu.node, /pub_id → imprints/);
+  assert.match(neu.last, new RegExp(`color="${COLORS.added.line}"`));
+  // ON DELETE changed: drawn twice, the new one named with its action.
+  const both = via(books, authors);
+  assert.equal(both.length, 2);
+  assert.ok(both.some((x) => /ON DELETE CASCADE/.test(x.node)));
   assert.ok(!DOT.includes(COLORS.changed.line));
-  // Unchanged lines have no label and the muted default colour.
-  assert.ok(lines.every((l) => l.includes('color=') === l.includes('label=')));
+  // Unchanged lines go straight between tables, muted and unnamed.
+  assert.ok(edges(DOT).filter((l) => !l.includes('color=')).every((l) => /^  t\d+ -> t\d+ \[arrowtail=\w+, arrowhead=\w+\];$/.test(l)));
 });
 
 test('ortho lines connect boxes; curved lines connect rows', () => {
   assert.match(DOT, /splines=ortho/);
-  assert.ok(edges(DOT).every((l) => /^  t\d+ -> t\d+ \[/.test(l)));
+  assert.ok(edges(DOT).every((l) => /^  t\d+(_[ar]\d+)? -> t\d+(_[ar]\d+)? \[/.test(l)), 'no ports');
   const curved = buildDot({ before: BEFORE, after: AFTER, diff: DIFF, selected: ALL, title: 'T', edgeStyle: 'curved' });
   assert.match(curved, /splines=spline/);
-  assert.ok(edges(curved).every((l) => /^  t\d+:"c\d+e":e -> t\d+:"c\d+w":w \[/.test(l)));
+  assert.ok(edges(curved).every((l) => /^  t\d+(:"c\d+e":e|_[ar]\d+) -> t\d+(:"c\d+w":w|_[ar]\d+) \[/.test(l)), 'rows to rows, through name nodes');
+  assert.ok(edges(curved).some((l) => /^  t\d+:"c\d+e":e -> t\d+_a\d+ /.test(l)));
 });
 
 test('lines go behind boxes; no legend', () => {
@@ -133,8 +145,9 @@ test('lines go behind boxes; no legend', () => {
 });
 
 test('crow\'s foot ends follow NOT NULL and uniqueness', () => {
-  const line = edges(DOT).find((l) => l.startsWith(`  ${nodeId(DOT, 'fresh')} -> `));
-  assert.match(line, /arrowtail=teeodot, arrowhead=teetee/);
+  const fresh = nodeId(DOT, 'fresh');
+  assert.match(edges(DOT).find((l) => l.startsWith(`  ${fresh} -> `)), /arrowtail=teeodot, arrowhead=none/);
+  assert.match(edges(DOT).find((l) => l.startsWith(`  ${fresh}_a0 -> `)), /arrowtail=none, arrowhead=teetee/);
 });
 
 test('only selected tables and edges between them are drawn', () => {
