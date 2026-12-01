@@ -375,5 +375,16 @@ describe('buildDot', () => {
         'DEFAULT unixepoch(&#39;subsec... → &#39;a-very-long-lite...',
       )
     })
+
+    it('cuts a default by code points, never inside a surrogate pair', async () => {
+      const text = await drawTable(
+        'CREATE TABLE t (id INTEGER PRIMARY KEY);',
+        `CREATE TABLE t (id INTEGER PRIMARY KEY, c TEXT DEFAULT '${'a'.repeat(15)}😀😀😀😀😀');`,
+      )
+      const row = findRow(text, 't', 'c')
+
+      expect(row).toMatch(new RegExp(`&#39;${'a'.repeat(15)}😀\\.\\.\\.`))
+      expect(row).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/)
+    })
   })
 })

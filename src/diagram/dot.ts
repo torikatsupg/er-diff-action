@@ -272,8 +272,12 @@ const escapeLabel = (text: string) => {
   return escapeHtml(text).replace(CONTROL_CHARS, ' ') + ' '.repeat(wide)
 }
 
-const truncate = (text: string, max = MAX_TEXT_LENGTH) =>
-  text.length > max ? `${text.slice(0, max - ELLIPSIS.length)}${ELLIPSIS}` : text
+// Cut by code points: slicing UTF-16 units could leave half of a surrogate pair.
+const truncate = (text: string, max = MAX_TEXT_LENGTH) => {
+  const chars = [...text]
+
+  return chars.length > max ? `${chars.slice(0, max - ELLIPSIS.length).join('')}${ELLIPSIS}` : text
+}
 
 const listActions = (fk: ForeignKey) => [
   ...(fk.onDelete === ACTION.NO_ACTION ? [] : [`ON DELETE ${fk.onDelete}`]),
