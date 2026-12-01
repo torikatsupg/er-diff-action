@@ -43,7 +43,8 @@ export const LEGACY_FORMAT = 1
 
 export const MARKER_PREFIX = 'er-diff-action'
 
-export const MARKER_ID = /^[A-Za-z0-9._-]{1,64}$/
+// The id goes into an image ref's name, and a git ref name cannot contain "..".
+export const MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/
 export const MARKER_KEY = /^[0-9a-f]{64}$/
 export const MARKER_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
 export const MARKER_COMMENT = /<!-- er-diff-action ((?:[a-z-]+=[^\s=]+ ?){1,8})-->/g

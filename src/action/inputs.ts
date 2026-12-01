@@ -13,7 +13,9 @@ export const readInputs = (): Inputs => {
   }
   const id = core.getInput('id') || INPUT_DEFAULT.ID
   if (!MARKER_ID.test(id)) {
-    throw new Error('id may only contain letters, digits, ".", "_" and "-".')
+    throw new Error(
+      'id may only contain letters, digits, ".", "_" and "-", and must not contain "..".',
+    )
   }
 
   return {

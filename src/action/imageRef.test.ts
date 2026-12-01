@@ -168,6 +168,15 @@ describe('publishImage', () => {
     },
   )
 
+  it('image-ref/AC-18 refuses an id with "..", which a git ref name cannot contain', async () => {
+    const repo = createFakeRepo()
+
+    await expect(
+      publishImage(repo.octokit, TARGET, { ...image(100), id: 'a..b' }, NOW),
+    ).rejects.toThrow('Invalid image ref name')
+    expect(repo.names()).toEqual([])
+  })
+
   it('rethrows errors that are not HTTP errors', async () => {
     const repo = createFakeRepo()
     repo.git.createBlob = async () => {
