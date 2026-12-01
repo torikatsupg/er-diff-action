@@ -32747,6 +32747,17 @@ function getMultilineInput(name2, options) {
   }
   return inputs.map((input) => input.trim());
 }
+function getBooleanInput(name2, options) {
+  const trueValue = ["true", "True", "TRUE"];
+  const falseValue = ["false", "False", "FALSE"];
+  const val = getInput(name2, options);
+  if (trueValue.includes(val))
+    return true;
+  if (falseValue.includes(val))
+    return false;
+  throw new TypeError(`Input does not meet YAML 1.2 "Core Schema" specification: ${name2}
+Support boolean input list: \`true | True | TRUE | false | False | FALSE\``);
+}
 function setOutput(name2, value) {
   const filePath = process.env["GITHUB_OUTPUT"] || "";
   if (filePath) {
@@ -36944,12 +36955,7 @@ function getOctokit(token, options, ...additionalPlugins) {
 var INPUT_DEFAULT = {
   ID: "default",
   MAX_TABLES: "40",
-  MAX_PIXELS: "40000000",
   RETENTION_DAYS: "7"
-};
-var BOOLEAN_INPUT = {
-  TRUE: "true",
-  FALSE: "false"
 };
 var COMMENT_PAGE_SIZE = 100;
 var USER_TYPE = {
@@ -37058,11 +37064,6 @@ var RISK_OVERHEAD = 30;
 var SHORT_SHA_LENGTH = 7;
 var MAX_ERROR_DETAIL = 4e3;
 var MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g;
-var AMPERSAND = /&/g;
-var LESS_THAN = /</g;
-var GREATER_THAN = />/g;
-var DOUBLE_QUOTE = /"/g;
-var AT_SIGN = /@/g;
 var BACKTICK = /`/g;
 var LINE_BREAKS = /[\r\n]+/g;
 var NOT_FOUND = -1;
@@ -37244,26 +37245,6 @@ var SCOPE = {
   RELATED: "related",
   ALL: "all"
 };
-var EDGE_STYLE = {
-  ORTHO: "ortho",
-  CURVED: "curved"
-};
-var DIRECTION = {
-  VERTICAL: "vertical",
-  HORIZONTAL: "horizontal"
-};
-var RANKDIR = {
-  [DIRECTION.VERTICAL]: "TB",
-  [DIRECTION.HORIZONTAL]: "LR"
-};
-var SPLINES = {
-  [EDGE_STYLE.ORTHO]: "ortho",
-  [EDGE_STYLE.CURVED]: "spline"
-};
-var PORT_SIDE = {
-  EAST: "e",
-  WEST: "w"
-};
 var COLORS = {
   [STATUS.REMOVED]: {
     fill: "#ffd7d5",
@@ -37293,6 +37274,7 @@ var HEADER = "#dde3ea";
 var FONT = "Helvetica";
 var MAX_TEXT_LENGTH = 80;
 var ELLIPSIS = "...";
+var MAX_PIXELS = 4e7;
 var COLLAPSE_ABOVE = 8;
 var MIN_COLLAPSED = 2;
 var SCALE = 1.5;
@@ -37309,51 +37291,11 @@ var SVG_SIZE = /<svg[^>]*\swidth="([\d.]+)pt"[^>]*\sheight="([\d.]+)pt"/;
 var SVG_FONT_SIZE = /font-size="([\d.]+)"/g;
 var NON_ASCII2 = /[\u0080-\uffff]/g;
 var CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
-var HTML_SPECIAL_CHAR = /[&<>"']/g;
-var HTML_ESCAPE = /* @__PURE__ */ new Map([
-  ["&", "&amp;"],
-  ["<", "&lt;"],
-  [">", "&gt;"],
-  ['"', "&quot;"],
-  ["'", "&#39;"]
-]);
 var DOT_SPECIAL_CHAR = /[\\"]/g;
 var DOT_ESCAPE = /* @__PURE__ */ new Map([
   ["\\", "\\\\"],
   ['"', '\\"']
 ]);
-
-// src/git/const.ts
-var OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
-var MAX_BUFFER = 256 * 1024 * 1024;
-var GIT_OBJECT_TYPE = {
-  BLOB: "blob"
-};
-var GIT_FILE_MODE = {
-  SYMLINK: "120000"
-};
-var ORDER = {
-  NUMERIC: "numeric",
-  LEXICAL: "lexical"
-};
-var PATH_SEPARATOR = "/";
-var GLOB_CHAR = {
-  STAR: "*",
-  QUESTION: "?",
-  OPEN_BRACKET: "[",
-  CLOSE_BRACKET: "]",
-  OPEN_BRACE: "{",
-  CLOSE_BRACE: "}",
-  COMMA: ",",
-  SLASH: PATH_SEPARATOR
-};
-var BACKSLASH = /\\/g;
-var LEADING_DOT_SLASH = /^\.\//;
-var LEADING_SLASH = /^\//;
-var REGEXP_SPECIAL_CHAR = /[.+^$()|\\/]/g;
-var NEGATED_CLASS = /^!/;
-var DIGIT_OR_NON_DIGIT_RUN = /(\d+)|(\D+)/g;
-var STARTS_WITH_DIGIT = /^\d/;
 
 // src/schema/const.ts
 var DIALECT = {
@@ -37486,20 +37428,16 @@ var readInputs = () => {
     dialect: readChoice("dialect", DIALECT, DIALECT.SQLITE),
     include,
     exclude: readList("exclude"),
-    order: readChoice("order", ORDER, ORDER.NUMERIC),
     scope: readChoice("scope", SCOPE, SCOPE.RELATED),
     maxTables: readPositive("max-tables", INPUT_DEFAULT.MAX_TABLES),
-    maxPixels: readPositive("max-pixels", INPUT_DEFAULT.MAX_PIXELS),
     retentionDays: readPositive("retention-days", INPUT_DEFAULT.RETENTION_DAYS),
-    edgeStyle: readChoice("edge-style", EDGE_STYLE, EDGE_STYLE.ORTHO),
-    direction: readChoice("direction", DIRECTION, DIRECTION.VERTICAL),
-    collapse: readChoice("collapse-columns", BOOLEAN_INPUT, BOOLEAN_INPUT.TRUE) === BOOLEAN_INPUT.TRUE,
+    collapse: getBooleanInput("collapse-columns"),
     id,
     token: getInput("github-token", { required: true })
   };
 };
-var readChoice = (name2, choices, fallback) => {
-  const value = getInput(name2) || fallback;
+var readChoice = (name2, choices, fallback) => pickChoice(name2, choices, getInput(name2) || fallback);
+var pickChoice = (name2, choices, value) => {
   const choice = Object.values(choices).find((candidate) => candidate === value);
   if (choice === void 0) {
     throw new Error(`${name2} must be one of ${Object.values(choices).join(", ")} (got "${value}").`);
@@ -37515,6 +37453,20 @@ var readPositive = (name2, fallback) => {
   return number;
 };
 var readList = (name2) => getMultilineInput(name2).flatMap((line) => line.split(",")).map((item) => item.trim()).filter(Boolean);
+
+// src/utils/const.ts
+var HTML_SPECIAL_CHAR = /[&<>"'@]/g;
+var HTML_ESCAPE = /* @__PURE__ */ new Map([
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&#39;"],
+  ["@", "&#64;"]
+]);
+
+// src/utils/escapeHtml.ts
+var escapeHtml = (text) => text.replace(HTML_SPECIAL_CHAR, (char) => HTML_ESCAPE.get(char) ?? char);
 
 // src/comment/body.ts
 var buildChangesBody = ({
@@ -37604,7 +37556,7 @@ var describeImage = (image, imageFailure, omittedReason) => {
 };
 var embedImage = ({ url, width, height }) => {
   const scale = Math.min(1, IMAGE_BOX.WIDTH / width, IMAGE_BOX.HEIGHT / height);
-  const src = escapeAttribute(url);
+  const src = escapeHtml(url);
   return `<a href="${src}"><img src="${src}" alt="ER diagram" width="${Math.max(1, Math.round(width * scale))}" height="${Math.max(1, Math.round(height * scale))}"></a>`;
 };
 var describeImageFailure = (reason) => reason === IMAGE_FAILURE.NO_PERMISSION ? "To show the diagram here, give the workflow `contents: write` permission." : "The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.";
@@ -37628,9 +37580,7 @@ var fitList = (items, budget) => {
     used: sum(costs.slice(0, cutoff)) + lineCost(more)
   };
 };
-var escapeMarkdown = (text) => text.replace(MARKDOWN_SPECIAL_CHAR, "\\$1").replace(AMPERSAND, "&amp;").replace(LESS_THAN, "&lt;").replace(GREATER_THAN, "&gt;").replace(DOUBLE_QUOTE, "&quot;").replace(AT_SIGN, "&#64;").replace(LINE_BREAKS, " ");
-var escapeHtml = (text) => text.replace(AMPERSAND, "&amp;").replace(LESS_THAN, "&lt;").replace(GREATER_THAN, "&gt;").replace(AT_SIGN, "&#64;");
-var escapeAttribute = (text) => escapeHtml(text).replace(DOUBLE_QUOTE, "&quot;");
+var escapeMarkdown = (text) => escapeHtml(text.replace(MARKDOWN_SPECIAL_CHAR, "\\$1")).replace(LINE_BREAKS, " ");
 var escapeCode = (text) => text.replace(BACKTICK, "'").replace(LINE_BREAKS, " ");
 
 // src/comment/marker.ts
@@ -37793,38 +37743,23 @@ var labelGroups = (prefix, items, listColumns) => {
 var listMarks = (group) => group.columns.map((column) => ({ column, label: group.label }));
 
 // src/diagram/dot.ts
-var buildDot = ({
-  before,
-  after,
-  diff,
-  selected,
-  title,
-  edgeStyle,
-  direction,
-  collapse,
-  lineLabels = false
-}) => {
+var buildDot = ({ before, after, diff, selected, title, collapse }) => {
   useDialect(after.dialect);
   const nodes = buildNodes(before, after, diff.tables, selected, collapse);
   const nodeList = [...nodes.values()];
-  const options = {
-    isOrtho: edgeStyle === EDGE_STYLE.ORTHO,
-    isVertical: direction === DIRECTION.VERTICAL,
-    hasLineLabels: lineLabels
-  };
   const plans = nodeList.flatMap((node) => planEdges(node, before, after));
   const unchanged = plans.filter((plan) => plan.status === void 0);
   const changed = plans.filter((plan) => plan.status !== void 0);
   const lines = [
     "digraph er {",
-    `  graph [rankdir=${RANKDIR[direction]}, splines=${SPLINES[edgeStyle]}, outputorder=edgesfirst, forcelabels=true, nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, label="${escapeDotString(title)}"];`,
+    `  graph [rankdir=TB, splines=ortho, outputorder=edgesfirst, forcelabels=true, nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, label="${escapeDotString(title)}"];`,
     `  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`,
     `  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2, fontname="${FONT}"];`,
     ...nodeList.map((node) => `  ${node.id} [label=<${drawTable(node)}>];`),
     ...nodes.size === 0 ? [
       `  empty [shape=box, style="rounded,dashed", color="${MUTED.border}", label="(no tables)"];`
     ] : [],
-    ...[...unchanged, ...changed].flatMap((plan) => drawEdge(plan, nodes, options) ?? []),
+    ...[...unchanged, ...changed].flatMap((plan) => drawEdge(plan, nodes) ?? []),
     "}"
   ];
   return `${lines.join("\n")}
@@ -37860,8 +37795,7 @@ var buildNodes = (before, after, tableDiffs, selected, collapse) => {
             visible: listVisibleRows(rows, labelsBefore, labelsAfter, collapse),
             labelsBefore,
             labelsAfter,
-            id: `t${i2}`,
-            lineLabelCount: 0
+            id: `t${i2}`
           }
         ]
       ];
@@ -37929,8 +37863,7 @@ var planRemovedEdges = (child, table, schema) => (child.diff?.relations.removed 
     schema,
     table,
     fk,
-    status: STATUS.REMOVED,
-    what: []
+    status: STATUS.REMOVED
   })
 );
 var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
@@ -37941,8 +37874,7 @@ var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
       schema,
       table,
       fk,
-      status: STATUS.CHANGED,
-      what: change.what
+      status: STATUS.CHANGED
     };
   }
   const isAdded = child.diff?.relations.added.includes(fk);
@@ -37951,54 +37883,31 @@ var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
     schema,
     table,
     fk,
-    status: isAdded ? STATUS.ADDED : void 0,
-    what: []
+    status: isAdded ? STATUS.ADDED : void 0
   };
 });
-var drawEdge = ({ child, schema, table, fk, status, what }, nodes, { isOrtho, isVertical, hasLineLabels }) => {
+var drawEdge = ({ child, schema, table, fk, status }, nodes) => {
   const parentTable = findTable(schema.tables, fk.refTable);
   const parent = parentTable && nodes.get(nameKey(parentTable.name));
   if (!parent) {
     return null;
   }
   const ends = deriveRelationEnds(table, fk);
-  const isRowToRow = !isOrtho && !isVertical;
-  const from = isRowToRow ? `${child.id}${drawPort(child, fk.columns[0], PORT_SIDE.EAST)}` : child.id;
-  const to = isRowToRow ? `${parent.id}${drawPort(parent, fk.refColumns[0], PORT_SIDE.WEST)}` : parent.id;
   const tail = `arrowtail=${SYMBOL[ends.child]}`;
   const head = `arrowhead=${SYMBOL[ends.parent]}`;
   if (!status) {
-    return `  ${from} -> ${to} [${tail}, ${head}];`;
+    return `  ${child.id} -> ${parent.id} [${tail}, ${head}];`;
   }
-  const color = COLORS[status].line;
   const style = [
-    `color="${color}"`,
+    `color="${COLORS[status].line}"`,
     "penwidth=2.2",
     ...status === STATUS.REMOVED ? ["style=dashed"] : []
   ].join(", ");
-  if (!hasLineLabels) {
-    return `  ${from} -> ${to} [${tail}, ${head}, ${style}];`;
-  }
-  const label = `${child.id}_${status.charAt(0)}${child.lineLabelCount}`;
-  child.lineLabelCount += 1;
-  const details = status === STATUS.CHANGED ? what : listActions(fk);
-  return [
-    `  ${label} [shape=plain, label=<${drawEdgeLabel(fk, color, details)}>];`,
-    `  ${from} -> ${label} [${tail}, arrowhead=none, ${style}];`,
-    `  ${label} -> ${to} [arrowtail=none, ${head}, ${style}];`
-  ].join("\n");
+  return `  ${child.id} -> ${parent.id} [${tail}, ${head}, ${style}];`;
 };
-var drawPort = (node, column, side) => {
-  const index = node.rows.findIndex((row) => isSameName(row.name, column ?? ""));
-  return index >= 0 && node.visible.has(index) ? `:"c${index}${side}":${side}` : "";
-};
-var drawEdgeLabel = (fk, color, details) => {
-  const text = [`${fk.columns.join(", ")} \u2192 ${fk.refTable}`, ...details].map((line) => escapeHtml2(truncate(line))).join("<BR/>");
-  return `<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white"><TR><TD><FONT POINT-SIZE="9" COLOR="${color}">${text}</FONT></TD></TR></TABLE>`;
-};
-var escapeHtml2 = (text) => {
+var escapeLabel = (text) => {
   const wide = (text.match(NON_ASCII2) ?? []).length;
-  return text.replace(HTML_SPECIAL_CHAR, (char) => HTML_ESCAPE.get(char) ?? char).replace(CONTROL_CHARS, " ") + " ".repeat(wide);
+  return escapeHtml(text).replace(CONTROL_CHARS, " ") + " ".repeat(wide);
 };
 var truncate = (text) => text.length > MAX_TEXT_LENGTH ? `${text.slice(0, MAX_TEXT_LENGTH - ELLIPSIS.length)}${ELLIPSIS}` : text;
 var listActions = (fk) => [
@@ -38015,7 +37924,7 @@ var drawTable = (node) => {
   const title = diff?.renamedFrom ? `${diff.renamedFrom} \u2192 ${table.name}` : table.name;
   const hidden = rows.length - visible.size;
   const lines = [
-    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeHtml2(mark + title)}</B>`, diff ? TEXT : void 0)}</TD></TR>`,
+    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeLabel(mark + title)}</B>`, diff ? TEXT : void 0)}</TD></TR>`,
     ...rows.flatMap((row, i2) => visible.has(i2) ? [drawRow(node, row, i2)] : []),
     ...hidden > 0 ? [
       `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="9"><I>+${hidden} unchanged column${hidden > 1 ? "s" : ""}</I></FONT></TD></TR>`
@@ -38032,8 +37941,8 @@ var drawRow = ({ labelsBefore, labelsAfter }, row, i2) => {
   const keysBefore = row.before ? joinLabels(labelsBefore) : "";
   const keysAfter = row.after ? joinLabels(labelsAfter) : "";
   const keys = row.diff?.changed.keys && keysBefore !== keysAfter ? `${keysBefore || EMPTY_MARK} \u2192 ${keysAfter || EMPTY_MARK}` : row.after ? keysAfter : keysBefore;
-  const name2 = row.current.pk > 0 ? `<B>${escapeHtml2(row.name)}</B>` : escapeHtml2(row.name);
-  return `<TR><TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${drawFont(escapeHtml2(status ? COLORS[status].mark : ""), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(escapeHtml2(keys), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(name2, color)}</TD><TD${background} ALIGN="LEFT" PORT="c${i2}e">${drawFont(describeAttributes(row), color)}</TD></TR>`;
+  const name2 = row.current.pk > 0 ? `<B>${escapeLabel(row.name)}</B>` : escapeLabel(row.name);
+  return `<TR><TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${drawFont(escapeLabel(status ? COLORS[status].mark : ""), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(escapeLabel(keys), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(name2, color)}</TD><TD${background} ALIGN="LEFT" PORT="c${i2}e">${drawFont(describeAttributes(row), color)}</TD></TR>`;
 };
 var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
   const tableStatus = diff?.status;
@@ -38083,14 +37992,14 @@ var describeAttributes = ({ diff, before, after, current }) => {
     return [...describeType(current), ...describeDefault(current)].join(" ");
   }
   const { changed } = diff;
-  const typePart = changed.type || changed.notNull ? [escapeHtml2(`${toTypeText(before) || EMPTY_MARK} \u2192 ${toTypeText(after) || EMPTY_MARK}`)] : describeType(after);
+  const typePart = changed.type || changed.notNull ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} \u2192 ${toTypeText(after) || EMPTY_MARK}`)] : describeType(after);
   const defaultPart = changed.default ? [drawSmall(`DEFAULT ${before.default ?? EMPTY_MARK} \u2192 ${after.default ?? EMPTY_MARK}`)] : describeDefault(after);
   return [...typePart, ...defaultPart].join(" ");
 };
 var toTypeText = (column) => `${column.type}${column.notNull ? "" : "?"}`;
-var describeType = (column) => toTypeText(column) ? [escapeHtml2(toTypeText(column))] : [];
+var describeType = (column) => toTypeText(column) ? [escapeLabel(toTypeText(column))] : [];
 var describeDefault = (column) => column.default === null ? [] : [drawSmall(`DEFAULT ${column.default}`)];
-var drawSmall = (text) => `<FONT POINT-SIZE="9">${escapeHtml2(truncate(text))}</FONT>`;
+var drawSmall = (text) => `<FONT POINT-SIZE="9">${escapeLabel(truncate(text))}</FONT>`;
 var drawFont = (html, color) => !html || !color ? html : `<FONT COLOR="${color}">${html}</FONT>`;
 
 // src/diagram/render.ts
@@ -42202,6 +42111,18 @@ var hasSameColumns = (x8, y6) => x8.columns.length === y6.columns.length && x8.c
 
 // src/git/files.ts
 import { createHash } from "node:crypto";
+import { posix as posix2 } from "node:path";
+
+// src/git/const.ts
+var OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+var MAX_BUFFER = 256 * 1024 * 1024;
+var GIT_OBJECT_TYPE = {
+  BLOB: "blob"
+};
+var GIT_FILE_MODE = {
+  SYMLINK: "120000"
+};
+var LEADING_DOT_SLASH_OR_SLASH = /^(?:\.\/|\/)/;
 
 // src/git/git.ts
 import { execFile } from "node:child_process";
@@ -42247,138 +42168,17 @@ var readParents = async (cwd, commit) => {
   }
 };
 
-// src/git/glob.ts
-var globToRegExp = (pattern) => {
-  const normalized = pattern.trim().replace(BACKSLASH, "/").replace(LEADING_DOT_SLASH, "").replace(LEADING_SLASH, "");
-  let source = "";
-  let position = 0;
-  let braces = 0;
-  while (position < normalized.length) {
-    const token = readToken(normalized, position, braces);
-    source += token.source;
-    position += token.width;
-    braces = token.braces;
-  }
-  if (braces > 0) {
-    throw new Error(`Unbalanced "{" in pattern: ${pattern}`);
-  }
-  return new RegExp(`^${source}$`);
-};
-var readToken = (pattern, position, braces) => {
-  const char = pattern.charAt(position);
-  if (char === GLOB_CHAR.STAR) {
-    return readStar(pattern, position, braces);
-  }
-  if (char === GLOB_CHAR.QUESTION) {
-    return {
-      source: "[^/]",
-      width: 1,
-      braces
-    };
-  }
-  if (char === GLOB_CHAR.OPEN_BRACKET) {
-    return readCharacterClass(pattern, position, braces);
-  }
-  if (char === GLOB_CHAR.OPEN_BRACE) {
-    return {
-      source: "(?:",
-      width: 1,
-      braces: braces + 1
-    };
-  }
-  if (char === GLOB_CHAR.CLOSE_BRACE && braces > 0) {
-    return {
-      source: ")",
-      width: 1,
-      braces: braces - 1
-    };
-  }
-  if (char === GLOB_CHAR.COMMA && braces > 0) {
-    return {
-      source: "|",
-      width: 1,
-      braces
-    };
-  }
-  return {
-    source: char.replace(REGEXP_SPECIAL_CHAR, "\\$&"),
-    width: 1,
-    braces
-  };
-};
-var readStar = (pattern, position, braces) => {
-  if (pattern.charAt(position + 1) !== GLOB_CHAR.STAR) {
-    return {
-      source: "[^/]*",
-      width: 1,
-      braces
-    };
-  }
-  const hasSlash = pattern.charAt(position + 2) === GLOB_CHAR.SLASH;
-  return {
-    source: hasSlash ? "(?:.*/)?" : ".*",
-    width: hasSlash ? 3 : 2,
-    braces
-  };
-};
-var readCharacterClass = (pattern, position, braces) => {
-  const end = pattern.indexOf(GLOB_CHAR.CLOSE_BRACKET, position + 1);
-  if (end < 0) {
-    return {
-      source: "\\[",
-      width: 1,
-      braces
-    };
-  }
-  const body2 = pattern.slice(position + 1, end).replace(NEGATED_CLASS, "^").replace(BACKSLASH, "\\\\");
-  return {
-    source: `[${body2}]`,
-    width: end + 1 - position,
-    braces
-  };
-};
-
-// src/git/path.ts
-var getBaseName = (path2) => path2.slice(path2.lastIndexOf(PATH_SEPARATOR) + 1);
-
 // src/git/order.ts
-var orderFiles = (files, order) => {
-  const compareNames2 = order === ORDER.NUMERIC ? compareNumeric : compareLexical;
-  return [...files].sort(
-    (a3, b4) => compareNames2(getBaseName(a3.path), getBaseName(b4.path)) || compareLexical(a3.path, b4.path)
-  );
-};
-var compareLexical = (a3, b4) => {
-  if (a3 < b4) {
-    return -1;
-  }
-  return a3 > b4 ? 1 : 0;
-};
-var compareNumeric = (a3, b4) => {
-  const partsA = a3.match(DIGIT_OR_NON_DIGIT_RUN) ?? [];
-  const partsB = b4.match(DIGIT_OR_NON_DIGIT_RUN) ?? [];
-  const shared = Math.min(partsA.length, partsB.length);
-  for (let i2 = 0; i2 < shared; i2++) {
-    const result = compareParts(partsA[i2] ?? "", partsB[i2] ?? "");
-    if (result) {
-      return result;
-    }
-  }
-  return partsA.length - partsB.length;
-};
-var compareParts = (x8, y6) => {
-  if (x8 === y6) {
+import { posix } from "node:path";
+var collator = new Intl.Collator("en", { numeric: true });
+var orderFiles = (files) => [...files].sort(
+  (a3, b4) => collator.compare(posix.basename(a3.path), posix.basename(b4.path)) || comparePaths(a3.path, b4.path)
+);
+var comparePaths = (a3, b4) => {
+  if (a3 === b4) {
     return 0;
   }
-  if (STARTS_WITH_DIGIT.test(x8) && STARTS_WITH_DIGIT.test(y6)) {
-    const numberX = BigInt(x8);
-    const numberY = BigInt(y6);
-    if (numberX !== numberY) {
-      return numberX < numberY ? -1 : 1;
-    }
-    return x8.length < y6.length ? 1 : -1;
-  }
-  return x8 < y6 ? -1 : 1;
+  return a3 < b4 ? -1 : 1;
 };
 
 // src/git/files.ts
@@ -42396,20 +42196,19 @@ var listFiles = async (cwd, commit) => {
   }).filter((entry) => entry.type === GIT_OBJECT_TYPE.BLOB && entry.mode !== GIT_FILE_MODE.SYMLINK).map(({ path: path2, sha }) => ({ path: path2, sha }));
 };
 var selectFiles = (all, options) => {
-  const includes = options.include.map(globToRegExp);
+  const includes = options.include.map((pattern) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ""));
   const excludes = options.exclude.map((pattern) => ({
-    matcher: globToRegExp(pattern),
-    // An exclude pattern without "/" also matches the file name alone, so "*.down.sql" works anywhere.
-    isMatchedByName: !pattern.includes(PATH_SEPARATOR)
+    glob: pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ""),
+    // Decided on the pattern as written, so "./x.down.sql" is anchored to the root like "db/x.down.sql".
+    isMatchedByName: !pattern.includes(posix2.sep)
   }));
   const isExcluded = (path2) => excludes.some(
-    ({ matcher, isMatchedByName }) => matcher.test(path2) || isMatchedByName && matcher.test(getBaseName(path2))
+    ({ glob, isMatchedByName }) => posix2.matchesGlob(path2, glob) || isMatchedByName && posix2.matchesGlob(posix2.basename(path2), glob)
   );
   return orderFiles(
     all.filter(
-      (file) => includes.some((matcher) => matcher.test(file.path)) && !isExcluded(file.path)
-    ),
-    options.order
+      (file) => includes.some((glob) => posix2.matchesGlob(file.path, glob)) && !isExcluded(file.path)
+    )
   );
 };
 var readFiles = (cwd, files) => files.reduce(
@@ -43104,15 +42903,7 @@ var LOADERS = {
   [DIALECT.SQLITE]: loadSqlite,
   [DIALECT.POSTGRES]: loadPostgres
 };
-var loadSchema = async (dialect, files) => {
-  const load = Object.entries(LOADERS).find(([name2]) => name2 === dialect)?.[1];
-  if (!load) {
-    throw new Error(
-      `Unsupported dialect "${dialect}". Use one of: ${Object.keys(LOADERS).join(", ")}.`
-    );
-  }
-  return load(files);
-};
+var loadSchema = async (dialect, files) => LOADERS[dialect](files);
 
 // src/schema/renames.ts
 var findRenames = async (files, touched, dialect) => {
@@ -43292,14 +43083,12 @@ var run2 = async (assets) => {
       diff,
       selected,
       title: `PR #${pr.number}: base ${baseSha.slice(0, SHORT_SHA_LENGTH)} \u2192 merge ${headSha.slice(0, SHORT_SHA_LENGTH)} (${inputs.dialect})`,
-      edgeStyle: inputs.edgeStyle,
-      direction: inputs.direction,
       collapse: inputs.collapse
     });
     const svg = renderer.renderSvg(dot);
     const { width, height } = renderer.measurePng(svg);
-    if (width * height > inputs.maxPixels) {
-      return omit2(`it would be ${width} \xD7 ${height} pixels (max-pixels: ${inputs.maxPixels}).`);
+    if (width * height > MAX_PIXELS) {
+      return omit2(`it would be ${width} \xD7 ${height} pixels (more than ${MAX_PIXELS}).`);
     }
     const expires2 = buildExpiry(inputs.retentionDays);
     const { url, failure } = await publishImage(

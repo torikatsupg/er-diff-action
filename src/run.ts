@@ -12,6 +12,7 @@ import {
 import { FORMAT, SHORT_SHA_LENGTH, SIDE, STATE } from './comment/const.ts'
 import { buildExpiry, formatMarker, isUpToDate, parseMarker } from './comment/marker.ts'
 import type { Side } from './comment/type.ts'
+import { MAX_PIXELS } from './diagram/const.ts'
 import { buildDot } from './diagram/dot.ts'
 import { createRenderer } from './diagram/render.ts'
 import { selectTables } from './diagram/select.ts'
@@ -197,14 +198,12 @@ export const run = async (assets: RendererAssets) => {
       diff,
       selected,
       title: `PR #${pr.number}: base ${baseSha.slice(0, SHORT_SHA_LENGTH)} → merge ${headSha.slice(0, SHORT_SHA_LENGTH)} (${inputs.dialect})`,
-      edgeStyle: inputs.edgeStyle,
-      direction: inputs.direction,
       collapse: inputs.collapse,
     })
     const svg = renderer.renderSvg(dot)
     const { width, height } = renderer.measurePng(svg)
-    if (width * height > inputs.maxPixels) {
-      return omit(`it would be ${width} × ${height} pixels (max-pixels: ${inputs.maxPixels}).`)
+    if (width * height > MAX_PIXELS) {
+      return omit(`it would be ${width} × ${height} pixels (more than ${MAX_PIXELS}).`)
     }
     const expires = buildExpiry(inputs.retentionDays)
     const { url, failure } = await publishImage(

@@ -7,7 +7,7 @@ import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
 import { createEmptySchema } from '../schema/schema.ts'
 import type { Schema } from '../schema/type.ts'
-import { COLORS, DIRECTION, EDGE_STYLE, MUTED } from './const.ts'
+import { COLORS, MUTED } from './const.ts'
 import { buildDot } from './dot.ts'
 import { createRenderer } from './render.ts'
 
@@ -48,8 +48,6 @@ const draw = (options: Partial<Parameters<typeof buildDot>[0]> = {}) =>
     diff,
     selected: ALL,
     title: 'T',
-    edgeStyle: EDGE_STYLE.ORTHO,
-    direction: DIRECTION.VERTICAL,
     collapse: true,
     ...options,
   })
@@ -185,8 +183,6 @@ describe('buildDot', () => {
       diff: diffSchemas(next, next),
       selected: new Set(['users']),
       title: 'T',
-      edgeStyle: EDGE_STYLE.ORTHO,
-      direction: DIRECTION.VERTICAL,
       collapse: true,
     })
 
@@ -225,7 +221,7 @@ describe('buildDot', () => {
     expect(findEdges(books, authors ?? '')[0]).toMatch(
       new RegExp(`color="${COLORS.changed.line}", penwidth=2.2\\]`),
     )
-    // No names on lines by default.
+    // Lines carry no names.
     expect(dot).not.toContain('shape=plain, label=<<TABLE BORDER="0"')
     expect(
       listEdges(dot)
@@ -234,48 +230,10 @@ describe('buildDot', () => {
     ).toBe(true)
   })
 
-  it('names changed lines through a node when lineLabels is on', () => {
-    const text = draw({ lineLabels: true })
-    const books = findNodeId(text, 'books')
-    const lines = text.split('\n')
-    const named = lines.filter((line) =>
-      new RegExp(`^ {2}${books}_[arc]\\d+ \\[shape=plain`).test(line),
-    )
-
-    expect(named).toHaveLength(3)
-    expect(
-      named.some((line) => /author_id → authors\s*<BR\/>ON DELETE NO ACTION → CASCADE/.test(line)),
-    ).toBe(true)
-    expect(
-      lines.some((line) =>
-        new RegExp(
-          `^ {2}${books} -> ${books}_c\\d+ \\[arrowtail=crowodot, arrowhead=none, color="${COLORS.changed.line}"`,
-        ).test(line),
-      ),
-    ).toBe(true)
-  })
-
-  it('lays out vertically by default and horizontally on request', () => {
+  it('lays out vertically and connects boxes with ortho lines, not rows', () => {
     expect(dot).toMatch(/rankdir=TB/)
-    expect(draw({ direction: DIRECTION.HORIZONTAL })).toMatch(/rankdir=LR/)
-  })
-
-  it('connects boxes with ortho lines, and rows only with curved lines that run horizontally', () => {
     expect(dot).toMatch(/splines=ortho/)
-    // No ports.
     expect(listEdges(dot).every((line) => /^ {2}t\d+ -> t\d+ \[/.test(line))).toBe(true)
-
-    const vertical = draw({ edgeStyle: EDGE_STYLE.CURVED })
-
-    expect(vertical).toMatch(/splines=spline/)
-    // Vertical curves connect boxes, or they would loop around them.
-    expect(listEdges(vertical).every((line) => /^ {2}t\d+ -> t\d+ \[/.test(line))).toBe(true)
-
-    const horizontal = draw({ edgeStyle: EDGE_STYLE.CURVED, direction: DIRECTION.HORIZONTAL })
-
-    expect(
-      listEdges(horizontal).every((line) => /^ {2}t\d+:"c\d+e":e -> t\d+:"c\d+w":w \[/.test(line)),
-    ).toBe(true)
   })
 
   it('puts lines behind boxes and draws no legend', () => {
@@ -312,8 +270,6 @@ describe('buildDot', () => {
       diff: diffSchemas(empty, evil),
       selected: new Set([...evil.tables.keys()].map((key) => key.toLowerCase())),
       title: 'T "quoted" \\ title',
-      edgeStyle: EDGE_STYLE.ORTHO,
-      direction: DIRECTION.VERTICAL,
       collapse: true,
     })
 
@@ -322,6 +278,23 @@ describe('buildDot', () => {
     const renderer = await createTestRenderer()
 
     expect(renderer.renderSvg(text)).toContain('&lt;TD&gt;')
+  })
+
+  it('draws an escaped @ and apostrophe as the characters themselves', async () => {
+    const empty = createEmptySchema(DIALECT.SQLITE)
+    const next = await loadSqlite('CREATE TABLE "a@b\'s" (id INT);')
+    const text = buildDot({
+      before: empty,
+      after: next,
+      diff: diffSchemas(empty, next),
+      selected: new Set(["a@b's"]),
+      title: 'T',
+      collapse: true,
+    })
+    const renderer = await createTestRenderer()
+
+    expect(text).toContain('a&#64;b&#39;s')
+    expect(renderer.renderSvg(text)).toContain('a@b&#39;s')
   })
 
   it('adds a space per non-ASCII character to the cell text', async () => {
@@ -333,8 +306,6 @@ describe('buildDot', () => {
       diff: diffSchemas(empty, next),
       selected: new Set(['表']),
       title: 'T',
-      edgeStyle: EDGE_STYLE.ORTHO,
-      direction: DIRECTION.VERTICAL,
       collapse: true,
     })
 

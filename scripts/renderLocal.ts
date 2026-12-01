@@ -1,59 +1,46 @@
 // Draws the diff of two local migration directories, for development:
-//   node scripts/renderLocal.ts <dialect> <before-dir> <after-dir> <out-dir> [ortho|curved] [vertical|horizontal] [related|all]
+//   pnpm run render-local [--dialect sqlite|postgres] [--scope related|all] <before-dir> <after-dir> <out-dir>
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { DIRECTION, EDGE_STYLE, SCOPE } from '../src/diagram/const.ts'
+import { parseArgs } from 'node:util'
+import { pickChoice } from '../src/action/inputs.ts'
+import { SCOPE } from '../src/diagram/const.ts'
 import { buildDot } from '../src/diagram/dot.ts'
 import { createRenderer } from '../src/diagram/render.ts'
 import { selectTables } from '../src/diagram/select.ts'
 import { applyRenames, diffSchemas } from '../src/diff/diff.ts'
 import { findRisks } from '../src/diff/risk.ts'
-import { ORDER } from '../src/git/const.ts'
 import { orderFiles } from '../src/git/order.ts'
 import { DIALECT } from '../src/schema/const.ts'
 import { loadSchema } from '../src/schema/load.ts'
 import { filterEffectiveRenames, findRenames } from '../src/schema/renames.ts'
 import { createEmptySchema } from '../src/schema/schema.ts'
 
-const [dialectArg, beforeDir, afterDir, outDir, edgeStyleArg, directionArg, scopeArg] =
-  process.argv.slice(2)
-const root = path.resolve(import.meta.dirname, '..')
-
-/** The value of a const object that the argument names; an unknown name fails with the choices. */
-const pickChoice = <T extends string>(
-  name: string,
-  choices: Record<string, T>,
-  arg: string | undefined,
-  fallback: T,
-) => {
-  const value = arg ?? fallback
-  const choice = Object.values(choices).find((candidate) => candidate === value)
-  if (choice === undefined) {
-    throw new Error(`${name} must be one of ${Object.values(choices).join(', ')} (got "${value}").`)
-  }
-
-  return choice
-}
-
-const dialect = pickChoice('dialect', DIALECT, dialectArg, DIALECT.SQLITE)
-const edgeStyle = pickChoice('edge style', EDGE_STYLE, edgeStyleArg, EDGE_STYLE.ORTHO)
-const direction = pickChoice('direction', DIRECTION, directionArg, DIRECTION.VERTICAL)
-const scope = pickChoice('scope', SCOPE, scopeArg, SCOPE.RELATED)
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    dialect: { type: 'string', default: DIALECT.SQLITE },
+    scope: { type: 'string', default: SCOPE.RELATED },
+  },
+})
+const [beforeDir, afterDir, outDir] = positionals
 if (!beforeDir || !afterDir || !outDir) {
-  throw new Error('Usage: node scripts/renderLocal.ts <dialect> <before-dir> <after-dir> <out-dir>')
+  throw new Error(
+    'Usage: pnpm run render-local [--dialect <dialect>] [--scope <scope>] <before-dir> <after-dir> <out-dir>',
+  )
 }
+const dialect = pickChoice('dialect', DIALECT, values.dialect)
+const scope = pickChoice('scope', SCOPE, values.scope)
+const root = path.resolve(import.meta.dirname, '..')
 
 const listSqlNames = async (dir: string) =>
   existsSync(dir) ? (await readdir(dir)).filter((name) => name.endsWith('.sql')) : []
 
 const readMigrations = async (dir: string) =>
   Promise.all(
-    orderFiles(
-      (await listSqlNames(dir)).map((name) => ({ path: name })),
-      ORDER.NUMERIC,
-    ).map(async (file) => ({
+    orderFiles((await listSqlNames(dir)).map((name) => ({ path: name }))).map(async (file) => ({
       name: file.path,
       sql: await readFile(path.join(dir, file.path), 'utf8'),
     })),
@@ -95,8 +82,6 @@ const dot = buildDot({
   diff,
   selected: selectTables(before, after, diff, scope),
   title: `${dialect}: ${path.basename(beforeDir)} → ${path.basename(afterDir)}`,
-  edgeStyle,
-  direction,
   collapse: true,
 })
 await mkdir(outDir, { recursive: true })

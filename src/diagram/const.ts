@@ -6,33 +6,6 @@ export const SCOPE = {
   ALL: 'all',
 } as const
 
-export const EDGE_STYLE = {
-  ORTHO: 'ortho',
-  CURVED: 'curved',
-} as const
-
-export const DIRECTION = {
-  VERTICAL: 'vertical',
-  HORIZONTAL: 'horizontal',
-} as const
-
-/** Rank direction of Graphviz: referencing tables above (vertical) or left of (horizontal) the tables they reference. */
-export const RANKDIR = {
-  [DIRECTION.VERTICAL]: 'TB',
-  [DIRECTION.HORIZONTAL]: 'LR',
-} as const
-
-export const SPLINES = {
-  [EDGE_STYLE.ORTHO]: 'ortho',
-  [EDGE_STYLE.CURVED]: 'spline',
-} as const
-
-/** The side of a row a curved line leaves from or enters at. */
-export const PORT_SIDE = {
-  EAST: 'e',
-  WEST: 'w',
-} as const
-
 export const COLORS = {
   [STATUS.REMOVED]: {
     fill: '#ffd7d5',
@@ -70,6 +43,9 @@ export const FONT = 'Helvetica'
 export const MAX_TEXT_LENGTH = 80
 export const ELLIPSIS = '...'
 
+/** The diagram is left out when its PNG would have more pixels (width × height) than this. */
+export const MAX_PIXELS = 40_000_000
+
 /** Tables with more columns than this show only changed and key columns when collapsing. */
 export const COLLAPSE_ABOVE = 8
 
@@ -106,15 +82,6 @@ export const NON_ASCII = /[\u0080-\uffff]/g
 /** Control characters cannot appear in a label or a quoted DOT string. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point of this regex
 export const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
-
-export const HTML_SPECIAL_CHAR = /[&<>"']/g
-export const HTML_ESCAPE = new Map([
-  ['&', '&amp;'],
-  ['<', '&lt;'],
-  ['>', '&gt;'],
-  ['"', '&quot;'],
-  ["'", '&#39;'],
-])
 
 export const DOT_SPECIAL_CHAR = /[\\"]/g
 export const DOT_ESCAPE = new Map([
