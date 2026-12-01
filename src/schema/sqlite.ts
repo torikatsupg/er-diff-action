@@ -42,7 +42,12 @@ import type {
 type Row = Record<string, SQLOutputValue>
 
 export const loadSqlite = async (files: readonly MigrationFile[]) => {
-  const db = openDatabase()
+  const db = new DatabaseSync(':memory:', {
+    // Match the defaults of the sqlite3 command line shell, which migrations
+    // are usually written against.
+    enableForeignKeyConstraints: false,
+    enableDoubleQuotedStringLiterals: true,
+  })
 
   try {
     for (const file of files) {
@@ -68,7 +73,11 @@ export const findSqliteRenames = (
   files: readonly MigrationFile[],
   touched: ReadonlySet<string>,
 ) => {
-  const db = openDatabase()
+  // The options of loadSqlite, so the migrations read the same way again.
+  const db = new DatabaseSync(':memory:', {
+    enableForeignKeyConstraints: false,
+    enableDoubleQuotedStringLiterals: true,
+  })
 
   try {
     return files.flatMap((file) => {
@@ -90,14 +99,6 @@ export const findSqliteRenames = (
     db.close()
   }
 }
-
-const openDatabase = () =>
-  new DatabaseSync(':memory:', {
-    // Match the defaults of the sqlite3 command line shell, which migrations
-    // are usually written against.
-    enableForeignKeyConstraints: false,
-    enableDoubleQuotedStringLiterals: true,
-  })
 
 const applySql = (db: DatabaseSync, sql: string) => {
   // SQL keywords cannot be escaped, so text that never spells ATTACH or VACUUM runs whole.
