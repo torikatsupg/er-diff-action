@@ -665,7 +665,7 @@ describe('buildDot', () => {
     const findEdge = (table: string) =>
       listEdges(dot).find((line) => line.startsWith(`  ${books} -> ${findNodeId(dot, table)} `))
     const label = (name: string, color: string) =>
-      `label="${name}", fontcolor="${color}", fontsize=9`
+      `label="${name}", fontcolor="${color}", fontsize=11`
 
     expect(findEdge('publishers')).toContain(label('pub_id', COLORS.removed.line))
     expect(findEdge('imprints')).toContain(label('pub_id', COLORS.added.line))

@@ -26,6 +26,7 @@ import {
   MIN_COLLAPSED,
   MUTED,
   NON_ASCII,
+  ROW_FONT_SIZE,
   SYMBOL,
   TEXT,
 } from './const.ts'
@@ -54,7 +55,7 @@ export const buildDot = ({ before, after, diff, selected, title, collapse }: Dot
     `  graph [rankdir=TB, splines=spline, outputorder=edgesfirst, ` +
       `nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, ` +
       `label="${escapeDotString(title)}"];`,
-    `  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`,
+    `  node [shape=plain, fontname="${FONT}", fontsize=${ROW_FONT_SIZE}, fontcolor="${MUTED.text}"];`,
     `  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2, fontname="${FONT}"];`,
     ...nodeList.map((node) => `  ${node.id} [label=<${drawTable(node, names)}>];`),
     ...(nodes.size === 0
@@ -270,7 +271,7 @@ const drawEdge = (
     ...(status === STATUS.REMOVED ? ['style=dashed'] : []),
     `label="${escapeDotString(otherColumns.length > 0 ? `(${fk.columns.join(', ')})` : (column ?? ''))}"`,
     `fontcolor="${COLORS[status].line}"`,
-    'fontsize=9',
+    `fontsize=${ROW_FONT_SIZE}`,
   ].join(', ')
 
   return `  ${child.id} -> ${parent.id} [${tail}, ${head}, ${style}];`
