@@ -98,14 +98,21 @@ jobs:
         with:
           fetch-depth: 2           # the merge commit and its first parent
           persist-credentials: false
-      - uses: torikatsupg/er-diff-action@<commit SHA>
+      - uses: torikatsupg/er-diff-action@v0
         with:
           dialect: postgres
           migrations: db/migrations/*.sql
           exclude: '*.down.sql'
 ```
 
-Refer to the action by a full commit SHA (or a release tag once there is one).
+`@v0` follows the latest `v0.x.y` release. For a more secure setup, pin the
+action to a full commit SHA of a release, with the tag in a comment:
+
+```yaml
+      - uses: torikatsupg/er-diff-action@<full commit SHA> # v0.1.0
+```
+
+A tag can be moved, a commit SHA cannot. Dependabot can keep a pinned SHA up to date.
 
 The action compares the first parent of the pull request's merge commit (the
 latest base) with the merge commit, so only what the pull request brings in is
@@ -320,6 +327,13 @@ without and with `003` into two directories, and run:
 ```sh
 pnpm run render-local sqlite <before dir> <after dir> <output dir>
 ```
+
+## Contributing
+
+Bug reports, feature requests and pull requests are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for how to get started, and
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for how we work together. Report
+security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
