@@ -291,13 +291,18 @@ const diffRelations = (before: Table, after: Table, names: NameRules) => {
     }
     return !o.name && !n.name && joinColumns(o) === joinColumns(n)
   })
+  // Once its columns changed, a constraint has nothing but its table to tell it by: an
+  // unnamed one has no name, and tools such as drizzle and Prisma derive the name from
+  // the columns. So two of them to the same table cannot be told apart.
+  const isAloneToTable = (fk: ForeignKey, list: readonly ForeignKey[]) =>
+    list.every((other) => other === fk || !names.isSame(other.refTable, fk.refTable))
   const alone = pairForeignKeys(
     same.removed,
     same.added,
     (o, n) =>
       names.isSame(o.refTable, n.refTable) &&
-      isAloneToTable(o, same.removed, names) &&
-      isAloneToTable(n, same.added, names),
+      isAloneToTable(o, same.removed) &&
+      isAloneToTable(n, same.added),
   )
   const { removed, added } = alone
   const changed = [...same.pairs, ...alone.pairs].map(
@@ -361,14 +366,6 @@ const describeLine = (table: Table, fk: ForeignKey, names: NameRules) => {
 
   return `${names.toKey(line)}#${names.toKey(`${fk.columns.join(',')}>${fk.refColumns.join(',')}`)}`
 }
-
-/**
- * Once its columns changed, a constraint has nothing but its table to tell it by: an
- * unnamed one has no name, and tools such as drizzle and Prisma derive the name from
- * the columns. So two of them to the same table cannot be told apart.
- */
-const isAloneToTable = (fk: ForeignKey, list: readonly ForeignKey[], names: NameRules) =>
-  list.every((other) => other === fk || !names.isSame(other.refTable, fk.refTable))
 
 const describeRelationChanges = (
   before: Table,
