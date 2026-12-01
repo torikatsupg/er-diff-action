@@ -23,6 +23,11 @@ await build({
   logLevel: 'info',
 });
 await copyFile(path.join(path.dirname(require.resolve('@resvg/resvg-wasm')), 'index_bg.wasm'), path.join(dist, 'resvg.wasm'));
+// PGlite loads its WebAssembly and data files next to the module that imports it.
+const pglite = path.dirname(require.resolve('@electric-sql/pglite'));
+for (const f of ['pglite.wasm', 'pglite.data', 'initdb.wasm']) {
+  await copyFile(path.join(pglite, f), path.join(dist, f));
+}
 for (const f of ['LiberationSans-Regular.ttf', 'LiberationSans-Bold.ttf', 'OFL.txt']) {
   await copyFile(path.join(root, 'fonts', f), path.join(dist, 'fonts', f));
 }

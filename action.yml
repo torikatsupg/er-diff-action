@@ -1,40 +1,66 @@
 name: ER diff
-description: Comment a colored ER diagram (PNG) of SQLite migration changes on pull requests
+description: Comment a colored ER diagram (PNG) and a list of risky changes when a pull request changes SQL migrations
 author: torikatsupg
 branding:
   icon: git-pull-request
   color: green
 inputs:
-  migrations-dir:
-    description: Directory, relative to the repository root, whose .sql files are applied in name order to an empty SQLite database.
+  migrations:
+    description: File patterns (one per line or comma-separated), relative to the repository root, of the migrations to apply, e.g. db/migrations/*.sql. Supports *, **, ?, [...] and {a,b}.
     required: true
-  github-token:
-    description: Token used to read and write the pull request comment.
+  exclude:
+    description: File patterns to leave out, e.g. *.down.sql. A pattern without "/" also matches the file name alone.
     required: false
-    default: ${{ github.token }}
+    default: ''
+  dialect:
+    description: Database the migrations are written for. sqlite or postgres.
+    required: false
+    default: sqlite
+  order:
+    description: Order to apply the files in. numeric compares numbers in file names as numbers (2_x.sql before 10_x.sql); lexical compares characters.
+    required: false
+    default: numeric
   scope:
-    description: '"related" draws changed tables and the tables directly linked to them by foreign keys; "all" draws every table.'
+    description: related draws changed tables and the tables directly linked to them by foreign keys; all draws every table.
     required: false
     default: related
   max-tables:
-    description: Maximum number of tables in the diagram. Changed tables are kept first.
+    description: Leave the diagram out (keep the list of changes) when it would have more tables than this.
     required: false
     default: '40'
+  max-pixels:
+    description: Leave the diagram out when the PNG would have more pixels (width × height) than this.
+    required: false
+    default: '40000000'
   retention-days:
     description: Days to keep the PNG artifact. GitHub deletes it afterwards.
     required: false
     default: '7'
+  edge-style:
+    description: ortho draws right-angled lines between tables; curved draws curves from the referencing row to the referenced row.
+    required: false
+    default: ortho
+  collapse-columns:
+    description: In tables with many columns, show only changed and key columns and count the rest ("+12 unchanged columns"). true or false.
+    required: false
+    default: 'true'
   id:
-    description: Distinguishes comments and artifacts when the action runs more than once per pull request (for example, for two migration directories).
+    description: Distinguishes comments and artifacts when the action runs more than once per pull request (for example, for two databases).
     required: false
     default: default
+  github-token:
+    description: Token used to read and write the pull request comment.
+    required: false
+    default: ${{ github.token }}
 outputs:
   changed:
     description: '"true" when the pull request changes the schema.'
   skipped:
-    description: '"true" when the migrations were unchanged since the last comment, so nothing was drawn.'
+    description: '"true" when the comment already showed these migrations, so nothing was drawn.'
+  risky-changes:
+    description: Number of changes listed for review.
   image-url:
-    description: URL of the PNG artifact.
+    description: URL of the PNG artifact, when the diagram was drawn.
   comment-url:
     description: URL of the pull request comment, when one was written.
 runs:

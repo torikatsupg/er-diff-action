@@ -1,4 +1,4 @@
-import { eqName, sameSet } from './schema.js';
+import { eqName, sameSet } from './model.js';
 
 /**
  * Crow's foot end symbols, named by how many rows can be on that side.
@@ -29,8 +29,8 @@ export const SYMBOL_LABELS = Object.freeze({
  *   them), otherwise zero or more. A foreign key alone can never require a
  *   parent to have children, so "one or more" is not derived.
  *
- * @param {import('./schema.js').Table} table  The child (referencing) table.
- * @param {import('./schema.js').ForeignKey} fk
+ * @param {import('./model.js').Table} table  The child (referencing) table.
+ * @param {import('./model.js').ForeignKey} fk
  * @returns {{parent: keyof typeof SYMBOLS, child: keyof typeof SYMBOLS}}
  */
 export function relationEnds(table, fk) {

@@ -1,6 +1,6 @@
 import { relationEnds, SYMBOLS } from './cardinality.js';
-import { columnKeys } from './diff.js';
-import { eqName, findTable } from './schema.js';
+import { keyLabels } from './keys.js';
+import { eqName, findTable } from './model.js';
 
 export const COLORS = Object.freeze({
   removed: { fill: '#ffd7d5', line: '#cf222e', mark: '-' },
@@ -13,31 +13,29 @@ const TEXT = '#1f2328';
 const BORDER = '#57606a';
 const HEADER = '#dde3ea';
 const FONT = 'Helvetica'; // Rendered with Liberation Sans, which has the same metrics.
-const MAX_DEFAULT_LENGTH = 24;
+const MAX_TEXT = 40;
+/** Tables with more columns than this show only changed and key columns when collapsing. */
+export const COLLAPSE_ABOVE = 8;
+const NONE = '—';
 
 /**
- * Escapes text for a Graphviz HTML-like label.
+ * Escapes text for a Graphviz HTML-like label. Graphviz has no width for
+ * characters outside ASCII and counts each as a space, so a space is added
+ * for each of them to keep the cell wide enough.
  * @param {string} text
  */
 export function escapeHtml(text) {
-  return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-    .replace(/[\u0000-\u001f\u007f]/g, ' ');
-}
-
-/**
- * Like escapeHtml, for "old → new" text. Graphviz has no width for "→" and
- * counts it as a space, so a space per arrow is added at the end to keep the
- * cell wide enough.
- * @param {string} text
- */
-function escapeChange(text) {
-  const arrows = (String(text).match(/→/g) ?? []).length;
-  return escapeHtml(text) + ' '.repeat(arrows);
+  const s = String(text);
+  const wide = (s.match(/[^\x00-\x7f]/g) ?? []).length;
+  return (
+    s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+      .replace(/[\u0000-\u001f\u007f]/g, ' ') + ' '.repeat(wide)
+  );
 }
 
 /**
@@ -54,25 +52,26 @@ export function escapeDotString(text) {
 /**
  * @typedef {object} Row
  * @property {string} name
- * @property {import('./diff.js').Status|undefined} status
- * @property {import('./schema.js').Column|null} before
- * @property {import('./schema.js').Column|null} after
+ * @property {import('./diff.js').ColumnDiff|undefined} diff
+ * @property {import('./model.js').Column|null} before
+ * @property {import('./model.js').Column|null} after
  */
 
 /**
  * Merges the columns of both versions of a table: the new order, with removed
  * columns kept next to the column they followed before.
  *
- * @param {import('./schema.js').Table|undefined} b
- * @param {import('./schema.js').Table|undefined} a
+ * @param {import('./model.js').Table|undefined} b
+ * @param {import('./model.js').Table|undefined} a
  * @param {import('./diff.js').TableDiff|undefined} td
  * @returns {Row[]}
  */
 export function mergeColumns(b, a, td) {
+  const get = (name) => td?.columns.get(name.toLowerCase());
   /** @type {Row[]} */
   const rows = (a ?? b).columns.map((c) => ({
     name: c.name,
-    status: td?.columns.get(c.name.toLowerCase()),
+    diff: get(c.name),
     before: b?.columns.find((x) => eqName(x.name, c.name)) ?? null,
     after: a?.columns.find((x) => eqName(x.name, c.name)) ?? null,
   }));
@@ -84,7 +83,7 @@ export function mergeColumns(b, a, td) {
         prev = i;
         continue;
       }
-      rows.splice(prev + 1, 0, { name: c.name, status: 'removed', before: c, after: null });
+      rows.splice(prev + 1, 0, { name: c.name, diff: get(c.name), before: c, after: null });
       prev += 1;
     }
   }
@@ -92,19 +91,34 @@ export function mergeColumns(b, a, td) {
 }
 
 /**
+ * @typedef {object} Node
+ * @property {import('./model.js').Table|undefined} b
+ * @property {import('./model.js').Table|undefined} a
+ * @property {import('./diff.js').TableDiff|undefined} td
+ * @property {Row[]} rows
+ * @property {Set<number>} visible  Indexes of the rows drawn.
+ * @property {ReturnType<typeof keyLabels>|null} lb  Key labels before.
+ * @property {ReturnType<typeof keyLabels>|null} la  Key labels after.
+ * @property {string} id
+ */
+
+/**
  * Builds the DOT source of one diagram that overlays the schema before and
- * after the change.
+ * after the change, in crow's foot notation: lines connect tables and show
+ * the cardinality; the PK / FK / UQ / IX markers in the boxes show which
+ * columns take part.
  *
  * @param {object} args
- * @param {import('./schema.js').Schema} args.before
- * @param {import('./schema.js').Schema} args.after
+ * @param {import('./model.js').Schema} args.before
+ * @param {import('./model.js').Schema} args.after
  * @param {import('./diff.js').SchemaDiff} args.diff
  * @param {Set<string>} args.selected   Lower-cased names of the tables to draw.
  * @param {string} args.title
- * @param {number} [args.omitted]       Number of tables left out by the limit.
+ * @param {'ortho'|'curved'} [args.edgeStyle]
+ * @param {boolean} [args.collapse]     Hide unchanged non-key columns of large tables.
  * @returns {string}
  */
-export function buildDot({ before, after, diff, selected, title, omitted = 0 }) {
+export function buildDot({ before, after, diff, selected, title, edgeStyle = 'ortho', collapse = true }) {
   /** @type {Map<string, Node>} */
   const nodes = new Map();
   const names = new Map();
@@ -117,35 +131,38 @@ export function buildDot({ before, after, diff, selected, title, omitted = 0 }) 
     const b = findTable(before.tables, names.get(key));
     const a = findTable(after.tables, names.get(key));
     const td = diff.tables.get(key);
-    nodes.set(key, { b, a, td, rows: mergeColumns(b, a, td), id: `t${i}` });
+    const lb = b ? keyLabels(b) : null;
+    const la = a ? keyLabels(a) : null;
+    const rows = mergeColumns(b, a, td);
+    nodes.set(key, { b, a, td, rows, lb, la, visible: visibleRows(rows, lb, la, collapse), id: `t${i}` });
   });
 
+  const ortho = edgeStyle === 'ortho';
   const lines = [];
   lines.push('digraph er {');
-  let label = title;
-  if (omitted > 0) label += `\n(${omitted} more table${omitted === 1 ? '' : 's'} not shown)`;
   lines.push(
-    `  graph [rankdir=LR, fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, ` +
-      `nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", label="${escapeDotString(label)}"];`,
+    `  graph [rankdir=LR, splines=${ortho ? 'ortho' : 'spline'}, outputorder=edgesfirst, forcelabels=true, ` +
+      `nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, ` +
+      `label="${escapeDotString(title)}"];`,
   );
   lines.push(`  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`);
-  lines.push(`  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2];`);
+  lines.push(`  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2, fontname="${FONT}"];`);
 
   for (const n of nodes.values()) lines.push(`  ${n.id} [label=<${tableLabel(n)}>];`);
   if (nodes.size === 0) {
     lines.push(`  empty [shape=box, style="rounded,dashed", color="${MUTED.border}", label="(no tables)"];`);
   }
 
-  // Unchanged relationships first, so changed ones are drawn on top.
+  // Unchanged relationships first; with outputorder=edgesfirst all lines go behind the boxes.
   const unchanged = [];
   const changed = [];
   for (const n of nodes.values()) {
     const removed = n.td?.relations.removed ?? [];
     const added = n.td?.relations.added ?? [];
-    for (const fk of removed) changed.push(edge(nodes, before, n, n.b, fk, 'removed'));
+    for (const fk of removed) changed.push(edge(nodes, before, n, n.b, fk, 'removed', ortho));
     for (const fk of n.a?.foreignKeys ?? []) {
       const status = added.includes(fk) ? 'added' : undefined;
-      (status ? changed : unchanged).push(edge(nodes, after, n, n.a, fk, status));
+      (status ? changed : unchanged).push(edge(nodes, after, n, n.a, fk, status, ortho));
     }
   }
   lines.push(...unchanged.filter(Boolean), ...changed.filter(Boolean));
@@ -154,51 +171,92 @@ export function buildDot({ before, after, diff, selected, title, omitted = 0 }) 
 }
 
 /**
- * @typedef {object} Node
- * @property {import('./schema.js').Table|undefined} b
- * @property {import('./schema.js').Table|undefined} a
- * @property {import('./diff.js').TableDiff|undefined} td
- * @property {Row[]} rows
- * @property {string} id
+ * @param {Row[]} rows
+ * @param {ReturnType<typeof keyLabels>|null} lb
+ * @param {ReturnType<typeof keyLabels>|null} la
+ * @param {boolean} collapse
  */
+function visibleRows(rows, lb, la, collapse) {
+  const all = new Set(rows.map((_, i) => i));
+  if (!collapse || rows.length <= COLLAPSE_ABOVE) return all;
+  const isKey = (labels) => (labels ?? []).some((l) => !l.startsWith('IX'));
+  const keep = new Set(
+    rows
+      .map((r, i) => [r, i])
+      .filter(([r]) => r.diff || isKey(lb?.columns.get(r.name.toLowerCase())) || isKey(la?.columns.get(r.name.toLowerCase())))
+      .map(([, i]) => i),
+  );
+  return rows.length - keep.size >= 2 ? keep : all;
+}
 
 /**
  * @param {Map<string, Node>} nodes
- * @param {import('./schema.js').Schema} schema  The version the foreign key belongs to.
+ * @param {import('./model.js').Schema} schema  The version the foreign key belongs to.
  * @param {Node} child
- * @param {import('./schema.js').Table} table
- * @param {import('./schema.js').ForeignKey} fk
+ * @param {import('./model.js').Table} table
+ * @param {import('./model.js').ForeignKey} fk
  * @param {'added'|'removed'|undefined} status
+ * @param {boolean} ortho
  */
-function edge(nodes, schema, child, table, fk, status) {
+function edge(nodes, schema, child, table, fk, status, ortho) {
   const parentTable = findTable(schema.tables, fk.refTable);
   const parent = parentTable && nodes.get(parentTable.name.toLowerCase());
   if (!parent) return null;
   const ends = relationEnds(table, fk);
-  // With rankdir=LR the child is laid out left of its parent, so the edge
-  // leaves the child's row on the right and enters the parent's row on the left.
-  const from = `${child.id}:${port(child.rows, fk.columns[0], 'e')}:e`;
-  const to = `${parent.id}:${port(parent.rows, fk.refColumns[0], 'w')}:w`;
+  let from = child.id;
+  let to = parent.id;
+  if (!ortho) {
+    // Curved lines start at the referencing row and end at the referenced row.
+    // With rankdir=LR the child is usually left of its parent.
+    from += port(child, fk.columns[0], 'e');
+    to += port(parent, fk.refColumns[0], 'w');
+  }
   const attrs = [`arrowtail=${SYMBOLS[ends.child]}`, `arrowhead=${SYMBOLS[ends.parent]}`];
-  if (status === 'removed') attrs.push(`color="${COLORS.removed.line}"`, 'style=dashed', 'penwidth=2.2');
-  if (status === 'added') attrs.push(`color="${COLORS.added.line}"`, 'penwidth=2.2');
+  if (status) {
+    const color = COLORS[status].line;
+    attrs.push(`color="${color}"`, 'penwidth=2.2');
+    if (status === 'removed') attrs.push('style=dashed');
+    // A plain label, also with ortho: Graphviz then reserves room for it in the
+    // layout (with a warning), whereas an xlabel can end up under a box.
+    attrs.push(`label=<${edgeLabel(fk, color)}>`);
+  }
   return `  ${from} -> ${to} [${attrs.join(', ')}];`;
 }
 
 /**
- * Each row has a port on its first cell (w) and its last cell (e), so edges
- * end at the table's border instead of on top of the text.
- * @param {Row[]} rows
+ * @param {import('./model.js').ForeignKey} fk
+ * @param {string} color
+ */
+function edgeLabel(fk, color) {
+  const lines = [`${fk.columns.join(', ')} → ${fk.refTable}`, ...actions(fk)];
+  const text = lines.map((l) => escapeHtml(truncate(l))).join('<BR/>');
+  return (
+    '<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white">' +
+    `<TR><TD><FONT POINT-SIZE="9" COLOR="${color}">${text}</FONT></TD></TR></TABLE>`
+  );
+}
+
+/** @param {import('./model.js').ForeignKey} fk */
+function actions(fk) {
+  const out = [];
+  if (fk.onDelete !== 'NO ACTION') out.push(`ON DELETE ${fk.onDelete}`);
+  if (fk.onUpdate !== 'NO ACTION') out.push(`ON UPDATE ${fk.onUpdate}`);
+  return out;
+}
+
+/**
+ * @param {Node} node
  * @param {string} column
  * @param {'w'|'e'} side
  */
-function port(rows, column, side) {
-  const i = rows.findIndex((r) => eqName(r.name, column ?? ''));
-  return `"c${i < 0 ? 0 : i}${side}"`;
+function port(node, column, side) {
+  const i = node.rows.findIndex((r) => eqName(r.name, column ?? ''));
+  return i >= 0 && node.visible.has(i) ? `:"c${i}${side}":${side}` : '';
 }
 
 /** @param {Node} n */
-function tableLabel({ b, a, td, rows }) {
+function tableLabel(n) {
+  const { b, a, td, rows, lb, la, visible } = n;
   const t = a ?? b;
   const tableStatus = td?.status === 'added' || td?.status === 'removed' ? td.status : undefined;
   const header = tableStatus ? COLORS[tableStatus].fill : td ? HEADER : MUTED.header;
@@ -210,60 +268,109 @@ function tableLabel({ b, a, td, rows }) {
       font(`<B>${escapeHtml(mark + t.name)}</B>`, td ? TEXT : undefined) +
       '</TD></TR>',
   );
+
   rows.forEach((r, i) => {
-    const color = r.status ? TEXT : undefined;
-    const bg = r.status ? ` BGCOLOR="${COLORS[r.status].fill}"` : '';
+    if (!visible.has(i)) return;
+    const status = r.diff?.status;
+    const color = status ? TEXT : undefined;
+    const bg = status ? ` BGCOLOR="${COLORS[status].fill}"` : '';
+    const labelsOf = (labels) => (labels?.columns.get(r.name.toLowerCase()) ?? []).join(' ');
+    const bk = r.before ? labelsOf(lb) : '';
+    const ak = r.after ? labelsOf(la) : '';
+    const keys = r.diff?.changed.keys ? `${bk || NONE} → ${ak || NONE}` : r.after ? ak : bk;
     const col = r.after ?? r.before;
-    const bk = r.before && b ? columnKeys(b, r.before) : '';
-    const ak = r.after && a ? columnKeys(a, r.after) : '';
-    const keys = r.status === 'changed' && bk !== ak ? `${bk || '(none)'} → ${ak || '(none)'}` : r.after ? ak : bk;
     const name = col.pk > 0 ? `<B>${escapeHtml(col.name)}</B>` : escapeHtml(col.name);
-    const mark = r.status ? COLORS[r.status].mark : '';
     out.push(
       '<TR>' +
-        `<TD${bg} ALIGN="CENTER" WIDTH="14" PORT="c${i}w">${font(escapeHtml(mark), color)}</TD>` +
-        `<TD${bg} ALIGN="LEFT">${font(escapeChange(keys), color)}</TD>` +
+        `<TD${bg} ALIGN="CENTER" WIDTH="14" PORT="c${i}w">${font(escapeHtml(status ? COLORS[status].mark : ''), color)}</TD>` +
+        `<TD${bg} ALIGN="LEFT">${font(escapeHtml(keys), color)}</TD>` +
         `<TD${bg} ALIGN="LEFT">${font(name, color)}</TD>` +
         `<TD${bg} ALIGN="LEFT" PORT="c${i}e">${font(attributes(r), color)}</TD>` +
         '</TR>',
     );
   });
+  const hidden = rows.length - visible.size;
+  if (hidden > 0) {
+    out.push(
+      `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="9"><I>+${hidden} unchanged column${hidden === 1 ? '' : 's'}</I></FONT></TD></TR>`,
+    );
+  }
+  out.push(...footer(n));
   return (
-    `<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="${border}">` +
+    `<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="white" COLOR="${border}">` +
     out.join('') +
     '</TABLE>'
   );
 }
 
 /**
- * Type, NOT NULL and default of a row; for a changed column, each attribute
- * that differs is written as "old → new".
+ * Rows under the columns: referential actions of foreign keys, indexes that
+ * were added or removed, and a possible rename.
+ * @param {Node} n
+ */
+function footer({ b, a, td, lb, la }) {
+  const out = [];
+  const row = (text, status) => {
+    const bg = status ? ` BGCOLOR="${COLORS[status].fill}"` : '';
+    const mark = status ? `${COLORS[status].mark} ` : '';
+    return `<TR><TD COLSPAN="4"${bg} ALIGN="LEFT">${font(`<FONT POINT-SIZE="9">${escapeHtml(truncate(mark + text))}</FONT>`, status ? TEXT : undefined)}</TD></TR>`;
+  };
+  const removedFks = td?.relations.removed ?? [];
+  const addedFks = td?.relations.added ?? [];
+  for (const fk of removedFks) {
+    const act = actions(fk);
+    if (act.length) out.push(row(`${lb.foreignKeys[b.foreignKeys.indexOf(fk)]} → ${fk.refTable} ${act.join(' ')}`, 'removed'));
+  }
+  (a?.foreignKeys ?? []).forEach((fk, i) => {
+    const act = actions(fk);
+    if (act.length) out.push(row(`${la.foreignKeys[i]} → ${fk.refTable} ${act.join(' ')}`, addedFks.includes(fk) ? 'added' : undefined));
+  });
+  for (const idx of td?.indexes.removed ?? []) {
+    if (td.status === 'removed') break;
+    out.push(row(`${lb.indexes[b.indexes.indexOf(idx)]} ${indexText(idx)}`, 'removed'));
+  }
+  for (const idx of td?.indexes.added ?? []) {
+    if (td.status === 'added') break;
+    out.push(row(`${la.indexes[a.indexes.indexOf(idx)]} ${indexText(idx)}`, 'added'));
+  }
+  if (td?.renamedTo) out.push(row(`possibly renamed to ${td.renamedTo}`));
+  if (td?.renamedFrom) out.push(row(`possibly renamed from ${td.renamedFrom}`));
+  return out;
+}
+
+/** @param {import('./model.js').Index} idx */
+function indexText(idx) {
+  const cols = idx.columns ? `(${idx.columns.join(', ')})` : idx.name;
+  return `${cols}${idx.partial ? ' partial' : ''}`;
+}
+
+/**
+ * Type with "?" when NULL is allowed, and the default; for a changed column,
+ * each part that differs is written as "old → new".
  * @param {Row} r
  */
 function attributes(r) {
+  const typeOf = (c) => `${c.type}${c.notNull ? '' : '?'}`;
+  const small = (text) => `<FONT POINT-SIZE="9">${escapeHtml(truncate(text))}</FONT>`;
   const parts = [];
-  const small = (text) => `<FONT POINT-SIZE="9">${escapeChange(text)}</FONT>`;
-  if (r.status === 'changed' && r.before && r.after) {
+  if (r.diff?.status === 'changed' && r.before && r.after) {
     const { before: o, after: n } = r;
-    if (o.type !== n.type) parts.push(escapeChange(`${o.type || '(none)'} → ${n.type || '(none)'}`));
-    else if (n.type) parts.push(escapeHtml(n.type));
-    if (o.notNull !== n.notNull) parts.push(small(o.notNull ? 'NOT NULL → NULL' : 'NULL → NOT NULL'));
-    else if (n.notNull) parts.push(small('NOT NULL'));
-    if (o.default !== n.default) parts.push(small(`DEFAULT ${defaultText(o.default)} → ${defaultText(n.default)}`));
-    else if (n.default != null) parts.push(small(`DEFAULT ${defaultText(n.default)}`));
+    const { changed } = r.diff;
+    if (changed.type || changed.notNull) parts.push(escapeHtml(`${typeOf(o) || NONE} → ${typeOf(n) || NONE}`));
+    else if (typeOf(n)) parts.push(escapeHtml(typeOf(n)));
+    if (changed.default) parts.push(small(`DEFAULT ${o.default ?? NONE} → ${n.default ?? NONE}`));
+    else if (n.default != null) parts.push(small(`DEFAULT ${n.default}`));
   } else {
     const c = r.after ?? r.before;
-    if (c.type) parts.push(escapeHtml(c.type));
-    if (c.notNull) parts.push(small('NOT NULL'));
-    if (c.default != null) parts.push(small(`DEFAULT ${defaultText(c.default)}`));
+    if (typeOf(c)) parts.push(escapeHtml(typeOf(c)));
+    if (c.default != null) parts.push(small(`DEFAULT ${c.default}`));
   }
   return parts.join(' ');
 }
 
-/** @param {string|null} value */
-function defaultText(value) {
-  if (value == null) return '(none)';
-  return value.length > MAX_DEFAULT_LENGTH ? `${value.slice(0, MAX_DEFAULT_LENGTH - 3)}...` : value;
+/** @param {string} text */
+function truncate(text) {
+  return text.length > MAX_TEXT * 2 ? `${text.slice(0, MAX_TEXT * 2 - 3)}...` : text;
 }
 
 /**
