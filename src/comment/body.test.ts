@@ -96,7 +96,15 @@ describe('buildChangesBody', () => {
     expect(body).toContain('1 table(s) added, 1 removed, 1 changed.')
   })
 
-  it('lists the risks above the diagram, which is embedded without a legend or an expiry', () => {
+  it('image-ref/AC-1 embeds the diagram as an image linked to its URL, on one line', () => {
+    const body = buildChangesBody(input)
+
+    expect(body.split('\n')).toContain(
+      `<a href="${IMAGE_URL}"><img src="${IMAGE_URL}" alt="ER diagram" width="480" height="360"></a>`,
+    )
+  })
+
+  it('image-ref/AC-3 lists the risks above the diagram, which is embedded without a legend or an expiry', () => {
     const body = buildChangesBody(input)
     const riskAt = body.indexOf('**Changes to review**')
     const imageAt = body.indexOf(`<a href="${IMAGE_URL}"><img src="${IMAGE_URL}"`)
@@ -108,23 +116,30 @@ describe('buildChangesBody', () => {
     expect(body).not.toMatch(/dashed red|available until/)
   })
 
-  it.each([
-    [
-      IMAGE_FAILURE.NO_PERMISSION,
-      'To show the diagram here, give the workflow `contents: write` permission.',
-    ],
-    [
-      IMAGE_FAILURE.ERROR,
-      'The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.',
-    ],
-  ])('says in one line what to fix when the image could not be stored (%s)', (reason, text) => {
+  it('image-ref/AC-13 says in one line that the workflow needs contents: write', () => {
     const body = buildChangesBody({
       ...input,
       image: null,
-      imageFailure: reason,
+      imageFailure: IMAGE_FAILURE.NO_PERMISSION,
     })
 
-    expect(body.split('\n')).toContain(text)
+    expect(body.split('\n')).toContain(
+      'To show the diagram here, give the workflow `contents: write` permission.',
+    )
+    expect(body).not.toContain('<img')
+    expect(body).toContain('**Changes to review**')
+  })
+
+  it('image-ref/AC-14 says in one line to re-run the workflow', () => {
+    const body = buildChangesBody({
+      ...input,
+      image: null,
+      imageFailure: IMAGE_FAILURE.ERROR,
+    })
+
+    expect(body.split('\n')).toContain(
+      'The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.',
+    )
     expect(body).not.toContain('<img')
     expect(body).toContain('**Changes to review**')
   })
@@ -135,7 +150,7 @@ describe('buildChangesBody', () => {
     ['a diagram as large as the box exactly', 800, 360, 800, 360],
     ['a small diagram not at all', 300, 200, 300, 200],
   ])(
-    'scales %s, keeping its aspect ratio, and links to the full size',
+    'image-ref/AC-2 scales %s, keeping its aspect ratio, and links to the full size',
     (_, width, height, w, h) => {
       const body = buildChangesBody({
         ...input,
@@ -152,7 +167,7 @@ describe('buildChangesBody', () => {
     },
   )
 
-  it('escapes the image URL inside the HTML attributes', () => {
+  it('image-ref/AC-21 escapes the image URL inside the HTML attributes', () => {
     const body = buildChangesBody({
       ...input,
       image: {

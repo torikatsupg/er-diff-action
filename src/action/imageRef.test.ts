@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { IMAGE_FAILURE } from '../comment/const.ts'
 import { publishImage } from './imageRef.ts'
 import type { Octokit } from './type.ts'
 
@@ -77,44 +78,82 @@ describe('publishImage', () => {
     vi.restoreAllMocks()
   })
 
-  it('stores the PNG as a parentless commit under its own ref and links it by commit SHA', async () => {
+  it('image-ref/AC-4 stores the PNG as a parentless commit under its own ref', async () => {
     const repo = createFakeRepo()
 
-    const result = await publishImage(repo.octokit, TARGET, image(100), NOW)
+    await publishImage(repo.octokit, TARGET, image(100), NOW)
 
     expect(repo.names()).toEqual(['20261212T000000Z-pr3-sqlite-r100-1'])
     const commit = repo.refs.get(`${PREFIX}20261212T000000Z-pr3-sqlite-r100-1`) ?? ''
     expect(repo.commits.get(commit)?.parents).toEqual([])
+  })
+
+  it('image-ref/AC-5 links the image by the SHA of its commit', async () => {
+    const repo = createFakeRepo()
+
+    const result = await publishImage(repo.octokit, TARGET, image(100), NOW)
+
+    const commit = repo.refs.get(`${PREFIX}20261212T000000Z-pr3-sqlite-r100-1`) ?? ''
     expect(result).toEqual({
       url: `https://github.com/o/r/raw/${commit}/pr3-sqlite.png`,
       failure: null,
     })
   })
 
-  it('removes expired images and earlier runs of the same comment, and keeps the rest', async () => {
+  it('image-ref/AC-7 removes an image whose expiry has passed', async () => {
     const repo = createFakeRepo([
       '20261204T000000Z-pr9-sqlite-r50-1',
+      '20261210T000000Z-pr9-sqlite-r50-1',
+    ])
+
+    await publishImage(repo.octokit, TARGET, image(100), NOW)
+
+    expect(repo.names()).toEqual([
+      '20261210T000000Z-pr9-sqlite-r50-1',
+      '20261212T000000Z-pr3-sqlite-r100-1',
+    ])
+  })
+
+  it('image-ref/AC-8 removes images of earlier runs of the same pull request and id', async () => {
+    const repo = createFakeRepo([
       '20261210T000000Z-pr3-sqlite-r99-1',
       '20261210T000000Z-pr3-sqlite-r100-1',
-      '20261210T000000Z-pr3-sqlite-r101-1',
-      '20261210T000000Z-pr3-postgres-r99-1',
-      '20261210T000000Z-pr4-sqlite-r99-1',
-      'not-an-image',
     ])
 
     await publishImage(repo.octokit, TARGET, image(100, 2), NOW)
 
+    expect(repo.names()).toEqual(['20261212T000000Z-pr3-sqlite-r100-2'])
+  })
+
+  it('image-ref/AC-9 keeps images of later runs of the same pull request and id', async () => {
+    const repo = createFakeRepo(['20261210T000000Z-pr3-sqlite-r101-1'])
+
+    await publishImage(repo.octokit, TARGET, image(100), NOW)
+
+    expect(repo.names()).toEqual([
+      '20261210T000000Z-pr3-sqlite-r101-1',
+      '20261212T000000Z-pr3-sqlite-r100-1',
+    ])
+  })
+
+  it('image-ref/AC-10 keeps images of other pull requests and ids, and refs that are not images', async () => {
+    const repo = createFakeRepo([
+      '20261210T000000Z-pr3-postgres-r99-1',
+      '20261210T000000Z-pr4-sqlite-r99-1',
+      'not-an-image',
+    ])
+
+    await publishImage(repo.octokit, TARGET, image(100), NOW)
+
     expect(repo.names()).toEqual([
       '20261210T000000Z-pr3-postgres-r99-1',
-      // A later run may already have its comment pointing here.
-      '20261210T000000Z-pr3-sqlite-r101-1',
       '20261210T000000Z-pr4-sqlite-r99-1',
-      '20261212T000000Z-pr3-sqlite-r100-2',
+      '20261212T000000Z-pr3-sqlite-r100-1',
       'not-an-image',
     ])
   })
 
-  it('ignores an image another job removed first', async () => {
+  it('image-ref/AC-11 ignores an image another job removed first', async () => {
     const repo = createFakeRepo([
       '20261204T000000Z-pr9-sqlite-r50-1',
       '20261204T000000Z-pr8-x-r50-1',
@@ -137,7 +176,7 @@ describe('publishImage', () => {
     ])
   })
 
-  it('still returns the image when old images cannot be listed', async () => {
+  it('image-ref/AC-12 still returns the image when old images cannot be listed', async () => {
     const repo = createFakeRepo()
     repo.git.listMatchingRefs = async () => {
       throw httpError(500, 'Server Error')
@@ -148,13 +187,20 @@ describe('publishImage', () => {
     expect(result.url).not.toBeNull()
   })
 
-  it.each([
-    [403, 'no-permission'],
-    [404, 'no-permission'],
-    [500, 'error'],
-  ])(
-    'reports %i from GitHub as %s, as for the read-only token of a fork',
-    async (status, failure) => {
+  it('image-ref/AC-12 still returns the image when an old image cannot be removed', async () => {
+    const repo = createFakeRepo(['20261204T000000Z-pr9-sqlite-r50-1'])
+    repo.git.deleteRef = async () => {
+      throw httpError(500, 'Server Error')
+    }
+
+    const result = await publishImage(repo.octokit, TARGET, image(100), NOW)
+
+    expect(result.url).not.toBeNull()
+  })
+
+  it.each([403, 404])(
+    'image-ref/AC-13 reports %i from GitHub as no permission, as for the read-only token of a fork',
+    async (status) => {
       const repo = createFakeRepo()
       repo.git.createBlob = async () => {
         throw httpError(status, 'Resource not accessible by integration')
@@ -162,11 +208,46 @@ describe('publishImage', () => {
 
       expect(await publishImage(repo.octokit, TARGET, image(100), NOW)).toEqual({
         url: null,
-        failure,
+        failure: IMAGE_FAILURE.NO_PERMISSION,
       })
       expect(repo.names()).toEqual([])
     },
   )
+
+  it('image-ref/AC-14 reports any other HTTP error from GitHub as an error', async () => {
+    const repo = createFakeRepo()
+    repo.git.createBlob = async () => {
+      throw httpError(500, 'Server Error')
+    }
+
+    expect(await publishImage(repo.octokit, TARGET, image(100), NOW)).toEqual({
+      url: null,
+      failure: IMAGE_FAILURE.ERROR,
+    })
+    expect(repo.names()).toEqual([])
+  })
+
+  it('image-ref/AC-15 warns with the reason instead of failing when the write is refused', async () => {
+    const repo = createFakeRepo()
+    repo.git.createBlob = async () => {
+      throw httpError(403, 'Resource not accessible by integration')
+    }
+
+    await expect(publishImage(repo.octokit, TARGET, image(100), NOW)).resolves.toBeDefined()
+
+    const output = vi.mocked(process.stdout.write).mock.calls.flat().join('')
+    expect(output).toContain('::warning::The comment shows no diagram')
+    expect(output).toContain('403: Resource not accessible by integration')
+  })
+
+  it('image-ref/AC-16 rethrows errors that are not HTTP errors', async () => {
+    const repo = createFakeRepo()
+    repo.git.createBlob = async () => {
+      throw new TypeError('bug')
+    }
+
+    await expect(publishImage(repo.octokit, TARGET, image(100), NOW)).rejects.toThrow('bug')
+  })
 
   it('image-ref/AC-18 refuses an id with "..", which a git ref name cannot contain', async () => {
     const repo = createFakeRepo()
@@ -175,14 +256,5 @@ describe('publishImage', () => {
       publishImage(repo.octokit, TARGET, { ...image(100), id: 'a..b' }, NOW),
     ).rejects.toThrow('Invalid image ref name')
     expect(repo.names()).toEqual([])
-  })
-
-  it('rethrows errors that are not HTTP errors', async () => {
-    const repo = createFakeRepo()
-    repo.git.createBlob = async () => {
-      throw new TypeError('bug')
-    }
-
-    await expect(publishImage(repo.octokit, TARGET, image(100), NOW)).rejects.toThrow('bug')
   })
 })

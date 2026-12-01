@@ -166,15 +166,28 @@ describe('isUpToDate', () => {
     expect(isUpToDate(null, KEY, now)).toBe(false)
   })
 
-  it('is false after an error, a conflict or an image that could not be stored, so the next run retries', () => {
+  it('is false after an error or a conflict, so the next run retries', () => {
     expect(isUpToDate({ ...previous, state: STATE.ERROR }, KEY, now)).toBe(false)
     expect(isUpToDate({ ...previous, state: STATE.CONFLICT }, KEY, now)).toBe(false)
-    expect(isUpToDate({ ...previous, state: STATE.NO_IMAGE, expires: null }, KEY, now)).toBe(false)
+  })
+
+  it('image-ref/AC-17 is false after an image that could not be stored, so the next run retries', () => {
+    expect(
+      isUpToDate(
+        {
+          ...previous,
+          state: STATE.NO_IMAGE,
+          expires: null,
+        },
+        KEY,
+        now,
+      ),
+    ).toBe(false)
   })
 })
 
 describe('buildExpiry', () => {
-  it('adds the retention days and drops the milliseconds', () => {
+  it('image-ref/AC-6 adds the retention days and drops the milliseconds', () => {
     expect(buildExpiry(7, new Date('2026-01-01T00:00:00.123Z'))).toBe('2026-01-08T00:00:00Z')
   })
 })
