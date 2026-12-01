@@ -104,7 +104,7 @@ shown.
 | `scope` | `related` | `related`: changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
 | `max-pixels` | `40000000` | Leave the diagram out when the PNG would have more pixels (width × height). |
-| `retention-days` | `7` | Days to keep the PNG. |
+| `retention-days` | `7` | Days to keep the PNG on the image branch. |
 | `direction` | `vertical` | `vertical`: referencing tables above the tables they reference. `horizontal`: to the left of them. |
 | `edge-style` | `ortho` | `ortho`: right-angled lines between table boxes. `curved`: curves; with `direction: horizontal` they run from the referencing row to the referenced row, with `vertical` between boxes. |
 | `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
@@ -119,7 +119,7 @@ shown.
 | `changed` | `true` when the pull request changes the schema. |
 | `skipped` | `true` when the comment already showed these migrations, so nothing was done. |
 | `risky-changes` | Number of changes listed for review. |
-| `image-url` | URL of the PNG (on the image branch, or the artifact), when the diagram was drawn. |
+| `image-url` | URL of the PNG on the image branch, when the diagram was drawn and stored. |
 | `comment-url` | URL of the comment, when one was written. |
 
 ## The comment
@@ -173,17 +173,17 @@ repository, anyone can open the image.
   remove or overwrite each other's images. When the branch changes under a
   job, it reads the branch again and retries a few times.
 
-When the branch cannot be written, the action logs a warning, uploads the
-image as an artifact of the workflow run instead (without a zip archive), and
-the comment links to it. Opening an artifact requires signing in with read
-access to the repository, and it is deleted after `retention-days` days or
-earlier if the repository's artifact retention setting is lower. This happens
-when:
+When the branch cannot be written, the action logs a warning, the job still
+succeeds, and the comment has one line in place of the diagram that says what
+to fix:
 
 - the workflow does not grant `contents: write`,
-- the pull request comes from a fork (see below),
 - branch protection or a ruleset forbids force pushes to the image branch,
-- the branch holds files or commits the action did not write.
+- the branch holds files or commits the action did not write,
+- other jobs kept changing the branch, or GitHub returned an error (re-run the
+  workflow).
+
+The next run draws the diagram again even if the migrations did not change.
 
 PNG is the only output format. SVG is not used, because names taken from the
 migrations would end up inside a document that browsers can run scripts from.
@@ -202,13 +202,12 @@ default branch or the base of the pull request. The migrations of the pull
 request are applied in the same process, inside an in-memory SQLite database or
 PGlite, which cannot reach files, the network or environment variables. Protect
 the default branch with a branch protection rule, as for any workflow with
-write access. Artifact uploads use the runner's own token and need no extra
-permission.
+write access.
 
 **Pull requests from forks**: GitHub gives these runs a read-only token, so
 neither the image branch nor the comment can be written. The action then logs
-warnings, uploads the image as an artifact, and puts the result in the job
-summary instead. Do not switch to `pull_request_target` to work around this:
+warnings and puts the result, without the diagram, in the job summary
+instead. Do not switch to `pull_request_target` to work around this:
 it runs with the base branch's commit, so it would not compare the pull
 request's changes, and it would run migrations from the fork with a write
 token.
@@ -274,9 +273,7 @@ put into the diagram or the comment.
    using the bundled font. Text is drawn slightly smaller than Graphviz
    measured it, so it is never cut off.
 6. Commit the PNG to the image branch with the Git Data API, removing expired
-   images; if that fails, upload it with [`@actions/artifact`](https://github.com/actions/toolkit/tree/main/packages/artifact)
-   (the version `actions/upload-artifact` v7.0.2 uses, with `skipArchive`).
-   Then write the comment.
+   images, then write the comment.
 
 ## Development
 
@@ -293,11 +290,6 @@ stripping), so it needs Node.js 22.18 or later. The action itself runs on the
 `node24` runtime. `dist/` contains the bundle, the WebAssembly files of resvg
 and PGlite, and the font. The coding standards are in
 [`docs/coding-standards.md`](docs/coding-standards.md).
-
-`pnpm audit --prod` reports moderate advisories for `glob` and `minimatch` through
-`@actions/artifact` → `archiver`. `actions/upload-artifact` ships the same
-dependencies. This action does not create zip archives, and it never passes
-user input to those packages.
 
 ## Demo
 

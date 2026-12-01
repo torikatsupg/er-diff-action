@@ -21,7 +21,7 @@ pair_reason: 外から見える振る舞いは危ない変更の一覧の見直�
 - `src/diagram` は図の対象を選び、DOT を組み立て、PNG に描く。
 - `src/comment` はコメントの本文と目印を作る。GitHub には書かない。
 - `src/git` は git でファイルを並べて読む。SQL は読まない。
-- `src/action` は GitHub Actions の入力・コメントの読み書き・画像のブランチ（DESIGN-0002）・artifact を受け持つ。`@actions/*` を import してよいのは `src/action`・`src/run.ts`・`src/index.ts` だけである。
+- `src/action` は GitHub Actions の入力・コメントの読み書き・画像のブランチ（DESIGN-0002）を受け持つ。`@actions/*` を import してよいのは `src/action`・`src/run.ts`・`src/index.ts` だけである。
 
 `src/run.ts` と `src/index.ts` は I/O のつなぎなので、単体のテストを置かない。ビルドした `dist/` を通しで動かして確かめる。
 
@@ -58,7 +58,7 @@ pair_reason: 外から見える振る舞いは危ない変更の一覧の見直�
 | --- | --- | --- | --- |
 | B1 | PR（リポジトリのファイル、ブランチ） → ランナー上の Action | migration の SQL、ファイル名、コミット SHA | 内向き |
 | B2 | Action → データベースエンジン | migration の SQL | 内向き |
-| B3 | Action → PR のコメント・artifact | テーブル名などの名前、PNG、エラーの文面 | 外向き |
+| B3 | Action → PR のコメント・画像のブランチ | テーブル名などの名前、PNG、エラーの文面 | 外向き |
 | B4 | GitHub のコメント欄 → Action | 既存のコメントの本文と投稿者 | 内向き |
 
 PR の SQL、ファイル名、SHA は、ランナー上でも信頼しない。B1 から先は、すべて検証するか、権限の無い場所で扱う。
