@@ -117,9 +117,13 @@ export function mergeColumns(b, a, td) {
  * @param {string} args.title
  * @param {'ortho'|'curved'} [args.edgeStyle]
  * @param {boolean} [args.collapse]     Hide unchanged non-key columns of large tables.
+ * @param {'vertical'|'horizontal'} [args.direction]  Referencing tables above (vertical) or
+ *                                      left of (horizontal) the tables they reference.
+ * @param {boolean} [args.lineLabels]   Name changed lines on the line itself. Otherwise the
+ *                                      changes are only written under the child table's columns.
  * @returns {string}
  */
-export function buildDot({ before, after, diff, selected, title, edgeStyle = 'ortho', collapse = true }) {
+export function buildDot({ before, after, diff, selected, title, edgeStyle = 'ortho', collapse = true, lineLabels = false, direction = 'vertical' }) {
   /** @type {Map<string, Node>} */
   const nodes = new Map();
   const names = new Map();
@@ -142,7 +146,7 @@ export function buildDot({ before, after, diff, selected, title, edgeStyle = 'or
   const lines = [];
   lines.push('digraph er {');
   lines.push(
-    `  graph [rankdir=LR, splines=${ortho ? 'ortho' : 'spline'}, outputorder=edgesfirst, forcelabels=true, ` +
+    `  graph [rankdir=${direction === 'vertical' ? 'TB' : 'LR'}, splines=${ortho ? 'ortho' : 'spline'}, outputorder=edgesfirst, forcelabels=true, ` +
       `nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, ` +
       `label="${escapeDotString(title)}"];`,
   );
@@ -161,12 +165,13 @@ export function buildDot({ before, after, diff, selected, title, edgeStyle = 'or
     const removed = n.td?.relations.removed ?? [];
     const added = n.td?.relations.added ?? [];
     const modified = n.td?.relations.changed ?? [];
-    for (const fk of removed) changed.push(edge(nodes, before, n, n.b, fk, 'removed', ortho));
+    const opts = { ortho, lineLabels, vertical: direction === 'vertical' };
+    for (const fk of removed) changed.push(edge(nodes, before, n, n.b, fk, 'removed', opts));
     for (const fk of n.a?.foreignKeys ?? []) {
       const change = modified.find((c) => c.after === fk);
-      if (change) changed.push(edge(nodes, after, n, n.a, fk, 'changed', ortho, change.what));
-      else if (added.includes(fk)) changed.push(edge(nodes, after, n, n.a, fk, 'added', ortho));
-      else unchanged.push(edge(nodes, after, n, n.a, fk, undefined, ortho));
+      if (change) changed.push(edge(nodes, after, n, n.a, fk, 'changed', opts, change.what));
+      else if (added.includes(fk)) changed.push(edge(nodes, after, n, n.a, fk, 'added', opts));
+      else unchanged.push(edge(nodes, after, n, n.a, fk, undefined, opts));
     }
   }
   lines.push(...unchanged.filter(Boolean), ...changed.filter(Boolean));
@@ -200,19 +205,21 @@ function visibleRows(rows, lb, la, collapse) {
  * @param {import('./model.js').Table} table
  * @param {import('./model.js').ForeignKey} fk
  * @param {'added'|'removed'|'changed'|undefined} status
- * @param {boolean} ortho
+ * @param {{ortho: boolean, lineLabels: boolean, vertical: boolean}} opts
  * @param {string[]} [what]  For "changed": what changed, as "old → new".
  */
-function edge(nodes, schema, child, table, fk, status, ortho, what = []) {
+function edge(nodes, schema, child, table, fk, status, { ortho, lineLabels, vertical }, what = []) {
   const parentTable = findTable(schema.tables, fk.refTable);
   const parent = parentTable && nodes.get(parentTable.name.toLowerCase());
   if (!parent) return null;
   const ends = relationEnds(table, fk);
   let from = child.id;
   let to = parent.id;
-  if (!ortho) {
-    // Curved lines start at the referencing row and end at the referenced row.
-    // With rankdir=LR the child is usually left of its parent.
+  if (!ortho && !vertical) {
+    // Horizontal curved lines start at the referencing row and end at the
+    // referenced row: the child is usually left of its parent, so leave on the
+    // right and enter on the left. Vertically, lines from row sides would loop
+    // around the boxes, so they connect the boxes like ortho lines do.
     from += port(child, fk.columns[0], 'e');
     to += port(parent, fk.refColumns[0], 'w');
   }
@@ -227,6 +234,9 @@ function edge(nodes, schema, child, table, fk, status, ortho, what = []) {
   // passes behind the name's white background.
   const color = COLORS[status].line;
   const style = [`color="${color}"`, 'penwidth=2.2', ...(status === 'removed' ? ['style=dashed'] : [])].join(', ');
+  if (!lineLabels) {
+    return `  ${from} -> ${to} [arrowtail=${SYMBOLS[ends.child]}, arrowhead=${SYMBOLS[ends.parent]}, ${style}];`;
+  }
   const label = `${child.id}_${status[0]}${child.labels++}`;
   return [
     `  ${label} [shape=plain, label=<${edgeLabel(fk, color, status === 'changed' ? what : actions(fk))}>];`,
@@ -330,23 +340,24 @@ function footer({ b, a, td, lb, la }) {
     const mark = status ? `${COLORS[status].mark} ` : '';
     return `<TR><TD COLSPAN="4"${bg} ALIGN="LEFT">${font(`<FONT POINT-SIZE="9">${escapeHtml(truncate(mark + text))}</FONT>`, status ? TEXT : undefined)}</TD></TR>`;
   };
+  // One row per foreign key whose relationship changed, or that has
+  // referential actions: what the line means and what changed.
   const removedFks = td?.relations.removed ?? [];
   const addedFks = td?.relations.added ?? [];
+  const tableStatus = td?.status;
   for (const fk of removedFks) {
-    const act = actions(fk);
-    if (act.length) out.push(row(`${lb.foreignKeys[b.foreignKeys.indexOf(fk)]} → ${fk.refTable} ${act.join(' ')}`, 'removed'));
+    if (tableStatus === 'removed' && !actions(fk).length) continue;
+    out.push(row([`${lb.foreignKeys[b.foreignKeys.indexOf(fk)]} → ${fk.refTable}`, ...actions(fk)].join(' '), 'removed'));
   }
   (a?.foreignKeys ?? []).forEach((fk, i) => {
+    const name = `${la.foreignKeys[i]} → ${fk.refTable}`;
     const change = td?.relations.changed.find((c) => c.after === fk);
-    const act = actions(fk);
-    if (change && actions(change.before).join() !== act.join()) {
-      const old = change.before;
-      const parts = [];
-      if (old.onDelete !== fk.onDelete) parts.push(`ON DELETE ${old.onDelete} → ${fk.onDelete}`);
-      if (old.onUpdate !== fk.onUpdate) parts.push(`ON UPDATE ${old.onUpdate} → ${fk.onUpdate}`);
-      out.push(row(`${la.foreignKeys[i]} → ${fk.refTable} ${parts.join(' ')}`, 'changed'));
-    } else if (act.length) {
-      out.push(row(`${la.foreignKeys[i]} → ${fk.refTable} ${act.join(' ')}`, addedFks.includes(fk) ? 'added' : undefined));
+    if (change) {
+      out.push(row(`${name}: ${change.what.join('; ')}`, 'changed'));
+    } else if (addedFks.includes(fk)) {
+      if (tableStatus !== 'added' || actions(fk).length) out.push(row([name, ...actions(fk)].join(' '), 'added'));
+    } else if (actions(fk).length) {
+      out.push(row([name, ...actions(fk)].join(' ')));
     }
   });
   for (const idx of td?.indexes.removed ?? []) {

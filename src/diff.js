@@ -1,4 +1,4 @@
-import { relationEnds, SYMBOL_LABELS } from './cardinality.js';
+import { MULTIPLICITY, relationEnds } from './cardinality.js';
 import { keySignature } from './keys.js';
 import { compareNames, eqName, findTable } from './model.js';
 
@@ -226,8 +226,10 @@ export function relationChanges(b, o, a, n) {
   if (o.onUpdate !== n.onUpdate) what.push(`ON UPDATE ${o.onUpdate} → ${n.onUpdate}`);
   const be = relationEnds(b, o);
   const ae = relationEnds(a, n);
-  if (be.parent !== ae.parent) what.push(`${n.refTable} end: ${SYMBOL_LABELS[be.parent]} → ${SYMBOL_LABELS[ae.parent]}`);
-  if (be.child !== ae.child) what.push(`${a.name} end: ${SYMBOL_LABELS[be.child]} → ${SYMBOL_LABELS[ae.child]}`);
+  // Multiplicity of each end that changed: how many parent rows per child row
+  // ("to <parent>") and how many child rows per parent row ("from <child>").
+  if (be.parent !== ae.parent) what.push(`to ${n.refTable} ${MULTIPLICITY[be.parent]} → ${MULTIPLICITY[ae.parent]}`);
+  if (be.child !== ae.child) what.push(`from ${a.name} ${MULTIPLICITY[be.child]} → ${MULTIPLICITY[ae.child]}`);
   return what;
 }
 

@@ -36,8 +36,12 @@ inputs:
     description: Days to keep the PNG artifact. GitHub deletes it afterwards.
     required: false
     default: '7'
+  direction:
+    description: vertical places referencing tables above the tables they reference; horizontal places them to the left.
+    required: false
+    default: vertical
   edge-style:
-    description: ortho draws right-angled lines between tables; curved draws curves from the referencing row to the referenced row.
+    description: ortho draws right-angled lines between tables; curved draws curves (from the referencing row to the referenced row when horizontal).
     required: false
     default: ortho
   collapse-columns:

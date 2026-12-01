@@ -30,19 +30,23 @@ The diagram uses crow's foot notation and has no legend.
   (`FK1`, `FK2`) so the columns that belong together share a number.
 - `?` after a type means the column allows NULL. Defaults are shown after the type.
 - Referential actions other than `NO ACTION` are listed under the columns
-  (`FK1 → members ON DELETE CASCADE`); a changed one is yellow and shows
-  `old → new`.
+  (`FK1 → members ON DELETE CASCADE`).
 - **Red**: removed tables, columns and indexes. **Green**: added ones. A removed
   or added table has its header in the same color.
 - **Yellow**: columns whose type, NULL, default or keys (PK, FK, UQ) changed.
   The row shows each change as `old → new`, e.g. `INTEGER → TEXT` or `— → FK`.
 - A relationship that now points at **another table** is drawn twice: the old
-  line dashed red and the new line green, each with a white label.
+  line dashed red and the new line green.
 - A relationship that still connects **the same two tables** but changed in any
   way (its columns, the referenced columns, ON DELETE / ON UPDATE, or the
-  cardinality at either end) is **one yellow line**. Its label says what changed
-  as `old → new`. Column type changes do not affect lines; they show on the
-  yellow column rows.
+  cardinality at either end) is **one yellow line**. Column type changes do not
+  affect lines; they show on the yellow column rows.
+- Lines carry no text, so they are never broken. What a changed line means is
+  written under the columns of the referencing table, in the line's color:
+  `- FK2 → publishers`, `+ FK2 → imprints`,
+  `~ FK1 → authors: authors(id) → authors(code)`,
+  `~ FK3 → publishers: to publishers 0..1 → 1` (multiplicities `1`, `0..1`,
+  `0..*`), `~ FK2 → members: ON DELETE NO ACTION → CASCADE`.
 - Everything that did not change is drawn in muted gray.
 - Tables with many columns show only changed and key columns, with a count of
   the rest (`+12 unchanged columns`), unless `collapse-columns: false`.
@@ -99,7 +103,8 @@ shown.
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
 | `max-pixels` | `40000000` | Leave the diagram out when the PNG would have more pixels (width × height). |
 | `retention-days` | `7` | Days to keep the PNG artifact. |
-| `edge-style` | `ortho` | `ortho`: right-angled lines between table boxes. `curved`: curves from the referencing row to the referenced row. |
+| `direction` | `vertical` | `vertical`: referencing tables above the tables they reference. `horizontal`: to the left of them. |
+| `edge-style` | `ortho` | `ortho`: right-angled lines between table boxes. `curved`: curves; with `direction: horizontal` they run from the referencing row to the referenced row, with `vertical` between boxes. |
 | `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
 | `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and artifact. |
 | `github-token` | `${{ github.token }}` | Token used to read and write the comment. |
