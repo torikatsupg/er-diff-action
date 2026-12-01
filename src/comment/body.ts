@@ -22,6 +22,7 @@ import type {
   ErrorBodyInput,
   FittedList,
   ImageFailureReason,
+  StoredDiagram,
 } from './type.ts'
 
 export const buildChangesBody = ({
@@ -30,9 +31,7 @@ export const buildChangesBody = ({
   patterns,
   diff,
   risks,
-  image,
-  imageFailure,
-  omittedReason,
+  diagram,
   baseSha,
   headSha,
   runUrl,
@@ -53,7 +52,7 @@ export const buildChangesBody = ({
       (others > 0 ? `, ${others} other object(s) changed.` : '.'),
     '',
   ]
-  const imageLines = [...describeImage(image, imageFailure, omittedReason), '']
+  const imageLines = [describeDiagram(diagram), '']
   const tail = [`<sub>Made by er-diff-action in [this workflow run](${runUrl}).</sub>`]
   const changes = [
     ...tables.flatMap((table) =>
@@ -107,19 +106,15 @@ export const buildErrorBody = ({ marker, side, sha, file, error }: ErrorBodyInpu
   )
 }
 
-const describeImage = (
-  image: DiagramImage | null,
-  imageFailure: ImageFailureReason | null,
-  omittedReason: string | null,
-) => {
-  if (image) {
-    return [embedImage(image)]
+const describeDiagram = (diagram: StoredDiagram) => {
+  if ('image' in diagram) {
+    return embedImage(diagram.image)
   }
-  if (imageFailure) {
-    return [describeImageFailure(imageFailure)]
+  if ('imageFailure' in diagram) {
+    return describeImageFailure(diagram.imageFailure)
   }
 
-  return omittedReason ? [`The diagram was left out: ${escapeMarkdown(omittedReason)}`] : []
+  return `The diagram was left out: ${escapeMarkdown(diagram.omittedReason)}`
 }
 
 const embedImage = ({ url, width, height }: DiagramImage) => {

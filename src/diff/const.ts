@@ -4,6 +4,12 @@ export const STATUS = {
   CHANGED: 'changed',
 } as const
 
+/** The two sides compared, as the comment names them. */
+export const SIDE = {
+  BASE: 'base',
+  PULL_REQUEST: 'pull request',
+} as const
+
 export const CARDINALITY = {
   ONE: 'one',
   ZERO_OR_ONE: 'zeroOrOne',

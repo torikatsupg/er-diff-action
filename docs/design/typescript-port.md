@@ -18,11 +18,15 @@ Dependencies run in one direction: `index.ts → run.ts → github, git, comment
 
 - `src/schema` runs the migrations on a database and reads the result into a common shape (`src/schema/type.ts`). `createNameRules` in `src/schema/name.ts` says how a dialect compares names. A module that compares names creates the rules from the schema's dialect and passes them to the helpers that need them; nothing keeps the dialect in module state.
 - `src/diff` compares two schemas and finds the changes and the risky changes. A `TableDiff` and a `ColumnDiff` hold both versions of what they compare, so their users do not look the tables and columns up again. It decides whether a column's keys changed (`buildKeySignature`) but knows nothing about how keys or relationships are drawn.
+  - `compareMigrations` in `src/diff/compare.ts` is the whole comparison: it applies each side's migrations, matches renamed tables, diffs the schemas and finds the risks. A migration that fails to apply comes back with its side instead of being thrown. `src/run.ts` and `scripts/renderLocal.ts` both use it.
 - `src/diagram` chooses what the diagram covers, builds the DOT, and renders it to PNG. It owns everything about how the diagram looks, including the crow's foot arrow shapes (`SYMBOL`) and the key markers in the boxes (`KEY_LABEL`, `buildKeyLabels`).
+  - `planDiagram` in `src/diagram/diagram.ts` returns the DOT, or why the diagram is left out (no table to draw, more than `max-tables`). `renderDiagram` returns the PNG with its size, or why it is left out (more than `MAX_PIXELS`).
 - `src/comment` builds the comment body and the marker. It does not write to GitHub.
 - `src/git` lists and reads files with git. It does not read SQL.
 - `src/utils` holds helpers without domain knowledge, such as `escapeHtml`.
-- `src/github` handles the GitHub Actions inputs, reading and writing comments, and the image ref (DESIGN-0002). Only `src/github`, `src/run.ts`, and `src/index.ts` may import `@actions/*`.
+- `src/github` is the GitHub-facing side: the event and the inputs (`readPullRequest`), finding and writing the comment, the image ref (DESIGN-0002), and `src/github/publish.ts`, which writes the comment, the job summary and the outputs for each way a run ends (skipped, failed migration, no changes, changes). Only `src/github`, `src/run.ts`, and `src/index.ts` may import `@actions/*`.
+
+`src/run.ts` reads as the list of steps of a run: read the pull request, list the migrations and stop if the comment already shows them, compare them, plan, render and store the diagram, and publish. Each step is a call into the modules above or a short helper below `run`. A failed migration is one branch: it publishes the error comment and then fails the job.
 
 `src/run.ts` and `src/index.ts` only wire up I/O, so they have no unit tests. They are checked by running the built `dist/` end to end.
 

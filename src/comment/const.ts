@@ -15,12 +15,6 @@ export const IMAGE_BOX = {
   HEIGHT: 360,
 } as const
 
-/** Which side of the pull request a migration failed on. */
-export const SIDE = {
-  BASE: 'base',
-  PULL_REQUEST: 'pull request',
-} as const
-
 /**
  * Version of what the comment shows. It is part of the marker's key, so bumping it
  * when the diagram or the comment changes redraws existing comments even if the

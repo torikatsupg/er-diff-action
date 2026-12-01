@@ -1,5 +1,5 @@
 import type * as github from '@actions/github'
-import type { ImageFailureReason } from '../comment/type.ts'
+import type { ImageFailureReason, Marker } from '../comment/type.ts'
 import type { Scope } from '../diagram/type.ts'
 import type { Dialect } from '../schema/type.ts'
 
@@ -20,7 +20,14 @@ export type Inputs = {
 export type CommentTarget = {
   owner: string
   repo: string
-  issueNumber: number
+  pullNumber: number
+}
+
+/** This action's comment on the pull request, found by its marker. */
+export type OwnComment = {
+  id: number
+  url: string
+  marker: Marker
 }
 
 export type ImageTarget = {
@@ -29,6 +36,19 @@ export type ImageTarget = {
   /** e.g. https://github.com */
   serverUrl: string
 }
+
+/** The pull request this run is for, and what the run needs to read it and write to it. */
+export type PullRequest = CommentTarget &
+  ImageTarget & {
+    /** The merge commit GitHub checks out for the pull_request event. */
+    mergeSha: string
+    workspace: string
+    runId: number
+    runAttempt: number
+    runUrl: string
+    inputs: Inputs
+    octokit: Octokit
+  }
 
 export type ImageToPublish = {
   png: Uint8Array

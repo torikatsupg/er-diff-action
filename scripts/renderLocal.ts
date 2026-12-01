@@ -6,17 +6,11 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { SCOPE } from '../src/diagram/const.ts'
-import { buildDot } from '../src/diagram/dot.ts'
-import { createRenderer } from '../src/diagram/render.ts'
-import { selectTables } from '../src/diagram/select.ts'
-import { applyRenames, diffSchemas } from '../src/diff/diff.ts'
-import { findRisks } from '../src/diff/risk.ts'
+import { planDiagram, renderDiagram } from '../src/diagram/diagram.ts'
+import { compareMigrations } from '../src/diff/compare.ts'
 import { orderFiles } from '../src/git/order.ts'
 import { pickChoice } from '../src/github/inputs.ts'
 import { DIALECT } from '../src/schema/const.ts'
-import { loadSchema } from '../src/schema/load.ts'
-import { filterEffectiveRenames, findRenames } from '../src/schema/renames.ts'
-import { createEmptySchema } from '../src/schema/schema.ts'
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -46,27 +40,32 @@ const readMigrations = async (dir: string) =>
     })),
   )
 
-const loadDir = async (dir: string) =>
-  existsSync(dir) ? loadSchema(dialect, await readMigrations(dir)) : createEmptySchema(dialect)
-
-const original = await loadDir(beforeDir)
-const after = await loadDir(afterDir)
-// Renames written in files that are new or changed in the after directory.
-const beforeFiles = await readMigrations(beforeDir)
-const afterFiles = await readMigrations(afterDir)
-const touched = afterFiles.filter(
-  (file) => beforeFiles.find((old) => old.name === file.name)?.sql !== file.sql,
+const comparison = await compareMigrations(
+  {
+    base: await readMigrations(beforeDir),
+    head: await readMigrations(afterDir),
+  },
+  dialect,
 )
-const before = applyRenames(
-  original,
-  filterEffectiveRenames(
-    await findRenames(afterFiles, new Set(touched.map((file) => file.name)), dialect),
-    original,
-    after,
-  ),
+if (comparison.failure) {
+  throw comparison.failure.error
+}
+const { diff, risks } = comparison
+// max-tables keeps the comment readable; locally every selected table is drawn.
+const plan = planDiagram(
+  comparison,
+  {
+    scope,
+    maxTables: Number.POSITIVE_INFINITY,
+    collapse: true,
+  },
+  `${dialect}: ${path.basename(beforeDir)} → ${path.basename(afterDir)}`,
 )
-const diff = diffSchemas(before, after)
-const renderer = await createRenderer({
+await mkdir(outDir, { recursive: true })
+if ('dot' in plan) {
+  await writeFile(path.join(outDir, 'er-diff.dot'), plan.dot)
+}
+const drawing = await renderDiagram(plan, {
   wasmPath: path.join(
     path.dirname(createRequire(import.meta.url).resolve('@resvg/resvg-wasm')),
     'index_bg.wasm',
@@ -76,19 +75,15 @@ const renderer = await createRenderer({
     path.join(root, 'fonts/LiberationSans-Bold.ttf'),
   ],
 })
-const dot = buildDot({
-  before,
-  after,
-  diff,
-  selected: selectTables(before, after, diff, scope),
-  title: `${dialect}: ${path.basename(beforeDir)} → ${path.basename(afterDir)}`,
-  collapse: true,
-})
-await mkdir(outDir, { recursive: true })
-await writeFile(path.join(outDir, 'er-diff.dot'), dot)
-const svg = renderer.renderSvg(dot)
-console.info('size', renderer.measurePng(svg))
-await writeFile(path.join(outDir, 'er-diff.png'), renderer.renderPng(svg))
+if ('omittedReason' in drawing) {
+  console.info('The diagram was left out:', drawing.omittedReason)
+} else {
+  console.info('size', {
+    width: drawing.width,
+    height: drawing.height,
+  })
+  await writeFile(path.join(outDir, 'er-diff.png'), drawing.png)
+}
 for (const table of diff.tables.values()) {
   console.info(`${table.name} [${table.status}]: ${table.notes.join(' | ')}`)
 }
@@ -97,6 +92,6 @@ for (const [kind, objects] of Object.entries(diff.others)) {
     console.info(`other ${kind}: ${object.kind} ${object.name}`)
   }
 }
-for (const risk of findRisks(diff, dialect)) {
+for (const risk of risks) {
   console.info('RISK', risk.text)
 }

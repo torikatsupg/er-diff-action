@@ -5,7 +5,6 @@ import { diffSchemas } from '../diff/diff.ts'
 import type { SchemaDiff } from '../diff/type.ts'
 import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
-import { createEmptySchema } from '../schema/schema.ts'
 import type { Schema } from '../schema/type.ts'
 import { COLORS, MUTED } from './const.ts'
 import { buildDot } from './dot.ts'
@@ -260,7 +259,7 @@ describe('buildDot', () => {
   })
 
   it('escapes names that would break DOT or HTML labels, and gives wide characters room', async () => {
-    const empty = createEmptySchema(DIALECT.SQLITE)
+    const empty = await loadSqlite()
     const evil = await loadSqlite(
       `CREATE TABLE "x<B>y</B>&amp;"" ]; z" ("<TD>" TEXT DEFAULT '</TD></TR>', id INT);`,
     )
@@ -281,7 +280,7 @@ describe('buildDot', () => {
   })
 
   it('draws an escaped @ and apostrophe as the characters themselves', async () => {
-    const empty = createEmptySchema(DIALECT.SQLITE)
+    const empty = await loadSqlite()
     const next = await loadSqlite('CREATE TABLE "a@b\'s" (id INT);')
     const text = buildDot({
       before: empty,
@@ -298,7 +297,7 @@ describe('buildDot', () => {
   })
 
   it('adds a space per non-ASCII character to the cell text', async () => {
-    const empty = createEmptySchema(DIALECT.SQLITE)
+    const empty = await loadSqlite()
     const next = await loadSqlite('CREATE TABLE "表" (id INT);')
     const text = buildDot({
       before: empty,

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
-import { createEmptySchema } from '../schema/schema.ts'
 import type { Dialect, ForeignKey } from '../schema/type.ts'
 import { STATUS } from './const.ts'
 import { applyRenames, describeIndex, diffSchemas } from './diff.ts'
@@ -264,7 +263,7 @@ describe('diffSchemas', () => {
   })
 
   it('marks every table of an empty base as added (both dialects)', async () => {
-    const sqlite = diffSchemas(createEmptySchema(DIALECT.SQLITE), await loadSqlite(BASE))
+    const sqlite = diffSchemas(await loadSqlite(), await loadSqlite(BASE))
     expect([...sqlite.tables.values()].map((t) => t.status)).toEqual([
       STATUS.ADDED,
       STATUS.ADDED,
@@ -272,7 +271,7 @@ describe('diffSchemas', () => {
       STATUS.ADDED,
     ])
 
-    const postgres = diffSchemas(createEmptySchema(DIALECT.POSTGRES), await loadPostgres(BASE))
+    const postgres = diffSchemas(await loadPostgres(), await loadPostgres(BASE))
     expect(postgres.tables.size).toBe(4)
   })
 

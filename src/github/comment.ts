@@ -1,5 +1,6 @@
 import * as core from '@actions/core'
-import { COMMENT_PAGE_SIZE, HTTP_STATUS, OUTPUT, USER_TYPE } from './const.ts'
+import { parseMarker } from '../comment/marker.ts'
+import { COMMENT_PAGE_SIZE, HTTP_STATUS, USER_TYPE } from './const.ts'
 import type { CommentTarget, Octokit } from './type.ts'
 
 /**
@@ -8,20 +9,30 @@ import type { CommentTarget, Octokit } from './type.ts'
  */
 export const findComment = async (
   octokit: Octokit,
-  { owner, repo, issueNumber }: CommentTarget,
-  hasMarker: (body: string) => boolean,
+  { owner, repo, pullNumber }: CommentTarget,
+  id: string,
 ) => {
   for (let page = 1; ; page++) {
     const { data } = await octokit.rest.issues.listComments({
       owner,
       repo,
-      issue_number: issueNumber,
+      issue_number: pullNumber,
       per_page: COMMENT_PAGE_SIZE,
       page,
     })
-    const found = data.find(
-      (comment) => comment.user?.type === USER_TYPE.BOT && hasMarker(comment.body ?? ''),
-    )
+    const [found] = data.flatMap((comment) => {
+      const marker = comment.user?.type === USER_TYPE.BOT ? parseMarker(comment.body, id) : null
+
+      return marker
+        ? [
+            {
+              id: comment.id,
+              url: comment.html_url,
+              marker,
+            },
+          ]
+        : []
+    })
     if (found) {
       return found
     }
@@ -38,7 +49,7 @@ export const findComment = async (
  */
 export const writeComment = async (
   octokit: Octokit,
-  { owner, repo, issueNumber }: CommentTarget,
+  { owner, repo, pullNumber }: CommentTarget,
   existing: { id: number } | null,
   body: string,
 ) => {
@@ -53,11 +64,9 @@ export const writeComment = async (
       : await octokit.rest.issues.createComment({
           owner,
           repo,
-          issue_number: issueNumber,
+          issue_number: pullNumber,
           body,
         })
-    core.setOutput(OUTPUT.COMMENT_URL, data.html_url)
-
     return data.html_url
   } catch (err) {
     if (!isForbidden(err)) {

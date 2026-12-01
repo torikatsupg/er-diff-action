@@ -15,6 +15,20 @@ export type DotOptions = {
   collapse: boolean
 }
 
+export type PlanOptions = {
+  scope: Scope
+  maxTables: number
+  collapse: boolean
+}
+
+/** Why the diagram is left out of the comment. */
+type Omission = { omittedReason: string }
+
+export type DiagramPlan = { dot: string } | Omission
+
+/** The PNG, or why there is none. */
+export type DiagramResult = (PngSize & { png: Uint8Array }) | Omission
+
 export type RendererAssets = {
   wasmPath: string
   fontPaths: readonly string[]

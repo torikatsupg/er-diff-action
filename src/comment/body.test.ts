@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { RISK_KIND, STATUS } from '../diff/const.ts'
+import { RISK_KIND, SIDE, STATUS } from '../diff/const.ts'
 import type { Risk, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
 import { DIALECT, OTHER_KIND } from '../schema/const.ts'
 import { buildChangesBody, buildErrorBody, buildNoChangesBody } from './body.ts'
-import { IMAGE_FAILURE, SIDE } from './const.ts'
+import { IMAGE_FAILURE } from './const.ts'
 import { formatMarker, parseMarker } from './marker.ts'
 
 const KEY = 'a'.repeat(64)
@@ -75,13 +75,14 @@ const input = {
   patterns: ['db/*.sql'],
   diff,
   risks,
-  image: {
-    url: IMAGE_URL,
-    width: 1600,
-    height: 1200,
+  diagram: {
+    image: {
+      url: IMAGE_URL,
+      width: 1600,
+      height: 1200,
+    },
+    expires: '2026-12-12T00:00:00Z',
   },
-  imageFailure: null,
-  omittedReason: null,
   ...SHAS,
 }
 
@@ -121,8 +122,7 @@ describe('buildChangesBody', () => {
   it('image-ref/AC-13 says in one line that the workflow needs contents: write', () => {
     const body = buildChangesBody({
       ...input,
-      image: null,
-      imageFailure: IMAGE_FAILURE.NO_PERMISSION,
+      diagram: { imageFailure: IMAGE_FAILURE.NO_PERMISSION },
     })
 
     expect(body.split('\n')).toContain(
@@ -135,8 +135,7 @@ describe('buildChangesBody', () => {
   it('image-ref/AC-14 says in one line to re-run the workflow', () => {
     const body = buildChangesBody({
       ...input,
-      image: null,
-      imageFailure: IMAGE_FAILURE.ERROR,
+      diagram: { imageFailure: IMAGE_FAILURE.ERROR },
     })
 
     expect(body.split('\n')).toContain(
@@ -156,10 +155,13 @@ describe('buildChangesBody', () => {
     (_, width, height, w, h) => {
       const body = buildChangesBody({
         ...input,
-        image: {
-          url: IMAGE_URL,
-          width,
-          height,
+        diagram: {
+          ...input.diagram,
+          image: {
+            url: IMAGE_URL,
+            width,
+            height,
+          },
         },
       })
 
@@ -172,10 +174,13 @@ describe('buildChangesBody', () => {
   it('image-ref/AC-21 escapes the image URL inside the HTML attributes', () => {
     const body = buildChangesBody({
       ...input,
-      image: {
-        url: 'https://x/"><script>&',
-        width: 10,
-        height: 10,
+      diagram: {
+        ...input.diagram,
+        image: {
+          url: 'https://x/"><script>&',
+          width: 10,
+          height: 10,
+        },
       },
     })
 
@@ -230,8 +235,7 @@ describe('buildChangesBody', () => {
     const body = buildChangesBody({
       ...input,
       risks: [],
-      image: null,
-      omittedReason: 'it would have 52 tables (max-tables: 40).',
+      diagram: { omittedReason: 'it would have 52 tables (max-tables: 40).' },
     })
 
     expect(body).not.toContain('Changes to review')
