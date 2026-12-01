@@ -60,16 +60,18 @@ export const buildChangesBody = ({
   ]
   const riskItems = risks.map((risk) => escapeMarkdown(risk.text))
 
-  // The lists are cut from the end of the body: the full list first, then the risks.
-  const render = (kept: number) => {
+  // The shown items fill the risks first and the full list after, so the full list is cut first.
+  const render = (shownItems: number) => {
     const riskLines =
-      riskItems.length > 0 ? ['**Changes to review**', '', ...formatList(riskItems, kept), ''] : []
+      riskItems.length > 0
+        ? ['**Changes to review**', '', ...formatList(riskItems, shownItems), '']
+        : []
     const changeLines =
       changes.length > 0
         ? [
             `<details><summary>All changes (${changes.length})</summary>`,
             '',
-            ...formatList(changes, kept - riskItems.length),
+            ...formatList(changes, shownItems - riskItems.length),
             '',
             '</details>',
             '',
@@ -136,24 +138,26 @@ const formatList = (items: readonly string[], shown: number) => {
  * Renders the body with as many list items as fit under the limit. Only the lists can grow
  * without bound, so a body that is too long even without items is returned as it is.
  */
-const fitBody = (render: (kept: number) => string, count: number, maxLength: number) => {
-  const full = render(count)
+const fitBody = (render: (shownItems: number) => string, itemCount: number, maxLength: number) => {
+  const full = render(itemCount)
   if (full.length <= maxLength) {
     return full
   }
 
-  // Each render costs the length of the body, so halve the range instead of dropping one item at a time.
-  const search = (fitting: number, tooMany: number): number => {
-    if (fitting + 1 >= tooMany) {
-      return fitting
-    }
-
+  // A render rebuilds the whole body, up to hundreds of KB, so dropping one item per render is slow.
+  // Invariant: render(fitting) fits or fitting is 0; render(tooMany) does not fit.
+  let fitting = 0
+  let tooMany = itemCount
+  while (fitting + 1 < tooMany) {
     const middle = Math.floor((fitting + tooMany) / 2)
-
-    return render(middle).length <= maxLength ? search(middle, tooMany) : search(fitting, middle)
+    if (render(middle).length <= maxLength) {
+      fitting = middle
+    } else {
+      tooMany = middle
+    }
   }
 
-  return render(search(0, count))
+  return render(fitting)
 }
 
 /** Escapes text for safe use in the comment: HTML, Markdown emphasis, links, code and @-mentions. */
