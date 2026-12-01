@@ -33,15 +33,13 @@ export const assertObjectId = (sha: string) => {
 }
 
 /**
- * The parents of a commit, fetching it with its parents when the checkout is
- * too shallow. Returns an empty list when the commit cannot be found.
+ * The parents of a commit. Returns an empty list when the commit or its parents are not
+ * in the checkout (too shallow).
  */
 export const listParents = async (cwd: string, commit: string) => {
   assertObjectId(commit)
-  const known = await readParents(cwd, commit)
-  const found = known ?? (await fetchCommit(cwd, commit).then(() => readParents(cwd, commit)))
 
-  return (found ?? []).map(assertObjectId)
+  return (await readParents(cwd, commit)).map(assertObjectId)
 }
 
 const readParents = async (cwd: string, commit: string) => {
@@ -55,23 +53,8 @@ const readParents = async (cwd: string, commit: string) => {
       parents.map((parent) => runGit(cwd, ['cat-file', '-e', `${parent}^{commit}`])),
     )
 
-    return parents.length > 0 ? parents : null
+    return parents
   } catch {
-    return null
-  }
-}
-
-const fetchCommit = async (cwd: string, commit: string) => {
-  try {
-    await runGit(cwd, [
-      'fetch',
-      '--no-tags',
-      '--no-recurse-submodules',
-      '--depth=2',
-      'origin',
-      commit,
-    ])
-  } catch {
-    // Best effort: a commit that is still missing shows up as unknown parents.
+    return []
   }
 }
