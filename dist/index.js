@@ -34243,38 +34243,6 @@ var DOT_ESCAPE = /* @__PURE__ */ new Map([
   ['"', '\\"']
 ]);
 
-// src/git/const.ts
-var OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
-var MAX_BUFFER = 256 * 1024 * 1024;
-var GIT_OBJECT_TYPE = {
-  BLOB: "blob"
-};
-var GIT_FILE_MODE = {
-  SYMLINK: "120000"
-};
-var ORDER = {
-  NUMERIC: "numeric",
-  LEXICAL: "lexical"
-};
-var PATH_SEPARATOR = "/";
-var GLOB_CHAR = {
-  STAR: "*",
-  QUESTION: "?",
-  OPEN_BRACKET: "[",
-  CLOSE_BRACKET: "]",
-  OPEN_BRACE: "{",
-  CLOSE_BRACE: "}",
-  COMMA: ",",
-  SLASH: PATH_SEPARATOR
-};
-var BACKSLASH = /\\/g;
-var LEADING_DOT_SLASH = /^\.\//;
-var LEADING_SLASH = /^\//;
-var REGEXP_SPECIAL_CHAR = /[.+^$()|\\/]/g;
-var NEGATED_CLASS = /^!/;
-var DIGIT_OR_NON_DIGIT_RUN = /(\d+)|(\D+)/g;
-var STARTS_WITH_DIGIT = /^\d/;
-
 // src/schema/const.ts
 var DIALECT = {
   SQLITE: "sqlite",
@@ -34412,7 +34380,6 @@ var readInputs = () => {
     dialect: readChoice("dialect", DIALECT, DIALECT.SQLITE),
     include,
     exclude: readList("exclude"),
-    order: readChoice("order", ORDER, ORDER.NUMERIC),
     scope: readChoice("scope", SCOPE, SCOPE.RELATED),
     maxTables: readPositive("max-tables", INPUT_DEFAULT.MAX_TABLES),
     maxPixels: readPositive("max-pixels", INPUT_DEFAULT.MAX_PIXELS),
@@ -39128,6 +39095,18 @@ var hasSameColumns = (x8, y6) => x8.columns.length === y6.columns.length && x8.c
 
 // src/git/files.ts
 import { createHash } from "node:crypto";
+import { posix as posix2 } from "node:path";
+
+// src/git/const.ts
+var OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+var MAX_BUFFER = 256 * 1024 * 1024;
+var GIT_OBJECT_TYPE = {
+  BLOB: "blob"
+};
+var GIT_FILE_MODE = {
+  SYMLINK: "120000"
+};
+var LEADING_DOT_SLASH_OR_SLASH = /^(?:\.\/|\/)/;
 
 // src/git/git.ts
 import { execFile } from "node:child_process";
@@ -39173,138 +39152,17 @@ var readParents = async (cwd, commit) => {
   }
 };
 
-// src/git/glob.ts
-var globToRegExp = (pattern) => {
-  const normalized = pattern.trim().replace(BACKSLASH, "/").replace(LEADING_DOT_SLASH, "").replace(LEADING_SLASH, "");
-  let source = "";
-  let position = 0;
-  let braces = 0;
-  while (position < normalized.length) {
-    const token = readToken(normalized, position, braces);
-    source += token.source;
-    position += token.width;
-    braces = token.braces;
-  }
-  if (braces > 0) {
-    throw new Error(`Unbalanced "{" in pattern: ${pattern}`);
-  }
-  return new RegExp(`^${source}$`);
-};
-var readToken = (pattern, position, braces) => {
-  const char = pattern.charAt(position);
-  if (char === GLOB_CHAR.STAR) {
-    return readStar(pattern, position, braces);
-  }
-  if (char === GLOB_CHAR.QUESTION) {
-    return {
-      source: "[^/]",
-      width: 1,
-      braces
-    };
-  }
-  if (char === GLOB_CHAR.OPEN_BRACKET) {
-    return readCharacterClass(pattern, position, braces);
-  }
-  if (char === GLOB_CHAR.OPEN_BRACE) {
-    return {
-      source: "(?:",
-      width: 1,
-      braces: braces + 1
-    };
-  }
-  if (char === GLOB_CHAR.CLOSE_BRACE && braces > 0) {
-    return {
-      source: ")",
-      width: 1,
-      braces: braces - 1
-    };
-  }
-  if (char === GLOB_CHAR.COMMA && braces > 0) {
-    return {
-      source: "|",
-      width: 1,
-      braces
-    };
-  }
-  return {
-    source: char.replace(REGEXP_SPECIAL_CHAR, "\\$&"),
-    width: 1,
-    braces
-  };
-};
-var readStar = (pattern, position, braces) => {
-  if (pattern.charAt(position + 1) !== GLOB_CHAR.STAR) {
-    return {
-      source: "[^/]*",
-      width: 1,
-      braces
-    };
-  }
-  const hasSlash = pattern.charAt(position + 2) === GLOB_CHAR.SLASH;
-  return {
-    source: hasSlash ? "(?:.*/)?" : ".*",
-    width: hasSlash ? 3 : 2,
-    braces
-  };
-};
-var readCharacterClass = (pattern, position, braces) => {
-  const end = pattern.indexOf(GLOB_CHAR.CLOSE_BRACKET, position + 1);
-  if (end < 0) {
-    return {
-      source: "\\[",
-      width: 1,
-      braces
-    };
-  }
-  const body2 = pattern.slice(position + 1, end).replace(NEGATED_CLASS, "^").replace(BACKSLASH, "\\\\");
-  return {
-    source: `[${body2}]`,
-    width: end + 1 - position,
-    braces
-  };
-};
-
-// src/git/path.ts
-var getBaseName = (path2) => path2.slice(path2.lastIndexOf(PATH_SEPARATOR) + 1);
-
 // src/git/order.ts
-var orderFiles = (files, order) => {
-  const compareNames2 = order === ORDER.NUMERIC ? compareNumeric : compareLexical;
-  return [...files].sort(
-    (a3, b4) => compareNames2(getBaseName(a3.path), getBaseName(b4.path)) || compareLexical(a3.path, b4.path)
-  );
-};
-var compareLexical = (a3, b4) => {
-  if (a3 < b4) {
-    return -1;
-  }
-  return a3 > b4 ? 1 : 0;
-};
-var compareNumeric = (a3, b4) => {
-  const partsA = a3.match(DIGIT_OR_NON_DIGIT_RUN) ?? [];
-  const partsB = b4.match(DIGIT_OR_NON_DIGIT_RUN) ?? [];
-  const shared = Math.min(partsA.length, partsB.length);
-  for (let i2 = 0; i2 < shared; i2++) {
-    const result = compareParts(partsA[i2] ?? "", partsB[i2] ?? "");
-    if (result) {
-      return result;
-    }
-  }
-  return partsA.length - partsB.length;
-};
-var compareParts = (x8, y6) => {
-  if (x8 === y6) {
+import { posix } from "node:path";
+var collator = new Intl.Collator("en", { numeric: true });
+var orderFiles = (files) => [...files].sort(
+  (a3, b4) => collator.compare(posix.basename(a3.path), posix.basename(b4.path)) || comparePaths(a3.path, b4.path)
+);
+var comparePaths = (a3, b4) => {
+  if (a3 === b4) {
     return 0;
   }
-  if (STARTS_WITH_DIGIT.test(x8) && STARTS_WITH_DIGIT.test(y6)) {
-    const numberX = BigInt(x8);
-    const numberY = BigInt(y6);
-    if (numberX !== numberY) {
-      return numberX < numberY ? -1 : 1;
-    }
-    return x8.length < y6.length ? 1 : -1;
-  }
-  return x8 < y6 ? -1 : 1;
+  return a3 < b4 ? -1 : 1;
 };
 
 // src/git/files.ts
@@ -39322,22 +39180,15 @@ var listFiles = async (cwd, commit) => {
   }).filter((entry) => entry.type === GIT_OBJECT_TYPE.BLOB && entry.mode !== GIT_FILE_MODE.SYMLINK).map(({ path: path2, sha }) => ({ path: path2, sha }));
 };
 var selectFiles = (all, options) => {
-  const includes = options.include.map(globToRegExp);
-  const excludes = options.exclude.map((pattern) => ({
-    matcher: globToRegExp(pattern),
-    // An exclude pattern without "/" also matches the file name alone, so "*.down.sql" works anywhere.
-    isMatchedByName: !pattern.includes(PATH_SEPARATOR)
-  }));
-  const isExcluded = (path2) => excludes.some(
-    ({ matcher, isMatchedByName }) => matcher.test(path2) || isMatchedByName && matcher.test(getBaseName(path2))
-  );
-  return orderFiles(
-    all.filter(
-      (file) => includes.some((matcher) => matcher.test(file.path)) && !isExcluded(file.path)
-    ),
-    options.order
-  );
+  const isIncluded = (path2) => options.include.some((pattern) => posix2.matchesGlob(path2, normalizePattern(pattern)));
+  const isExcluded = (path2) => options.exclude.some((pattern) => {
+    const normalized = normalizePattern(pattern);
+    return posix2.matchesGlob(path2, normalized) || // A pattern without "/" also matches the file name alone, so "*.down.sql" works anywhere.
+    !normalized.includes(posix2.sep) && posix2.matchesGlob(posix2.basename(path2), normalized);
+  });
+  return orderFiles(all.filter((file) => isIncluded(file.path) && !isExcluded(file.path)));
 };
+var normalizePattern = (pattern) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, "");
 var readFiles = (cwd, files) => files.reduce(
   async (previous, file) => [
     ...await previous,
