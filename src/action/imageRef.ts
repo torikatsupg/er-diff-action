@@ -11,10 +11,8 @@ import {
 import type { ImageRefName, ImageTarget, ImageToPublish, Octokit, PublishResult } from './type.ts'
 
 /**
- * Stores the PNG as a parentless commit under its own ref and returns a URL that shows it
- * in a comment, then removes expired images and older runs' images of the same pull
- * request and id. When GitHub refuses the write (a read-only token, no contents: write)
- * it logs a warning and returns why instead. See docs/design/image-ref.md.
+ * When GitHub refuses the write (a read-only token, no contents: write), logs a warning
+ * and returns why instead of a URL. See docs/design/image-ref.md.
  */
 export const publishImage = async (
   octokit: Octokit,
@@ -77,13 +75,18 @@ const storeImage = async (
     tree: tree.sha,
     parents: [],
   })
-  await octokit.rest.git.createRef({ owner, repo, ref: `refs/${imageRef(name)}`, sha: commit.sha })
+  await octokit.rest.git.createRef({
+    owner,
+    repo,
+    ref: `refs/${buildImageRef(name)}`,
+    sha: commit.sha,
+  })
 
   return commit.sha
 }
 
 /** The only refs the action writes or deletes. */
-const imageRef = (name: string) => `${IMAGE_REF_PREFIX}${name}`
+const buildImageRef = (name: string) => `${IMAGE_REF_PREFIX}${name}`
 
 const reportFailure = (err: unknown): PublishResult => {
   if (!hasHttpStatus(err)) {
@@ -101,8 +104,7 @@ const reportFailure = (err: unknown): PublishResult => {
 }
 
 /**
- * Deletes expired images, and images of the same pull request and id written by earlier
- * runs (never later ones, whose comment may already point at them). A failure only costs
+ * Later runs' images stay: their comment may already point at them. A failure only costs
  * the cleanup, so it is a warning.
  */
 const removeOldImages = async (
@@ -130,7 +132,11 @@ const removeOldImages = async (
       })
     for (const name of oldNames) {
       await octokit.rest.git
-        .deleteRef({ owner, repo, ref: imageRef(name) })
+        .deleteRef({
+          owner,
+          repo,
+          ref: buildImageRef(name),
+        })
         .catch((err: unknown) => {
           // Another job removed it first.
           if (

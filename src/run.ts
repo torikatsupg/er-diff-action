@@ -230,7 +230,11 @@ export const run = async (assets: RendererAssets) => {
     core.setOutput('image-url', url)
 
     return {
-      image: { url, width, height },
+      image: {
+        url,
+        width,
+        height,
+      },
       imageFailure: null,
       omittedReason: null,
       expires,

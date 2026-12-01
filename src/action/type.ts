@@ -45,7 +45,6 @@ export type ImageToPublish = {
   expires: string
 }
 
-/** What an image ref's name says; see IMAGE_REF_NAME. */
 export type ImageRefName = {
   expiresAt: number
   pullNumber: number

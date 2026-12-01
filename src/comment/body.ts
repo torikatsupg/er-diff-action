@@ -129,7 +129,6 @@ const describeImage = (
   return omittedReason ? [`The diagram was left out: ${escapeMarkdown(omittedReason)}`] : []
 }
 
-/** Shown scaled down into IMAGE_BOX; the link opens the PNG at full size. */
 const embedImage = ({ url, width, height }: DiagramImage) => {
   const scale = Math.min(1, IMAGE_BOX.WIDTH / width, IMAGE_BOX.HEIGHT / height)
   const src = escapeAttribute(url)

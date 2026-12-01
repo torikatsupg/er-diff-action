@@ -8,7 +8,6 @@ export const STATE = {
   CONFLICT: 'conflict',
 } as const
 
-/** Why the image could not be stored; the comment says what to fix. */
 export const IMAGE_FAILURE = {
   NO_PERMISSION: 'no-permission',
   ERROR: 'error',

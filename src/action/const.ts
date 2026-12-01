@@ -34,7 +34,7 @@ export const IMAGE_REF_PREFIX = 'er-diff-action/'
 
 /**
  * The name of an image's ref after the prefix: when it expires, the pull request, the id,
- * and the run and attempt that wrote it. The groups are those parts, in that order.
+ * and the run and attempt that wrote it.
  */
 export const IMAGE_REF_NAME =
   /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-pr(\d+)-((?!.*\.\.)[A-Za-z0-9._-]{1,64})-r(\d+)-(\d+)$/
