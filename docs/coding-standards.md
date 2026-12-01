@@ -30,9 +30,9 @@
 
 ### 2.3 Identity and constant functions
 
-**Decision** — Do not write a function that only returns its argument (`x => x`). Use `identity` from `src/utils/function.ts`. Do not write a function that ignores its arguments and returns a constant (`() => true`, `() => null`, `() => CONSTANT`). Use `always(value)` from the same file.
+**Decision** — Do not write a function that only returns its argument (`x => x`). Use `identity` from `src/utils/function.ts`. Do not write an arrow function with no parameters that only returns a literal, `null`, a negative number, or an UPPER_CASE constant (`() => true`, `() => null`, `() => -1`, `() => CONSTANT`). Use `always(value)` from the same file.
 
-**Decision** — `tooling/biome/no-identity-arrow.grit` and `tooling/biome/no-constant-arrow.grit` check this in `src/` and `scripts/`, tests included. `src/utils/` is excluded.
+**Decision** — `tooling/biome/no-identity-arrow.grit` and `tooling/biome/no-constant-arrow.grit` check this in `src/` and `scripts/`, tests included. Only `src/utils/function.ts`, which defines the helpers, is excluded.
 
 ## 3. Modules
 

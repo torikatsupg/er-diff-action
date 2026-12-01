@@ -64,7 +64,7 @@
   },
   "overrides": [
     {
-      "includes": ["src/**", "scripts/**", "!src/utils/**"],
+      "includes": ["src/**", "scripts/**", "!src/utils/function.ts"],
       "plugins": [
         "./tooling/biome/no-identity-arrow.grit",
         "./tooling/biome/no-constant-arrow.grit"
