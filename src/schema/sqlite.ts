@@ -22,7 +22,7 @@ import {
   WHITESPACE_RUN,
 } from './const.ts'
 import { MigrationError } from './migrationError.ts'
-import { isSameName, useDialect } from './name.ts'
+import { createNameRules } from './name.ts'
 import { buildSchema, normalizeAction, normalizeType } from './schema.ts'
 import { collapseWhitespace, findChecks, matchParen } from './sql.ts'
 import type {
@@ -31,6 +31,7 @@ import type {
   Index,
   IndexParts,
   MigrationFile,
+  NameRules,
   OtherObject,
   Rename,
   SqliteForeignKey,
@@ -135,7 +136,6 @@ function* runStatements(db: DatabaseSync, sql: string) {
 }
 
 const readSqlite = (db: DatabaseSync) => {
-  useDialect(DIALECT.SQLITE)
   const queries = prepareQueries(db)
   const entries = db
     .prepare(
@@ -341,24 +341,31 @@ const readForeignKeys = (queries: SqliteQueries, tableName: string) => {
     })
 }
 
-const resolveForeignKeys = (tables: readonly SqliteTable[]) =>
-  tables.map((table) => ({
+const resolveForeignKeys = (tables: readonly SqliteTable[]) => {
+  const names = createNameRules(DIALECT.SQLITE)
+
+  return tables.map((table) => ({
     ...table,
     foreignKeys: table.foreignKeys.map((fk): ForeignKey => {
-      const parent = tables.find((t) => isSameName(t.name, fk.refTable))
+      const parent = tables.find((t) => names.isSame(t.name, fk.refTable))
 
       return {
         name: null,
         columns: fk.columns,
         refTable: parent ? parent.name : fk.refTable,
-        refColumns: resolveReferencedColumns(fk, parent),
+        refColumns: resolveReferencedColumns(fk, parent, names),
         onDelete: fk.onDelete,
         onUpdate: fk.onUpdate,
       }
     }),
   }))
+}
 
-const resolveReferencedColumns = (fk: SqliteForeignKey, parent: SqliteTable | undefined) => {
+const resolveReferencedColumns = (
+  fk: SqliteForeignKey,
+  parent: SqliteTable | undefined,
+  names: NameRules,
+) => {
   if (fk.to.every((c) => c === null)) {
     // References the parent's primary key; unknown when the parent does not exist.
     return (parent?.columns ?? [])
@@ -373,7 +380,7 @@ const resolveReferencedColumns = (fk: SqliteForeignKey, parent: SqliteTable | un
       return column
     }
 
-    return parent?.columns.find((c) => isSameName(c.name, to))?.name ?? to
+    return parent?.columns.find((c) => names.isSame(c.name, to))?.name ?? to
   })
 }
 

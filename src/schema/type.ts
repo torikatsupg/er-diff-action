@@ -73,6 +73,17 @@ export type Schema = {
   others: OtherObject[]
 }
 
+/** How the names of one dialect compare (createNameRules). */
+export type NameRules = {
+  /** The name as compared: two names are the same when their keys are equal. */
+  toKey: (name: string) => string
+  isSame: (a: string, b: string) => boolean
+  /** Whether two lists hold the same names, in any order. */
+  isSameSet: (a: readonly string[], b: readonly string[]) => boolean
+  /** The table by its exact name, or else by a name that is the same. */
+  findTable: (tables: Map<string, Table>, name: string) => Table | undefined
+}
+
 export type MigrationFile = {
   name: string
   sql: string

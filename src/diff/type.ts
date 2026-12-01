@@ -1,4 +1,4 @@
-import type { ForeignKey, Index, OtherObject } from '../schema/type.ts'
+import type { Column, ForeignKey, Index, OtherObject, Table } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
 import type { CARDINALITY, RISK_KIND, STATUS } from './const.ts'
 
@@ -25,6 +25,10 @@ type ColumnChanges = {
 
 export type ColumnDiff = {
   status: Status
+  /** Null for an added column. */
+  before: Column | null
+  /** Null for a removed column. */
+  after: Column | null
   /** For "changed": what changed. Empty otherwise. */
   changed: ColumnChanges
 }
@@ -40,7 +44,11 @@ export type RelationChange = {
 export type TableDiff = {
   name: string
   status: Status
-  /** Keyed by nameKey(column name). */
+  /** Null for an added table. */
+  before: Table | null
+  /** Null for a removed table. */
+  after: Table | null
+  /** Keyed by NameRules.toKey(column name). */
   columns: Map<string, ColumnDiff>
   relations: {
     removed: ForeignKey[]
@@ -62,7 +70,7 @@ export type OthersDiff = {
 }
 
 export type SchemaDiff = {
-  /** Keyed by nameKey(table name); only tables that changed. */
+  /** Keyed by NameRules.toKey(table name); only tables that changed. */
   tables: Map<string, TableDiff>
   others: OthersDiff
   hasChanges: boolean
@@ -72,14 +80,6 @@ export type Risk = {
   kind: RiskKind
   table: string | null
   text: string
-}
-
-/** Key markers of a table as drawn: PK, FK, UQ, IX, numbered when needed (FK1, UQ2*). */
-export type KeyLabels = {
-  /** Markers per nameKey(column name). */
-  columns: Map<string, string[]>
-  foreignKeys: string[]
-  indexes: string[]
 }
 
 /** A foreign key of the base paired with the one of the head that is the same constraint. */

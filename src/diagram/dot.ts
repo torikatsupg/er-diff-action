@@ -1,10 +1,9 @@
 import { deriveRelationEnds } from '../diff/cardinality.ts'
-import { EMPTY_MARK, KEY_LABEL, STATUS, SYMBOL } from '../diff/const.ts'
-import { buildKeyLabels } from '../diff/keys.ts'
-import type { KeyLabels, Status, TableDiff } from '../diff/type.ts'
+import { EMPTY_MARK, STATUS } from '../diff/const.ts'
+import type { Status, TableDiff } from '../diff/type.ts'
 import { ACTION } from '../schema/const.ts'
-import { compareNames, findTable, isSameName, nameKey, useDialect } from '../schema/name.ts'
-import type { Column, ForeignKey, Index, Schema, Table } from '../schema/type.ts'
+import { compareNames, createNameRules } from '../schema/name.ts'
+import type { Column, ForeignKey, Index, NameRules, Schema, Table } from '../schema/type.ts'
 import { escapeHtml } from '../utils/escapeHtml.ts'
 import {
   BORDER,
@@ -16,13 +15,16 @@ import {
   ELLIPSIS,
   FONT,
   HEADER,
+  KEY_LABEL,
   MAX_TEXT_LENGTH,
   MIN_COLLAPSED,
   MUTED,
   NON_ASCII,
+  SYMBOL,
   TEXT,
 } from './const.ts'
-import type { DotOptions, EdgePlan, Row, TableNode } from './type.ts'
+import { buildKeyLabels } from './keyLabels.ts'
+import type { DotOptions, EdgePlan, KeyLabels, Row, TableNode } from './type.ts'
 
 /**
  * Builds the DOT source of one diagram that overlays the schema before and
@@ -34,8 +36,8 @@ import type { DotOptions, EdgePlan, Row, TableNode } from './type.ts'
  * not on the line.
  */
 export const buildDot = ({ before, after, diff, selected, title, collapse }: DotOptions) => {
-  useDialect(after.dialect)
-  const nodes = buildNodes(before, after, diff.tables, selected, collapse)
+  const names = createNameRules(after.dialect)
+  const nodes = buildNodes(after, diff.tables, selected, collapse, names)
   const nodeList = [...nodes.values()]
   const plans = nodeList.flatMap((node) => planEdges(node, before, after))
   // Unchanged relationships first; with outputorder=edgesfirst all lines go behind the boxes.
@@ -48,13 +50,13 @@ export const buildDot = ({ before, after, diff, selected, title, collapse }: Dot
       `label="${escapeDotString(title)}"];`,
     `  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`,
     `  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2, fontname="${FONT}"];`,
-    ...nodeList.map((node) => `  ${node.id} [label=<${drawTable(node)}>];`),
+    ...nodeList.map((node) => `  ${node.id} [label=<${drawTable(node, names)}>];`),
     ...(nodes.size === 0
       ? [
           `  empty [shape=box, style="rounded,dashed", color="${MUTED.border}", label="(no tables)"];`,
         ]
       : []),
-    ...[...unchanged, ...changed].flatMap((plan) => drawEdge(plan, nodes) ?? []),
+    ...[...unchanged, ...changed].flatMap((plan) => drawEdge(plan, nodes, names) ?? []),
     '}',
   ]
 
@@ -65,43 +67,51 @@ const escapeDotString = (text: string) =>
   text.replace(DOT_SPECIAL_CHAR, (char) => DOT_ESCAPE.get(char) ?? char).replace(CONTROL_CHARS, ' ')
 
 const buildNodes = (
-  before: Schema,
   after: Schema,
   tableDiffs: Map<string, TableDiff>,
   selected: ReadonlySet<string>,
   collapse: boolean,
+  names: NameRules,
 ) => {
-  const nameByKey = new Map(
-    [before, after]
-      .flatMap((schema) => [...schema.tables.values()])
-      .filter((table) => selected.has(nameKey(table.name)))
-      .map((table): [string, string] => [nameKey(table.name), table.name]),
-  )
-  const sorted = [...nameByKey].sort(([a], [b]) => compareNames(a, b))
+  const changed = [...tableDiffs].map(([key, diff]) => ({
+    key,
+    before: diff.before,
+    after: diff.after,
+    diff,
+  }))
+  // A table the diff does not list is the same on both sides.
+  const unchanged = [...after.tables.values()]
+    .map((table) => ({
+      key: names.toKey(table.name),
+      before: table,
+      after: table,
+      diff: undefined,
+    }))
+    .filter((version) => !tableDiffs.has(version.key))
+  const versions = [...changed, ...unchanged]
+    .filter((version) => selected.has(version.key))
+    .sort((a, b) => compareNames(a.key, b.key))
 
   return new Map(
-    sorted.flatMap(([key, name], i): [string, TableNode][] => {
-      const tableBefore = findTable(before.tables, name)
-      const tableAfter = findTable(after.tables, name)
-      const table = tableAfter ?? tableBefore
+    versions.flatMap(({ key, before, after, diff }, i): [string, TableNode][] => {
+      const table = after ?? before
       if (!table) {
         return []
       }
-      const diff = tableDiffs.get(key)
-      const labelsBefore = tableBefore ? buildKeyLabels(tableBefore) : null
-      const labelsAfter = tableAfter ? buildKeyLabels(tableAfter) : null
-      const rows = mergeColumns(tableBefore, tableAfter, table, diff)
+      const labelsBefore = before ? buildKeyLabels(before, names) : null
+      const labelsAfter = after ? buildKeyLabels(after, names) : null
+      const rows = mergeColumns(table, diff, names)
 
       return [
         [
           key,
           {
             table,
-            before: tableBefore,
-            after: tableAfter,
+            before,
+            after,
             diff,
             rows,
-            visible: listVisibleRows(rows, labelsBefore, labelsAfter, collapse),
+            visible: listVisibleRows(rows, labelsBefore, labelsAfter, collapse, names),
             labelsBefore,
             labelsAfter,
             id: `t${i}`,
@@ -116,44 +126,33 @@ const buildNodes = (
  * Merges the columns of both versions of a table: the new order, with removed
  * columns kept next to the column they followed before.
  */
-const mergeColumns = (
-  before: Table | undefined,
-  after: Table | undefined,
-  table: Table,
-  tableDiff: TableDiff | undefined,
-) => {
-  const findColumn = (version: Table | undefined, name: string) =>
-    version?.columns.find((column) => isSameName(column.name, name)) ?? null
-  const diffOf = (name: string) => tableDiff?.columns.get(nameKey(name))
-  const rows = table.columns.map(
-    (column): Row => ({
+const mergeColumns = (table: Table, tableDiff: TableDiff | undefined, names: NameRules) => {
+  const toRow = (column: Column): Row => {
+    const diff = tableDiff?.columns.get(names.toKey(column.name))
+
+    // A column the diff does not list is the same on both sides.
+    return {
       name: column.name,
       current: column,
-      diff: diffOf(column.name),
-      before: findColumn(before, column.name),
-      after: findColumn(after, column.name),
-    }),
-  )
-  if (!before || !after) {
+      diff,
+      before: diff ? diff.before : column,
+      after: diff ? diff.after : column,
+    }
+  }
+  const rows = table.columns.map(toRow)
+  if (!tableDiff?.before || !tableDiff.after) {
     return rows
   }
 
-  return before.columns.reduce(
+  return tableDiff.before.columns.reduce(
     (merged, column) => {
-      const index = merged.rows.findIndex((row) => isSameName(row.name, column.name))
+      const index = merged.rows.findIndex((row) => names.isSame(row.name, column.name))
       if (index >= 0) {
         return { rows: merged.rows, previous: index }
       }
-      const removed = {
-        name: column.name,
-        current: column,
-        diff: diffOf(column.name),
-        before: column,
-        after: null,
-      } satisfies Row
 
       return {
-        rows: merged.rows.toSpliced(merged.previous + 1, 0, removed),
+        rows: merged.rows.toSpliced(merged.previous + 1, 0, toRow(column)),
         previous: merged.previous + 1,
       }
     },
@@ -166,6 +165,7 @@ const listVisibleRows = (
   labelsBefore: KeyLabels | null,
   labelsAfter: KeyLabels | null,
   collapse: boolean,
+  names: NameRules,
 ) => {
   const all = new Set(rows.map((_, i) => i))
   if (!collapse || rows.length <= COLLAPSE_ABOVE) {
@@ -175,7 +175,7 @@ const listVisibleRows = (
     (labels ?? []).some((label) => !label.startsWith(KEY_LABEL.INDEX))
   const keep = new Set(
     rows.flatMap((row, i) => {
-      const key = nameKey(row.name)
+      const key = names.toKey(row.name)
       const isShown =
         row.diff || isKey(labelsBefore?.columns.get(key)) || isKey(labelsAfter?.columns.get(key))
 
@@ -233,13 +233,14 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
 const drawEdge = (
   { child, schema, table, fk, status }: EdgePlan,
   nodes: Map<string, TableNode>,
+  names: NameRules,
 ) => {
-  const parentTable = findTable(schema.tables, fk.refTable)
-  const parent = parentTable && nodes.get(nameKey(parentTable.name))
+  const parentTable = names.findTable(schema.tables, fk.refTable)
+  const parent = parentTable && nodes.get(names.toKey(parentTable.name))
   if (!parent) {
     return null
   }
-  const ends = deriveRelationEnds(table, fk)
+  const ends = deriveRelationEnds(table, fk, names)
   const tail = `arrowtail=${SYMBOL[ends.child]}`
   const head = `arrowhead=${SYMBOL[ends.parent]}`
   if (!status) {
@@ -275,7 +276,7 @@ const listActions = (fk: ForeignKey) => [
   ...(fk.onUpdate === ACTION.NO_ACTION ? [] : [`ON UPDATE ${fk.onUpdate}`]),
 ]
 
-const drawTable = (node: TableNode) => {
+const drawTable = (node: TableNode, names: NameRules) => {
   const { table, diff, rows, visible } = node
   const tableStatus =
     diff?.status === STATUS.ADDED || diff?.status === STATUS.REMOVED ? diff.status : undefined
@@ -288,7 +289,7 @@ const drawTable = (node: TableNode) => {
 
   const lines = [
     `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeLabel(mark + title)}</B>`, diff ? TEXT : undefined)}</TD></TR>`,
-    ...rows.flatMap((row, i) => (visible.has(i) ? [drawRow(node, row, i)] : [])),
+    ...rows.flatMap((row, i) => (visible.has(i) ? [drawRow(node, row, i, names)] : [])),
     ...(hidden > 0
       ? [
           `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="9"><I>+${hidden} unchanged column${hidden > 1 ? 's' : ''}</I></FONT></TD></TR>`,
@@ -304,12 +305,17 @@ const drawTable = (node: TableNode) => {
   )
 }
 
-const drawRow = ({ labelsBefore, labelsAfter }: TableNode, row: Row, i: number) => {
+const drawRow = (
+  { labelsBefore, labelsAfter }: TableNode,
+  row: Row,
+  i: number,
+  names: NameRules,
+) => {
   const status = row.diff?.status
   const color = status ? TEXT : undefined
   const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : ''
   const joinLabels = (labels: KeyLabels | null) =>
-    (labels?.columns.get(nameKey(row.name)) ?? []).join(' ')
+    (labels?.columns.get(names.toKey(row.name)) ?? []).join(' ')
   const keysBefore = row.before ? joinLabels(labelsBefore) : ''
   const keysAfter = row.after ? joinLabels(labelsAfter) : ''
   // The markers can stay the same while the key changed (FK1 grew from one to two

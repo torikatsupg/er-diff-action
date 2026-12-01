@@ -27,6 +27,8 @@ const tableDiff = (name: string, status: Status, notes: string[]) =>
     {
       name,
       status,
+      before: null,
+      after: null,
       columns: new Map(),
       relations: {
         removed: [],

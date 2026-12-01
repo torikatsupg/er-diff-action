@@ -1,4 +1,4 @@
-import { STATUS } from '../diff/const.ts'
+import { CARDINALITY, KEY_KIND, STATUS } from '../diff/const.ts'
 
 export const SCOPE = {
   /** Changed tables and the tables directly linked to them by foreign keys. */
@@ -22,6 +22,20 @@ export const COLORS = {
     line: '#bf8700',
     mark: '~',
   },
+} as const
+
+/** Crow's foot ends as Graphviz arrow shapes; the first shape is drawn next to the node. */
+export const SYMBOL = {
+  [CARDINALITY.ONE]: 'teetee',
+  [CARDINALITY.ZERO_OR_ONE]: 'teeodot',
+  [CARDINALITY.ONE_OR_MORE]: 'crowtee',
+  [CARDINALITY.ZERO_OR_MORE]: 'crowodot',
+} as const
+
+/** Key markers in the boxes, in the same words the notes use for key changes. */
+export const KEY_LABEL = {
+  ...KEY_KIND,
+  INDEX: 'IX',
 } as const
 
 /** Unchanged things are drawn in muted colours so the changes stand out. */
