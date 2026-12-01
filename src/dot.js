@@ -117,11 +117,13 @@ export function mergeColumns(b, a, td) {
  * @param {string} args.title
  * @param {'ortho'|'curved'} [args.edgeStyle]
  * @param {boolean} [args.collapse]     Hide unchanged non-key columns of large tables.
+ * @param {'vertical'|'horizontal'} [args.direction]  Referencing tables above (vertical) or
+ *                                      left of (horizontal) the tables they reference.
  * @param {boolean} [args.lineLabels]   Name changed lines on the line itself. Otherwise the
  *                                      changes are only written under the child table's columns.
  * @returns {string}
  */
-export function buildDot({ before, after, diff, selected, title, edgeStyle = 'ortho', collapse = true, lineLabels = false }) {
+export function buildDot({ before, after, diff, selected, title, edgeStyle = 'ortho', collapse = true, lineLabels = false, direction = 'vertical' }) {
   /** @type {Map<string, Node>} */
   const nodes = new Map();
   const names = new Map();
@@ -144,7 +146,7 @@ export function buildDot({ before, after, diff, selected, title, edgeStyle = 'or
   const lines = [];
   lines.push('digraph er {');
   lines.push(
-    `  graph [rankdir=LR, splines=${ortho ? 'ortho' : 'spline'}, outputorder=edgesfirst, forcelabels=true, ` +
+    `  graph [rankdir=${direction === 'vertical' ? 'TB' : 'LR'}, splines=${ortho ? 'ortho' : 'spline'}, outputorder=edgesfirst, forcelabels=true, ` +
       `nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, ` +
       `label="${escapeDotString(title)}"];`,
   );
@@ -163,7 +165,7 @@ export function buildDot({ before, after, diff, selected, title, edgeStyle = 'or
     const removed = n.td?.relations.removed ?? [];
     const added = n.td?.relations.added ?? [];
     const modified = n.td?.relations.changed ?? [];
-    const opts = { ortho, lineLabels };
+    const opts = { ortho, lineLabels, vertical: direction === 'vertical' };
     for (const fk of removed) changed.push(edge(nodes, before, n, n.b, fk, 'removed', opts));
     for (const fk of n.a?.foreignKeys ?? []) {
       const change = modified.find((c) => c.after === fk);
@@ -203,19 +205,21 @@ function visibleRows(rows, lb, la, collapse) {
  * @param {import('./model.js').Table} table
  * @param {import('./model.js').ForeignKey} fk
  * @param {'added'|'removed'|'changed'|undefined} status
- * @param {{ortho: boolean, lineLabels: boolean}} opts
+ * @param {{ortho: boolean, lineLabels: boolean, vertical: boolean}} opts
  * @param {string[]} [what]  For "changed": what changed, as "old → new".
  */
-function edge(nodes, schema, child, table, fk, status, { ortho, lineLabels }, what = []) {
+function edge(nodes, schema, child, table, fk, status, { ortho, lineLabels, vertical }, what = []) {
   const parentTable = findTable(schema.tables, fk.refTable);
   const parent = parentTable && nodes.get(parentTable.name.toLowerCase());
   if (!parent) return null;
   const ends = relationEnds(table, fk);
   let from = child.id;
   let to = parent.id;
-  if (!ortho) {
-    // Curved lines start at the referencing row and end at the referenced row.
-    // With rankdir=LR the child is usually left of its parent.
+  if (!ortho && !vertical) {
+    // Horizontal curved lines start at the referencing row and end at the
+    // referenced row: the child is usually left of its parent, so leave on the
+    // right and enter on the left. Vertically, lines from row sides would loop
+    // around the boxes, so they connect the boxes like ortho lines do.
     from += port(child, fk.columns[0], 'e');
     to += port(parent, fk.refColumns[0], 'w');
   }

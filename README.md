@@ -103,7 +103,8 @@ shown.
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
 | `max-pixels` | `40000000` | Leave the diagram out when the PNG would have more pixels (width × height). |
 | `retention-days` | `7` | Days to keep the PNG artifact. |
-| `edge-style` | `ortho` | `ortho`: right-angled lines between table boxes. `curved`: curves from the referencing row to the referenced row. |
+| `direction` | `vertical` | `vertical`: referencing tables above the tables they reference. `horizontal`: to the left of them. |
+| `edge-style` | `ortho` | `ortho`: right-angled lines between table boxes. `curved`: curves; with `direction: horizontal` they run from the referencing row to the referenced row, with `vertical` between boxes. |
 | `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
 | `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and artifact. |
 | `github-token` | `${{ github.token }}` | Token used to read and write the comment. |

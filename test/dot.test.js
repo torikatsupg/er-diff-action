@@ -128,13 +128,19 @@ test('with lineLabels, changed lines go through a node that names them', () => {
   assert.ok(lines.some((l) => new RegExp(`^  ${books} -> ${books}_c\\d+ \\[arrowtail=crowodot, arrowhead=none, color="${COLORS.changed.line}"`).test(l)));
 });
 
-test('ortho lines connect boxes; curved lines connect rows', () => {
+test('vertical by default; horizontal on request', () => {
+  assert.match(DOT, /rankdir=TB/);
+  assert.match(buildDot({ before: BEFORE, after: AFTER, diff: DIFF, selected: ALL, title: 'T', direction: 'horizontal' }), /rankdir=LR/);
+});
+
+test('ortho lines connect boxes; curved lines connect rows only when horizontal', () => {
   assert.match(DOT, /splines=ortho/);
-  assert.ok(edges(DOT).every((l) => /^  t\d+(_[arc]\d+)? -> t\d+(_[arc]\d+)? \[/.test(l)), 'no ports');
-  const curved = buildDot({ before: BEFORE, after: AFTER, diff: DIFF, selected: ALL, title: 'T', edgeStyle: 'curved' });
-  assert.match(curved, /splines=spline/);
-  assert.ok(edges(curved).every((l) => /^  t\d+(:"c\d+e":e|_[arc]\d+) -> t\d+(:"c\d+w":w|_[arc]\d+) \[/.test(l)), 'rows to rows, through name nodes');
-  assert.ok(edges(curved).some((l) => /^  t\d+:"c\d+e":e -> t\d+:"c\d+w":w \[.*color=/.test(l)));
+  assert.ok(edges(DOT).every((l) => /^  t\d+ -> t\d+ \[/.test(l)), 'no ports');
+  const vertical = buildDot({ before: BEFORE, after: AFTER, diff: DIFF, selected: ALL, title: 'T', edgeStyle: 'curved' });
+  assert.match(vertical, /splines=spline/);
+  assert.ok(edges(vertical).every((l) => /^  t\d+ -> t\d+ \[/.test(l)), 'vertical curves connect boxes');
+  const horizontal = buildDot({ before: BEFORE, after: AFTER, diff: DIFF, selected: ALL, title: 'T', edgeStyle: 'curved', direction: 'horizontal' });
+  assert.ok(edges(horizontal).every((l) => /^  t\d+:"c\d+e":e -> t\d+:"c\d+w":w \[/.test(l)), 'rows to rows');
 });
 
 test('lines go behind boxes; no legend', () => {

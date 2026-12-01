@@ -116318,7 +116318,7 @@ function mergeColumns(b4, a3, td) {
   }
   return rows;
 }
-function buildDot({ before, after, diff, selected, title, edgeStyle = "ortho", collapse = true, lineLabels = false }) {
+function buildDot({ before, after, diff, selected, title, edgeStyle = "ortho", collapse = true, lineLabels = false, direction = "vertical" }) {
   const nodes = /* @__PURE__ */ new Map();
   const names = /* @__PURE__ */ new Map();
   for (const s4 of [before, after]) {
@@ -116339,7 +116339,7 @@ function buildDot({ before, after, diff, selected, title, edgeStyle = "ortho", c
   const lines = [];
   lines.push("digraph er {");
   lines.push(
-    `  graph [rankdir=LR, splines=${ortho ? "ortho" : "spline"}, outputorder=edgesfirst, forcelabels=true, nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, label="${escapeDotString(title)}"];`
+    `  graph [rankdir=${direction === "vertical" ? "TB" : "LR"}, splines=${ortho ? "ortho" : "spline"}, outputorder=edgesfirst, forcelabels=true, nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, label="${escapeDotString(title)}"];`
   );
   lines.push(`  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`);
   lines.push(`  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2, fontname="${FONT}"];`);
@@ -116353,7 +116353,7 @@ function buildDot({ before, after, diff, selected, title, edgeStyle = "ortho", c
     const removed = n3.td?.relations.removed ?? [];
     const added = n3.td?.relations.added ?? [];
     const modified = n3.td?.relations.changed ?? [];
-    const opts = { ortho, lineLabels };
+    const opts = { ortho, lineLabels, vertical: direction === "vertical" };
     for (const fk of removed) changed.push(edge(nodes, before, n3, n3.b, fk, "removed", opts));
     for (const fk of n3.a?.foreignKeys ?? []) {
       const change = modified.find((c4) => c4.after === fk);
@@ -116375,14 +116375,14 @@ function visibleRows(rows, lb, la, collapse) {
   );
   return rows.length - keep.size >= 2 ? keep : all;
 }
-function edge(nodes, schema, child, table, fk, status, { ortho, lineLabels }, what = []) {
+function edge(nodes, schema, child, table, fk, status, { ortho, lineLabels, vertical }, what = []) {
   const parentTable = findTable(schema.tables, fk.refTable);
   const parent = parentTable && nodes.get(parentTable.name.toLowerCase());
   if (!parent) return null;
   const ends = relationEnds(table, fk);
   let from = child.id;
   let to = parent.id;
-  if (!ortho) {
+  if (!ortho && !vertical) {
     from += port(child, fk.columns[0], "e");
     to += port(parent, fk.refColumns[0], "w");
   }
@@ -116675,7 +116675,7 @@ var ID = /^[A-Za-z0-9._-]{1,64}$/;
 var KEY = /^[0-9a-f]{64}$/;
 var DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 var STATES = ["ok", "nochange", "oversize", "error", "conflict"];
-var FORMAT = 6;
+var FORMAT = 7;
 function formatMarker({ id, key, state: state3, expires = null }) {
   if (!ID.test(id)) throw new Error(`Invalid marker id: ${id}`);
   if (key != null && !KEY.test(key)) throw new Error("Invalid key in marker");
@@ -120489,6 +120489,10 @@ function readInputs() {
       /** @type {'ortho'|'curved'} */
       choice("edge-style", ["ortho", "curved"], "ortho")
     ),
+    direction: (
+      /** @type {'vertical'|'horizontal'} */
+      choice("direction", ["vertical", "horizontal"], "vertical")
+    ),
     collapse: choice("collapse-columns", ["true", "false"], "true") === "true",
     id,
     token: getInput("github-token", { required: true })
@@ -120577,6 +120581,7 @@ async function run2(assets) {
       selected,
       title: `PR #${pr.number}: base ${baseSha.slice(0, 7)} \u2192 merge ${headSha.slice(0, 7)} (${inputs.dialect})`,
       edgeStyle: inputs.edgeStyle,
+      direction: inputs.direction,
       collapse: inputs.collapse
     });
     const svg = renderer.dotToSvg(dot);

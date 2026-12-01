@@ -1,5 +1,5 @@
 // Draws the diff of two local migration directories, for development:
-//   npm run render-local -- <dialect> <before-dir> <after-dir> <out-dir> [ortho|curved] [related|all]
+//   npm run render-local -- <dialect> <before-dir> <after-dir> <out-dir> [ortho|curved] [vertical|horizontal] [related|all]
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -13,7 +13,7 @@ import { createRenderer } from '../src/render.js';
 import { findRisks } from '../src/risk.js';
 import { selectTables } from '../src/select.js';
 
-const [dialect, beforeDir, afterDir, outDir, edgeStyle = 'ortho', scope = 'related'] = process.argv.slice(2);
+const [dialect, beforeDir, afterDir, outDir, edgeStyle = 'ortho', direction = 'vertical', scope = 'related'] = process.argv.slice(2);
 const root = path.resolve(import.meta.dirname, '..');
 const require = createRequire(import.meta.url);
 
@@ -30,7 +30,7 @@ const renderer = await createRenderer({
   wasmPath: path.join(path.dirname(require.resolve('@resvg/resvg-wasm')), 'index_bg.wasm'),
   fontPaths: [path.join(root, 'fonts/LiberationSans-Regular.ttf'), path.join(root, 'fonts/LiberationSans-Bold.ttf')],
 });
-const dot = buildDot({ before, after, diff, selected: selectTables(before, after, diff, scope), title: `${dialect}: ${path.basename(beforeDir)} → ${path.basename(afterDir)}`, edgeStyle });
+const dot = buildDot({ before, after, diff, selected: selectTables(before, after, diff, scope), title: `${dialect}: ${path.basename(beforeDir)} → ${path.basename(afterDir)}`, edgeStyle, direction });
 await mkdir(outDir, { recursive: true });
 await writeFile(path.join(outDir, 'er-diff.dot'), dot);
 const svg = renderer.dotToSvg(dot);

@@ -48,6 +48,7 @@ export function readInputs() {
     maxPixels: positive('max-pixels', '40000000'),
     retentionDays: positive('retention-days', '7'),
     edgeStyle: /** @type {'ortho'|'curved'} */ (choice('edge-style', ['ortho', 'curved'], 'ortho')),
+    direction: /** @type {'vertical'|'horizontal'} */ (choice('direction', ['vertical', 'horizontal'], 'vertical')),
     collapse: choice('collapse-columns', ['true', 'false'], 'true') === 'true',
     id,
     token: core.getInput('github-token', { required: true }),
@@ -148,6 +149,7 @@ export async function run(assets) {
       selected,
       title: `PR #${pr.number}: base ${baseSha.slice(0, 7)} → merge ${headSha.slice(0, 7)} (${inputs.dialect})`,
       edgeStyle: inputs.edgeStyle,
+      direction: inputs.direction,
       collapse: inputs.collapse,
     });
     const svg = renderer.dotToSvg(dot);
