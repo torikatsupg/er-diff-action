@@ -74,7 +74,7 @@ export type KeyMark = {
   /** As drawn: PK, FK2, UQ1*, ... */
   label: string
   /**
-   * The key independent of its number, as buildKeySignature names it (`FK(a,b)→stores`),
+   * The key independent of its number, as buildKeySignature names it (`FK(a,b) to stores`),
    * so the same key has the same meaning in both versions of a table.
    */
   meaning: string

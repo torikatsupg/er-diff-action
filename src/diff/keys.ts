@@ -21,12 +21,12 @@ export const buildKeySignature = (table: Table, column: Column, names: NameRules
     ),
   ]
 
-  return parts.sort().join(' ')
+  return parts.sort().join(', ')
 }
 
-/** A foreign key by its columns and the table it points at: `FK(a,b)→stores`. */
+/** A foreign key by its columns and the table it points at: `FK(a,b) to stores`. */
 export const toForeignKeyMeaning = (fk: ForeignKey, names: NameRules) =>
-  `${KEY_KIND.FOREIGN_KEY}(${fk.columns.map(names.toKey).sort().join(',')})→${names.toKey(fk.refTable)}`
+  `${KEY_KIND.FOREIGN_KEY}(${fk.columns.map(names.toKey).sort().join(',')}) to ${names.toKey(fk.refTable)}`
 
 /** An index by its kind and columns: `UQ*(email)`. */
 export const toIndexMeaning = (kind: string, index: Index, names: NameRules) =>

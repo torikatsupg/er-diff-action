@@ -55,9 +55,14 @@ export type RelationChange = {
 }
 
 /** A removed index and the added one that took its place, with the same kind. */
-export type IndexChange = {
+export type IndexPair = {
   before: Index
   after: Index
+}
+
+export type IndexChange = IndexPair & {
+  /** Each change as "old → new". */
+  what: string[]
 }
 
 export type TableDiff = {

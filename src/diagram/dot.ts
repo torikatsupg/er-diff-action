@@ -258,10 +258,18 @@ const drawEdge = (
   if (!status) {
     return `  ${child.id} -> ${parent.id} [${tail}, ${head}];`
   }
+  // The marker of the foreign key, as in the key cells and the footer, at the child's end.
+  // At the default distance and angle it sits on the crow's foot and the circle.
+  const labels = status === STATUS.REMOVED ? child.labelsBefore : child.labelsAfter
   const style = [
     `color="${COLORS[status].line}"`,
     'penwidth=2.2',
     ...(status === STATUS.REMOVED ? ['style=dashed'] : []),
+    `taillabel="${escapeDotString(pickLabel(labels?.foreignKeys, table.foreignKeys, fk))}"`,
+    `labelfontcolor="${COLORS[status].line}"`,
+    'labelfontsize=9',
+    'labeldistance=2.2',
+    'labelangle=-45',
   ].join(', ')
 
   return `  ${child.id} -> ${parent.id} [${tail}, ${head}, ${style}];`
@@ -298,7 +306,7 @@ const drawTable = (node: TableNode, names: NameRules) => {
   const header = headStatus ? COLORS[headStatus].fill : diff ? HEADER : MUTED.header
   const border = tableStatus ? COLORS[tableStatus].line : diff ? BORDER : MUTED.border
   const mark = headStatus ? `${COLORS[headStatus].mark} ` : ''
-  const title = diff?.renamedFrom ? `${diff.renamedFrom} → ${table.name}` : table.name
+  const title = diff?.renamedFrom ? `${table.name} (renamed from ${diff.renamedFrom})` : table.name
   const hidden = rows.length - visible.size
 
   const lines = [
@@ -338,7 +346,7 @@ const drawRow = (
             .join(' '),
         )
   const renamedFrom = row.diff?.changed.name ? row.diff.before?.renamedFrom : undefined
-  const label = renamedFrom ? `${renamedFrom} → ${row.name}` : row.name
+  const label = renamedFrom ? `${row.name} (renamed from ${renamedFrom})` : row.name
   const name = row.current.pk > 0 ? `<B>${escapeLabel(label)}</B>` : escapeLabel(label)
 
   return (
@@ -405,11 +413,11 @@ const drawFooter = (
     const name = pickLabel(labelsBefore?.foreignKeys, before?.foreignKeys, fk)
 
     return [
-      drawFooterRow([`${name} → ${fk.refTable}`, ...listActions(fk)].join(' '), STATUS.REMOVED),
+      drawFooterRow([`${name} to ${fk.refTable}`, ...listActions(fk)].join(' '), STATUS.REMOVED),
     ]
   })
   const currentForeignKeys = (after?.foreignKeys ?? []).flatMap((fk) => {
-    const name = `${pickLabel(labelsAfter?.foreignKeys, after?.foreignKeys, fk)} → ${fk.refTable}`
+    const name = `${pickLabel(labelsAfter?.foreignKeys, after?.foreignKeys, fk)} to ${fk.refTable}`
     const change = diff?.relations.changed.find((relation) => relation.after === fk)
     if (change) {
       return [drawFooterRow(`${name}: ${change.what.join('; ')}`, STATUS.CHANGED)]
@@ -443,18 +451,11 @@ const drawFooter = (
           })
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
     const change = changedIndexes.find((candidate) => candidate.after === index)
+    // The new label only: the old number of a renumbered index tells nothing.
     if (change) {
-      const names = [
-        pickLabel(labelsBefore?.indexes, before?.indexes, change.before),
-        pickLabel(labelsAfter?.indexes, after?.indexes, index),
-      ].join(' → ')
+      const name = pickLabel(labelsAfter?.indexes, after?.indexes, index)
 
-      return [
-        drawFooterRow(
-          `${names}: ${describeKeys(change.before)} → ${describeKeys(index)}`,
-          STATUS.CHANGED,
-        ),
-      ]
+      return [drawFooterRow(`${name}: ${change.what.join('; ')}`, STATUS.CHANGED)]
     }
 
     const text = `${pickLabel(labelsAfter?.indexes, after?.indexes, index)} ${describeKeys(index)}`
@@ -513,7 +514,9 @@ const drawPrimaryKeyRows = (
     return []
   }
 
-  return [drawFooterRow(`PK: ${toText(columnsBefore)} → ${toText(columnsAfter)}`, STATUS.CHANGED)]
+  return [
+    drawFooterRow(`PK: columns ${toText(columnsBefore)} → ${toText(columnsAfter)}`, STATUS.CHANGED),
+  ]
 }
 
 const pickLabel = <T>(
@@ -538,8 +541,9 @@ const describeAttributes = ({ diff, before, after, current }: Row) => {
     return [...describeType(current), ...(diff ? describeDefault(current) : [])].join(' ')
   }
   const { changed } = diff
-  const typePart =
-    changed.type || changed.notNull
+  const typePart = changed.notNull
+    ? [drawNullabilityChange(before, after, changed.type ?? false)]
+    : changed.type
       ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} → ${toTypeText(after) || EMPTY_MARK}`)]
       : describeType(after)
   const defaultPart = changed.default
@@ -547,6 +551,24 @@ const describeAttributes = ({ diff, before, after, current }: Row) => {
     : describeDefault(after)
 
   return [...typePart, ...defaultPart].join(' ')
+}
+
+/**
+ * The type, or its change, then a bold "?" in the colours of the key cell: struck
+ * through in red when the column became NOT NULL, green when it became nullable.
+ */
+const drawNullabilityChange = (before: Column, after: Column, isTypeChanged: boolean) => {
+  const type = isTypeChanged
+    ? `${before.type || EMPTY_MARK} → ${after.type || EMPTY_MARK}`
+    : after.type
+  const mark = after.notNull
+    ? drawFont('<S>?</S>', KEY_CHANGE_TEXT[STATUS.REMOVED])
+    : drawFont('?', KEY_CHANGE_TEXT[STATUS.ADDED])
+  // The room escapeLabel adds for wide characters goes after the mark.
+  const text = escapeLabel(type)
+  const label = text.trimEnd()
+
+  return `${label}<B>${mark}</B>${text.slice(label.length)}`
 }
 
 const toTypeText = (column: Column) => `${column.type}${column.notNull ? '' : '?'}`

@@ -145,7 +145,7 @@ describe('diffSchemas', () => {
       changed: { keys: true },
     })
     expect(books.notes).toContain(
-      'column imprint_id: keys FK(imprint_id)→publishers → FK(imprint_id)→imprints',
+      'column imprint_id: keys FK(imprint_id) to publishers → FK(imprint_id) to imprints',
     )
   })
 
@@ -166,7 +166,7 @@ describe('diffSchemas', () => {
     expect(c.notes).toEqual([
       'column e: type INT → TEXT',
       'column a added',
-      'foreign key (a) → v added',
+      'foreign key (a) to v added',
     ])
   })
 
@@ -183,7 +183,7 @@ describe('diffSchemas', () => {
       options.relations.moved.map((m) => listRelations([m.before, m.after]).join(' => ')),
     ).toEqual(['organization_id->organizations => organization_id,store_id->stores'])
     expect(options.notes).toContain(
-      'foreign key (organization_id) → organizations moved to (organization_id, store_id) → stores',
+      'foreign key (organization_id) to organizations moved to (organization_id, store_id) to stores',
     )
 
     // ON DELETE CASCADE kept by the new key and by the new parent's key.
@@ -262,7 +262,7 @@ describe('diffSchemas', () => {
       'author_id->authors: ON DELETE NO ACTION → CASCADE; ON UPDATE NO ACTION → RESTRICT',
     ])
     expect(getTableDiff(diff, 'books').notes).toContain(
-      'foreign key (author_id) → authors: ON DELETE NO ACTION → CASCADE; ON UPDATE NO ACTION → RESTRICT',
+      'foreign key (author_id) to authors: ON DELETE NO ACTION → CASCADE; ON UPDATE NO ACTION → RESTRICT',
     )
   })
 
@@ -287,11 +287,13 @@ describe('diffSchemas', () => {
 
     expect(loans.relations.removed).toEqual([])
     expect(loans.relations.added).toEqual([])
-    expect(listChanges(diff, 'loans')).toEqual(['branch,no->copies: (branch) → (branch, no)'])
+    expect(listChanges(diff, 'loans')).toEqual([
+      'branch,no->copies: columns (branch) → (branch, no)',
+    ])
     expect(loans.notes).toEqual([
-      'column branch: keys FK(branch)→copies → FK(branch,no)→copies',
-      'column no: keys — → FK(branch,no)→copies',
-      'foreign key (branch, no) → copies: (branch) → (branch, no)',
+      'column branch: keys FK(branch) to copies → FK(branch,no) to copies',
+      'column no: keys — → FK(branch,no) to copies',
+      'foreign key (branch, no) to copies: columns (branch) → (branch, no)',
     ])
   })
 
@@ -319,14 +321,14 @@ describe('diffSchemas', () => {
     expect(twoRemoved.relations.changed).toEqual([])
     expect(listRelations(twoRemoved.relations.removed)).toEqual(['created_by->u', 'updated_by->u'])
     expect(listRelations(twoRemoved.relations.added)).toEqual(['store,created_by->u'])
-    expect(twoRemoved.notes).toContain('foreign key (created_by) → u removed')
+    expect(twoRemoved.notes).toContain('foreign key (created_by) to u removed')
     expect(twoAdded.relations.changed).toEqual([])
     expect(listRelations(twoAdded.relations.removed)).toEqual(['created_by->u'])
     expect(listRelations(twoAdded.relations.added)).toEqual([
       'store,created_by->u',
       'store,updated_by->u',
     ])
-    expect(twoAdded.notes).toContain('foreign key (store, created_by) → u added')
+    expect(twoAdded.notes).toContain('foreign key (store, created_by) to u added')
   })
 
   it('keeps the identity of a named constraint by its name (PostgreSQL)', async () => {
@@ -374,7 +376,7 @@ describe('diffSchemas', () => {
     expect(productOptions.relations.added).toEqual([])
     // The new name only spells the new columns, so the label leaves it out.
     expect(listChanges(diff, 'product_options')).toEqual([
-      'store_id,option_id->options: (option_id) → (store_id, option_id)',
+      'store_id,option_id->options: columns (option_id) → (store_id, option_id)',
     ])
   })
 
@@ -464,7 +466,7 @@ describe('diffSchemas', () => {
       const t = getTableDiff(diffSchemas(before, after), 't')
 
       expect(listIndexNotes(t)).toEqual([
-        'unique index (organization_id, name) → (store_id, name)',
+        'unique index (store_id, name): columns (organization_id, name) → (store_id, name)',
         'unique index (store_id, id) added',
       ])
       expect(t.indexes.changed.map((c) => [c.before.keys, c.after.keys])).toEqual([
@@ -481,7 +483,9 @@ describe('diffSchemas', () => {
         'CREATE TABLE t (a INT, b INT, c TEXT); CREATE UNIQUE INDEX t_y ON t (b, lower( c ));',
       )
 
-      expect(notes).toEqual(['unique index (a, lower(c)) → (b, lower( c ))'])
+      expect(notes).toEqual([
+        'unique index (b, lower( c )): columns (a, lower(c)) → (b, lower( c ))',
+      ])
     })
 
     it('keeps the lines when either side has two candidates', async () => {
@@ -526,7 +530,32 @@ describe('diffSchemas', () => {
         await loadPostgres('CREATE TABLE t (a int, b int, c int, UNIQUE (c, b));'),
       )
 
-      expect(listIndexNotes(getTableDiff(diff, 't'))).toEqual(['unique index (a, b) → (c, b)'])
+      expect(listIndexNotes(getTableDiff(diff, 't'))).toEqual([
+        'unique index (c, b): columns (a, b) → (c, b)',
+      ])
+    })
+
+    it('names what changed in a paired index: the columns, the WHERE clause, or else the definition', async () => {
+      const where = await diffIndexNotes(
+        'CREATE TABLE t (a INT, b INT); CREATE INDEX t_a ON t (a) WHERE b > 0;',
+        'CREATE TABLE t (a INT, b INT); CREATE INDEX t_a ON t (a) WHERE b > 1;',
+      )
+      const both = await diffIndexNotes(
+        'CREATE TABLE t (a INT, b INT); CREATE INDEX t_a ON t (a) WHERE b > 0;',
+        'CREATE TABLE t (a INT, b INT); CREATE INDEX t_a ON t (a, b) WHERE b > 1;',
+      )
+      const method = diffSchemas(
+        await loadPostgres('CREATE TABLE t (a int); CREATE INDEX t_a ON t (a);'),
+        await loadPostgres('CREATE TABLE t (a int); CREATE INDEX t_a ON t USING hash (a);'),
+      )
+
+      expect(where).toEqual(['partial index (a) WHERE b > 1: WHERE b > 0 → b > 1'])
+      expect(both).toEqual([
+        'partial index (a, b) WHERE b > 1: columns (a) → (a, b); WHERE b > 0 → b > 1',
+      ])
+      expect(listIndexNotes(getTableDiff(method, 't'))).toEqual([
+        'index (a): definition CREATE INDEX t_a ON public.t USING btree (a) → CREATE INDEX t_a ON public.t USING hash (a)',
+      ])
     })
   })
 

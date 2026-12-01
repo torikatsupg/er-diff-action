@@ -8,7 +8,7 @@ import type { SchemaDiff } from '../diff/type.ts'
 import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
 import type { Schema } from '../schema/type.ts'
-import { COLORS, KEY_CHANGE_TEXT, MUTED } from './const.ts'
+import { COLORS, KEY_CHANGE_TEXT, MUTED, TEXT } from './const.ts'
 import { buildDot } from './dot.ts'
 import { createRenderer } from './render.ts'
 
@@ -145,10 +145,62 @@ describe('buildDot', () => {
     const price = findRow(dot, 'books', 'price')
 
     expect(price).toContain(COLORS.changed.fill)
-    expect(price).toContain('INTEGER? → TEXT')
+    expect(price).toContain('INTEGER → TEXT<B>')
     expect(price).toContain('DEFAULT — → 0')
     expect(findRow(dot, 'books', 'title')).toContain('TEXT?')
     expect(findRow(dot, 'books', 'author_id')).toContain('>INTEGER<')
+  })
+
+  describe('nullability in the type cell', () => {
+    const drawTypes = async (beforeColumns: string, afterColumns: string) => {
+      const old = await loadSqlite(`CREATE TABLE t (id INTEGER PRIMARY KEY, ${beforeColumns});`)
+      const next = await loadSqlite(`CREATE TABLE t (id INTEGER PRIMARY KEY, ${afterColumns});`)
+
+      return buildDot({
+        before: old,
+        after: next,
+        diff: diffSchemas(old, next),
+        selected: new Set(['t']),
+        title: 'T',
+        collapse: false,
+      })
+    }
+    const REQUIRED = `<B><FONT COLOR="${KEY_CHANGE_TEXT.removed}"><S>?</S></FONT></B>`
+    const NULLABLE = `<B><FONT COLOR="${KEY_CHANGE_TEXT.added}">?</FONT></B>`
+
+    it('marks a column that became NOT NULL with a red struck-through "?" and one that became nullable with a green "?"', async () => {
+      const text = await drawTypes('a TEXT, b TEXT NOT NULL', 'a TEXT NOT NULL, b TEXT')
+
+      expect(findRow(text, 't', 'a')).toContain(`>TEXT${REQUIRED}<`)
+      expect(findRow(text, 't', 'b')).toContain(`>TEXT${NULLABLE}<`)
+    })
+
+    it('puts the "?" after old → new when the type changed too, and keeps old → new alone otherwise', async () => {
+      const text = await drawTypes(
+        'a INTEGER, b INTEGER NOT NULL, c INTEGER NOT NULL, d INTEGER',
+        'a TEXT NOT NULL, b TEXT, c NUMERIC(10, 2) NOT NULL, d TEXT',
+      )
+
+      // The arrow is not ASCII, so the room for it comes after the mark.
+      expect(findRow(text, 't', 'a')).toContain(`>INTEGER → TEXT${REQUIRED} <`)
+      expect(findRow(text, 't', 'b')).toContain(`>INTEGER → TEXT${NULLABLE} <`)
+      expect(findRow(text, 't', 'c')).toContain('>INTEGER → NUMERIC(10, 2) <')
+      expect(findRow(text, 't', 'd')).toContain('>INTEGER? → TEXT? <')
+    })
+
+    it('renders the "?" bold, coloured and struck through in the SVG', async () => {
+      const renderer = await createTestRenderer()
+      const svg = renderer.renderSvg(
+        await drawTypes('a TEXT, b TEXT NOT NULL', 'a TEXT NOT NULL, b TEXT'),
+      )
+
+      expect(svg).toMatch(
+        new RegExp(
+          `font-weight="bold" text-decoration="line-through"[^>]*fill="${KEY_CHANGE_TEXT.removed}">\\?<`,
+        ),
+      )
+      expect(svg).toMatch(new RegExp(`font-weight="bold"[^>]*fill="${KEY_CHANGE_TEXT.added}">\\?<`))
+    })
   })
 
   it('marks keys as PK, FK, UQ and IX, numbering keys of the same kind', () => {
@@ -345,7 +397,7 @@ describe('buildDot', () => {
     expect(added).toContain('+ PK (s, id)')
     expect(added).toContain(COLORS.added.fill)
     expect(dropped).toContain('- PK (id)')
-    expect(moved).toContain('~ PK: (id) → (s, id)')
+    expect(moved).toContain('~ PK: columns (id) → (s, id)')
     expect(same).not.toContain('PK (')
     expect(same).not.toContain('PK:')
   })
@@ -372,14 +424,14 @@ describe('buildDot', () => {
     const books = listRows(dot, 'books').join('')
 
     expect(books).toContain('- IX (title)')
-    expect(books).toContain('~ FK1 → authors: ON DELETE NO ACTION → CASCADE')
+    expect(books).toContain('~ FK1 to authors: ON DELETE NO ACTION → CASCADE')
     expect(books).toMatch(
       new RegExp(
         `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ FK1`,
       ),
     )
-    expect(books).toContain('- FK2 → publishers')
-    expect(books).toContain('+ FK2 → imprints')
+    expect(books).toContain('- FK2 to publishers')
+    expect(books).toContain('+ FK2 to imprints')
   })
 
   it('draws a paired index as one yellow row and keeps the rows of unpaired indexes', async () => {
@@ -407,10 +459,11 @@ describe('buildDot', () => {
       'items',
     ).join('')
 
-    expect(items).toContain('~ IX2 → IX1: (org) → (org, store)')
+    // Only the new label: IX2 renumbered to IX1 says nothing about the change.
+    expect(items).toContain('~ IX1: columns (org) → (org, store)')
     expect(items).toMatch(
       new RegExp(
-        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ IX2`,
+        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ IX1:`,
       ),
     )
     expect(items).not.toContain('- IX2 (org)')
@@ -484,24 +537,68 @@ describe('buildDot', () => {
 
     expect(findEdges(books, publishers ?? '')[0]).toMatch(
       new RegExp(
-        `arrowtail=crowodot, arrowhead=teeodot, color="${COLORS.removed.line}", penwidth=2.2, style=dashed\\]`,
+        `arrowtail=crowodot, arrowhead=teeodot, color="${COLORS.removed.line}", penwidth=2.2, style=dashed, `,
       ),
     )
     expect(findEdges(books, imprints ?? '')[0]).toMatch(
-      new RegExp(`color="${COLORS.added.line}", penwidth=2.2\\]`),
+      new RegExp(`color="${COLORS.added.line}", penwidth=2.2, taillabel=`),
     )
     // ON DELETE changed between the same two tables: one line.
     expect(findEdges(books, authors ?? '')).toHaveLength(1)
     expect(findEdges(books, authors ?? '')[0]).toMatch(
-      new RegExp(`color="${COLORS.changed.line}", penwidth=2.2\\]`),
+      new RegExp(`color="${COLORS.changed.line}", penwidth=2.2, taillabel=`),
     )
-    // Lines carry no names.
+    // Unchanged lines carry no names.
     expect(dot).not.toContain('shape=plain, label=<<TABLE BORDER="0"')
     expect(
       listEdges(dot)
         .filter((line) => !line.includes('color='))
         .every((line) => /^ {2}t\d+ -> t\d+ \[arrowtail=\w+, arrowhead=\w+\];$/.test(line)),
     ).toBe(true)
+  })
+
+  it('names each coloured line by its foreign key at the child end, in the colour of the line', () => {
+    const books = findNodeId(dot, 'books')
+    const findEdge = (table: string) =>
+      listEdges(dot).find((line) => line.startsWith(`  ${books} -> ${findNodeId(dot, table)} `))
+    const label = (name: string, color: string) =>
+      `taillabel="${name}", labelfontcolor="${color}", labelfontsize=9`
+
+    // The removed line has the old label, FK2 of the base.
+    expect(findEdge('publishers')).toContain(label('FK2', COLORS.removed.line))
+    expect(findEdge('imprints')).toContain(label('FK2', COLORS.added.line))
+    expect(findEdge('authors')).toContain(label('FK1', COLORS.changed.line))
+    expect(
+      listEdges(dot).find((line) => line.startsWith(`  ${findNodeId(dot, 'fresh')} -> `)),
+    ).toContain(label('FK', COLORS.added.line))
+    expect(
+      listEdges(dot)
+        .filter((line) => !line.includes('color='))
+        .join(''),
+    ).not.toContain('label')
+  })
+
+  it('names a removed line by the label it had in the base', async () => {
+    const sql = (columns: string) => `
+      CREATE TABLE u (id INTEGER PRIMARY KEY);
+      CREATE TABLE v (id INTEGER PRIMARY KEY);
+      CREATE TABLE c (id INTEGER PRIMARY KEY, ${columns});`
+    const old = await loadSqlite(sql('a INT REFERENCES u, b INT REFERENCES v'))
+    const next = await loadSqlite(sql('b INT REFERENCES v'))
+    const text = buildDot({
+      before: old,
+      after: next,
+      diff: diffSchemas(old, next),
+      selected: new Set(['c', 'u', 'v']),
+      title: 'T',
+      collapse: true,
+    })
+    const removed = listEdges(text).find((line) =>
+      line.startsWith(`  ${findNodeId(text, 'c')} -> ${findNodeId(text, 'u')} `),
+    )
+
+    // FK1 in the base; the head has only FK, the one to v.
+    expect(removed).toContain(`taillabel="FK1", labelfontcolor="${COLORS.removed.line}"`)
   })
 
   it('draws a moved foreign key as one yellow line to the new parent, naming the old parent below', async () => {
@@ -529,7 +626,10 @@ describe('buildDot', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain(`${options} -> ${findNodeId(text, 'stores')} `)
     expect(lines[0]).toContain(`color="${COLORS.changed.line}"`)
-    expect(listRows(text, 'options').join('')).toContain('~ FK1 → stores: moved from organizations')
+    expect(lines[0]).toContain(`taillabel="FK1", labelfontcolor="${COLORS.changed.line}"`)
+    expect(listRows(text, 'options').join('')).toContain(
+      '~ FK1 to stores: moved from organizations',
+    )
   })
 
   it('lays out vertically and connects boxes with ortho lines, not rows', () => {
@@ -614,7 +714,7 @@ describe('buildDot', () => {
     expect(text).toContain('<B>+ 表 </B>')
   })
 
-  it('draws a renamed column as one yellow row, old → new, with its keys unchanged', async () => {
+  it('draws a renamed table and column as one yellow header and row, naming the old name after the new', async () => {
     const base = [
       {
         name: '001.sql',
@@ -626,7 +726,10 @@ describe('buildDot', () => {
         base,
         head: [
           ...base,
-          { name: '002.sql', sql: 'ALTER TABLE books RENAME COLUMN author TO author_id;' },
+          {
+            name: '002.sql',
+            sql: 'ALTER TABLE books RENAME COLUMN author TO author_id; ALTER TABLE authors RENAME TO writers;',
+          },
         ],
       },
       DIALECT.SQLITE,
@@ -639,11 +742,15 @@ describe('buildDot', () => {
       before: comparison.before,
       after: comparison.after,
       diff: comparison.diff,
-      selected: new Set(['authors', 'books']),
+      selected: new Set(['writers', 'books']),
       title: 'T',
       collapse: true,
     })
-    const row = findRow(text, 'books', 'author → author_id')
+    const row = findRow(text, 'books', 'author_id (renamed from author)')
+
+    expect(text).toContain(
+      `BGCOLOR="${COLORS.changed.fill}" ALIGN="CENTER"><FONT COLOR="${TEXT}"><B>~ writers (renamed from authors)</B>`,
+    )
 
     expect(row).toContain(COLORS.changed.fill)
     expect(row).toContain('>FK<')

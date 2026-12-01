@@ -37,7 +37,7 @@ describe('buildKeySignature', () => {
       'CREATE TABLE u (id INTEGER PRIMARY KEY); CREATE TABLE c (a INT REFERENCES u, b INT REFERENCES u); CREATE INDEX ca ON c (a);',
     )
 
-    // FK → FK1 and a new index are not key changes, a new FK is.
+    // FK becoming FK1 and a new index are not key changes, a new FK is.
     expect(signatureOf(one, 'a')).toBe(signatureOf(two, 'a'))
     expect(signatureOf(one, 'b')).not.toBe(signatureOf(two, 'b'))
   })
@@ -46,8 +46,16 @@ describe('buildKeySignature', () => {
     const sql = (target: string) =>
       `CREATE TABLE u (id INTEGER PRIMARY KEY); CREATE TABLE v (id INTEGER PRIMARY KEY); CREATE TABLE c (a INT REFERENCES ${target});`
 
-    expect(signatureOf(await loadSqlite(sql('u')), 'a')).toBe('FK(a)→u')
-    expect(signatureOf(await loadSqlite(sql('v')), 'a')).toBe('FK(a)→v')
+    expect(signatureOf(await loadSqlite(sql('u')), 'a')).toBe('FK(a) to u')
+    expect(signatureOf(await loadSqlite(sql('v')), 'a')).toBe('FK(a) to v')
+    expect(
+      signatureOf(
+        await loadSqlite(
+          'CREATE TABLE u (id INTEGER PRIMARY KEY); CREATE TABLE c (a INT UNIQUE REFERENCES u);',
+        ),
+        'a',
+      ),
+    ).toBe('FK(a) to u, UQ(a)')
   })
 
   it('treats a partial unique index as a key without making the column unique', async () => {
