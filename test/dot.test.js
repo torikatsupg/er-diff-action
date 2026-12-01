@@ -91,8 +91,10 @@ test('unchanged tables and rows are muted', () => {
 test('footer rows: removed index, referential actions', () => {
   const books = rows(DOT, 'books').join('');
   assert.ok(books.includes('- IX (title)'));
-  assert.ok(books.includes('~ FK1 → authors ON DELETE NO ACTION → CASCADE'));
+  assert.ok(books.includes('~ FK1 → authors: ON DELETE NO ACTION → CASCADE'));
   assert.match(books, new RegExp(`BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ FK1`));
+  assert.ok(books.includes('- FK2 → publishers'), 'the old target');
+  assert.ok(books.includes('+ FK2 → imprints'), 'the new target');
 });
 
 test('large tables collapse unchanged non-key columns', () => {
@@ -107,27 +109,23 @@ test('large tables collapse unchanged non-key columns', () => {
 test('lines: another target is drawn twice (old dashed red, new green); the same two tables, one yellow line', () => {
   const books = nodeId(DOT, 'books');
   const [pubs, imprints, authors] = ['publishers', 'imprints', 'authors'].map((t) => nodeId(DOT, t));
-  const lines = DOT.split('\n');
-  /** The name nodes between two tables, and the line that ends at the parent. */
-  const via = (from, to) =>
-    lines
-      .filter((l) => new RegExp(`^  ${from}(:\\S+)? -> (${from}_[arc]\\d+) `).test(l))
-      .map((l) => l.match(/-> (\S+) /)[1])
-      .filter((n) => lines.some((l) => new RegExp(`^  ${n} -> ${to}(:\\S+)? `).test(l)))
-      .map((n) => ({ node: lines.find((l) => l.startsWith(`  ${n} [shape=plain`)), last: lines.find((l) => l.startsWith(`  ${n} -> `)) }));
-  const [old] = via(books, pubs);
-  assert.match(old.node, /pub_id → publishers/);
-  assert.match(old.last, new RegExp(`arrowtail=none, arrowhead=teeodot, color="${COLORS.removed.line}", penwidth=2.2, style=dashed`));
-  const [neu] = via(books, imprints);
-  assert.match(neu.node, /pub_id → imprints/);
-  assert.match(neu.last, new RegExp(`color="${COLORS.added.line}"`));
-  // ON DELETE changed between the same tables: one yellow line saying so.
-  const same = via(books, authors);
-  assert.equal(same.length, 1);
-  assert.match(same[0].node, /author_id → authors\s*<BR\/>ON DELETE NO ACTION → CASCADE/);
-  assert.match(same[0].last, new RegExp(`color="${COLORS.changed.line}", penwidth=2.2\\]`));
-  // Unchanged lines go straight between tables, muted and unnamed.
+  const find = (from, to) => edges(DOT).filter((l) => l.startsWith(`  ${from} -> ${to} `));
+  assert.match(find(books, pubs)[0], new RegExp(`arrowtail=crowodot, arrowhead=teeodot, color="${COLORS.removed.line}", penwidth=2.2, style=dashed\\]`));
+  assert.match(find(books, imprints)[0], new RegExp(`color="${COLORS.added.line}", penwidth=2.2\\]`));
+  assert.equal(find(books, authors).length, 1, 'ON DELETE changed between the same tables: one line');
+  assert.match(find(books, authors)[0], new RegExp(`color="${COLORS.changed.line}", penwidth=2.2\\]`));
+  assert.ok(!DOT.includes('shape=plain, label=<<TABLE BORDER="0"'), 'no names on lines by default');
   assert.ok(edges(DOT).filter((l) => !l.includes('color=')).every((l) => /^  t\d+ -> t\d+ \[arrowtail=\w+, arrowhead=\w+\];$/.test(l)));
+});
+
+test('with lineLabels, changed lines go through a node that names them', () => {
+  const dot = buildDot({ before: BEFORE, after: AFTER, diff: DIFF, selected: ALL, title: 'T', lineLabels: true });
+  const books = nodeId(dot, 'books');
+  const lines = dot.split('\n');
+  const named = lines.filter((l) => new RegExp(`^  ${books}_[arc]\\d+ \\[shape=plain`).test(l));
+  assert.equal(named.length, 3);
+  assert.ok(named.some((l) => /author_id → authors\s*<BR\/>ON DELETE NO ACTION → CASCADE/.test(l)));
+  assert.ok(lines.some((l) => new RegExp(`^  ${books} -> ${books}_c\\d+ \\[arrowtail=crowodot, arrowhead=none, color="${COLORS.changed.line}"`).test(l)));
 });
 
 test('ortho lines connect boxes; curved lines connect rows', () => {
@@ -136,7 +134,7 @@ test('ortho lines connect boxes; curved lines connect rows', () => {
   const curved = buildDot({ before: BEFORE, after: AFTER, diff: DIFF, selected: ALL, title: 'T', edgeStyle: 'curved' });
   assert.match(curved, /splines=spline/);
   assert.ok(edges(curved).every((l) => /^  t\d+(:"c\d+e":e|_[arc]\d+) -> t\d+(:"c\d+w":w|_[arc]\d+) \[/.test(l)), 'rows to rows, through name nodes');
-  assert.ok(edges(curved).some((l) => /^  t\d+:"c\d+e":e -> t\d+_a\d+ /.test(l)));
+  assert.ok(edges(curved).some((l) => /^  t\d+:"c\d+e":e -> t\d+:"c\d+w":w \[.*color=/.test(l)));
 });
 
 test('lines go behind boxes; no legend', () => {
@@ -146,9 +144,7 @@ test('lines go behind boxes; no legend', () => {
 });
 
 test('crow\'s foot ends follow NOT NULL and uniqueness', () => {
-  const fresh = nodeId(DOT, 'fresh');
-  assert.match(edges(DOT).find((l) => l.startsWith(`  ${fresh} -> `)), /arrowtail=teeodot, arrowhead=none/);
-  assert.match(edges(DOT).find((l) => l.startsWith(`  ${fresh}_a0 -> `)), /arrowtail=none, arrowhead=teetee/);
+  assert.match(edges(DOT).find((l) => l.startsWith(`  ${nodeId(DOT, 'fresh')} -> `)), /arrowtail=teeodot, arrowhead=teetee/);
 });
 
 test('only selected tables and edges between them are drawn', () => {

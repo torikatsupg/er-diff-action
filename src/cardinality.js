@@ -11,6 +11,14 @@ export const SYMBOLS = Object.freeze({
   zeroOrMore: 'crowodot', // zero or more
 });
 
+/** Short UML-style multiplicities, used in the diagram's text. */
+export const MULTIPLICITY = Object.freeze({
+  one: '1',
+  zeroOrOne: '0..1',
+  oneOrMore: '1..*',
+  zeroOrMore: '0..*',
+});
+
 export const SYMBOL_LABELS = Object.freeze({
   one: 'exactly one',
   zeroOrOne: 'zero or one',

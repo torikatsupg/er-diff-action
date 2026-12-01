@@ -115512,7 +115512,7 @@ function buildChangesBody({ marker: marker2, dialect, patterns, diff, risks, ima
   const image = [];
   if (imageUrl) {
     image.push(
-      `**[ER diagram](${imageUrl})**: removed in red, added in green, changed columns in yellow. A relationship that now points at another table is drawn twice (old: dashed red, new: green); one that changed between the same two tables is one yellow line saying what changed.`
+      `**[ER diagram](${imageUrl})**: removed in red, added in green, changed columns in yellow. A relationship that now points at another table is drawn twice (old: dashed red, new: green); one that changed between the same two tables is one yellow line. What changed is written under the referencing table.`
     );
     if (expires) {
       image.push("");
@@ -116013,6 +116013,12 @@ var SYMBOLS = Object.freeze({
   zeroOrMore: "crowodot"
   // zero or more
 });
+var MULTIPLICITY = Object.freeze({
+  one: "1",
+  zeroOrOne: "0..1",
+  oneOrMore: "1..*",
+  zeroOrMore: "0..*"
+});
 var SYMBOL_LABELS = Object.freeze({
   one: "exactly one",
   zeroOrOne: "zero or one",
@@ -116220,8 +116226,8 @@ function relationChanges(b4, o5, a3, n3) {
   if (o5.onUpdate !== n3.onUpdate) what.push(`ON UPDATE ${o5.onUpdate} \u2192 ${n3.onUpdate}`);
   const be4 = relationEnds(b4, o5);
   const ae4 = relationEnds(a3, n3);
-  if (be4.parent !== ae4.parent) what.push(`${n3.refTable} end: ${SYMBOL_LABELS[be4.parent]} \u2192 ${SYMBOL_LABELS[ae4.parent]}`);
-  if (be4.child !== ae4.child) what.push(`${a3.name} end: ${SYMBOL_LABELS[be4.child]} \u2192 ${SYMBOL_LABELS[ae4.child]}`);
+  if (be4.parent !== ae4.parent) what.push(`to ${n3.refTable} ${MULTIPLICITY[be4.parent]} \u2192 ${MULTIPLICITY[ae4.parent]}`);
+  if (be4.child !== ae4.child) what.push(`from ${a3.name} ${MULTIPLICITY[be4.child]} \u2192 ${MULTIPLICITY[ae4.child]}`);
   return what;
 }
 function indexSignature(idx) {
@@ -116312,7 +116318,7 @@ function mergeColumns(b4, a3, td) {
   }
   return rows;
 }
-function buildDot({ before, after, diff, selected, title, edgeStyle = "ortho", collapse = true }) {
+function buildDot({ before, after, diff, selected, title, edgeStyle = "ortho", collapse = true, lineLabels = false }) {
   const nodes = /* @__PURE__ */ new Map();
   const names = /* @__PURE__ */ new Map();
   for (const s4 of [before, after]) {
@@ -116347,12 +116353,13 @@ function buildDot({ before, after, diff, selected, title, edgeStyle = "ortho", c
     const removed = n3.td?.relations.removed ?? [];
     const added = n3.td?.relations.added ?? [];
     const modified = n3.td?.relations.changed ?? [];
-    for (const fk of removed) changed.push(edge(nodes, before, n3, n3.b, fk, "removed", ortho));
+    const opts = { ortho, lineLabels };
+    for (const fk of removed) changed.push(edge(nodes, before, n3, n3.b, fk, "removed", opts));
     for (const fk of n3.a?.foreignKeys ?? []) {
       const change = modified.find((c4) => c4.after === fk);
-      if (change) changed.push(edge(nodes, after, n3, n3.a, fk, "changed", ortho, change.what));
-      else if (added.includes(fk)) changed.push(edge(nodes, after, n3, n3.a, fk, "added", ortho));
-      else unchanged.push(edge(nodes, after, n3, n3.a, fk, void 0, ortho));
+      if (change) changed.push(edge(nodes, after, n3, n3.a, fk, "changed", opts, change.what));
+      else if (added.includes(fk)) changed.push(edge(nodes, after, n3, n3.a, fk, "added", opts));
+      else unchanged.push(edge(nodes, after, n3, n3.a, fk, void 0, opts));
     }
   }
   lines.push(...unchanged.filter(Boolean), ...changed.filter(Boolean));
@@ -116368,7 +116375,7 @@ function visibleRows(rows, lb, la, collapse) {
   );
   return rows.length - keep.size >= 2 ? keep : all;
 }
-function edge(nodes, schema, child, table, fk, status, ortho, what = []) {
+function edge(nodes, schema, child, table, fk, status, { ortho, lineLabels }, what = []) {
   const parentTable = findTable(schema.tables, fk.refTable);
   const parent = parentTable && nodes.get(parentTable.name.toLowerCase());
   if (!parent) return null;
@@ -116384,6 +116391,9 @@ function edge(nodes, schema, child, table, fk, status, ortho, what = []) {
   }
   const color = COLORS[status].line;
   const style = [`color="${color}"`, "penwidth=2.2", ...status === "removed" ? ["style=dashed"] : []].join(", ");
+  if (!lineLabels) {
+    return `  ${from} -> ${to} [arrowtail=${SYMBOLS[ends.child]}, arrowhead=${SYMBOLS[ends.parent]}, ${style}];`;
+  }
   const label = `${child.id}_${status[0]}${child.labels++}`;
   return [
     `  ${label} [shape=plain, label=<${edgeLabel(fk, color, status === "changed" ? what : actions(fk))}>];`,
@@ -116450,21 +116460,20 @@ function footer({ b: b4, a: a3, td, lb, la }) {
   };
   const removedFks = td?.relations.removed ?? [];
   const addedFks = td?.relations.added ?? [];
+  const tableStatus = td?.status;
   for (const fk of removedFks) {
-    const act = actions(fk);
-    if (act.length) out2.push(row(`${lb.foreignKeys[b4.foreignKeys.indexOf(fk)]} \u2192 ${fk.refTable} ${act.join(" ")}`, "removed"));
+    if (tableStatus === "removed" && !actions(fk).length) continue;
+    out2.push(row([`${lb.foreignKeys[b4.foreignKeys.indexOf(fk)]} \u2192 ${fk.refTable}`, ...actions(fk)].join(" "), "removed"));
   }
   (a3?.foreignKeys ?? []).forEach((fk, i2) => {
+    const name2 = `${la.foreignKeys[i2]} \u2192 ${fk.refTable}`;
     const change = td?.relations.changed.find((c4) => c4.after === fk);
-    const act = actions(fk);
-    if (change && actions(change.before).join() !== act.join()) {
-      const old = change.before;
-      const parts = [];
-      if (old.onDelete !== fk.onDelete) parts.push(`ON DELETE ${old.onDelete} \u2192 ${fk.onDelete}`);
-      if (old.onUpdate !== fk.onUpdate) parts.push(`ON UPDATE ${old.onUpdate} \u2192 ${fk.onUpdate}`);
-      out2.push(row(`${la.foreignKeys[i2]} \u2192 ${fk.refTable} ${parts.join(" ")}`, "changed"));
-    } else if (act.length) {
-      out2.push(row(`${la.foreignKeys[i2]} \u2192 ${fk.refTable} ${act.join(" ")}`, addedFks.includes(fk) ? "added" : void 0));
+    if (change) {
+      out2.push(row(`${name2}: ${change.what.join("; ")}`, "changed"));
+    } else if (addedFks.includes(fk)) {
+      if (tableStatus !== "added" || actions(fk).length) out2.push(row([name2, ...actions(fk)].join(" "), "added"));
+    } else if (actions(fk).length) {
+      out2.push(row([name2, ...actions(fk)].join(" ")));
     }
   });
   for (const idx of td?.indexes.removed ?? []) {
@@ -116666,7 +116675,7 @@ var ID = /^[A-Za-z0-9._-]{1,64}$/;
 var KEY = /^[0-9a-f]{64}$/;
 var DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 var STATES = ["ok", "nochange", "oversize", "error", "conflict"];
-var FORMAT = 5;
+var FORMAT = 6;
 function formatMarker({ id, key, state: state3, expires = null }) {
   if (!ID.test(id)) throw new Error(`Invalid marker id: ${id}`);
   if (key != null && !KEY.test(key)) throw new Error("Invalid key in marker");

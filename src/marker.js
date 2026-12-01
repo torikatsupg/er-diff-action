@@ -8,7 +8,7 @@ export const STATES = ['ok', 'nochange', 'oversize', 'error', 'conflict'];
  * Version of what the comment shows. Bump it when the diagram or the comment
  * changes, so existing comments are redrawn even if the migrations did not change.
  */
-export const FORMAT = 5;
+export const FORMAT = 6;
 
 /**
  * @typedef {object} Marker

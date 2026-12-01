@@ -61,7 +61,7 @@ test('a cardinality change between the same tables is one changed relationship',
   const books = diffSchemas(await schema(BASE), after).tables.get('books');
   assert.deepEqual(books.relations.removed, []);
   assert.deepEqual(books.relations.added, []);
-  assert.deepEqual(changes(books), ['imprint_id->publishers: publishers end: zero or one → exactly one']);
+  assert.deepEqual(changes(books), ['imprint_id->publishers: to publishers 0..1 → 1']);
 });
 
 test('an ON DELETE / ON UPDATE change is one changed relationship', async () => {
