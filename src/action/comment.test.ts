@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { STATE } from '../comment/const.ts'
 import { formatMarker, parseMarker } from '../comment/marker.ts'
 import { always } from '../utils/function.ts'
 import { findComment, writeComment } from './comment.ts'
@@ -8,7 +7,7 @@ import type { Octokit } from './type.ts'
 const MARKER = formatMarker({
   id: 'default',
   key: 'a'.repeat(64),
-  state: STATE.OK,
+  hasChanges: true,
 })
 const WHERE = {
   owner: 'o',
