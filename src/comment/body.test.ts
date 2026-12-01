@@ -114,24 +114,17 @@ describe('buildChangesBody', () => {
       'To show the diagram here, give the workflow `contents: write` permission.',
     ],
     [
-      IMAGE_FAILURE.REFUSED,
-      'GitHub refused to update the branch `er-diff-images` (branch protection',
+      IMAGE_FAILURE.ERROR,
+      'The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.',
     ],
-    [IMAGE_FAILURE.NOT_OURS, 'the branch `er-diff-images` has files this action did not write.'],
-    [
-      IMAGE_FAILURE.BUSY,
-      'other jobs kept changing the branch `er-diff-images`. Re-run the workflow.',
-    ],
-    [IMAGE_FAILURE.ERROR, 'GitHub returned an error while storing it. Re-run the workflow.'],
   ])('says in one line what to fix when the image could not be stored (%s)', (reason, text) => {
     const body = buildChangesBody({
       ...input,
       image: null,
-      imageFailure: { reason, branch: 'er-diff-images' },
+      imageFailure: reason,
     })
-    const line = body.split('\n').find((l) => l.includes(text))
 
-    expect(line).toBeDefined()
+    expect(body.split('\n')).toContain(text)
     expect(body).not.toContain('<img')
     expect(body).toContain('**Changes to review**')
   })

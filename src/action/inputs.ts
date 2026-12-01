@@ -30,7 +30,6 @@ export const readInputs = (): Inputs => {
     collapse:
       readChoice('collapse-columns', BOOLEAN_INPUT, BOOLEAN_INPUT.TRUE) === BOOLEAN_INPUT.TRUE,
     id,
-    imageBranch: core.getInput('image-branch') || INPUT_DEFAULT.IMAGE_BRANCH,
     token: core.getInput('github-token', { required: true }),
   }
 }

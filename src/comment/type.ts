@@ -9,11 +9,6 @@ export type Side = ValueOf<typeof SIDE>
 
 export type ImageFailureReason = ValueOf<typeof IMAGE_FAILURE>
 
-export type ImageFailure = {
-  reason: ImageFailureReason
-  branch: string
-}
-
 export type DiagramImage = {
   url: string
   /** The PNG's own size in pixels. */
@@ -45,7 +40,7 @@ export type ChangesBodyInput = {
   risks: readonly Risk[]
   /** Null when the diagram was left out or could not be stored. */
   image: DiagramImage | null
-  imageFailure: ImageFailure | null
+  imageFailure: ImageFailureReason | null
   omittedReason: string | null
   baseSha: string
   headSha: string

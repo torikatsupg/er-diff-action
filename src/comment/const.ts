@@ -8,12 +8,9 @@ export const STATE = {
   CONFLICT: 'conflict',
 } as const
 
-/** Why the image could not be stored on the image branch; the comment says what to fix. */
+/** Why the image could not be stored; the comment says what to fix. */
 export const IMAGE_FAILURE = {
   NO_PERMISSION: 'no-permission',
-  REFUSED: 'refused',
-  NOT_OURS: 'not-ours',
-  BUSY: 'busy',
   ERROR: 'error',
 } as const
 

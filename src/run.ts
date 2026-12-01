@@ -1,7 +1,7 @@
 import * as core from '@actions/core'
 import * as github from '@actions/github'
 import { findComment, writeComment } from './action/comment.ts'
-import { assertImageBranch, publishImage } from './action/imageBranch.ts'
+import { publishImage } from './action/imageRef.ts'
 import { readInputs } from './action/inputs.ts'
 import {
   buildChangesBody,
@@ -37,12 +37,6 @@ export const run = async (assets: RendererAssets) => {
   }
   const inputs = readInputs()
   const { id } = inputs
-  assertImageBranch(
-    inputs.imageBranch,
-    [context.payload.repository?.default_branch, pr.base?.ref].filter(
-      (name): name is string => typeof name === 'string',
-    ),
-  )
 
   const cwd = process.env.GITHUB_WORKSPACE || process.cwd()
   const { owner, repo } = context.repo
@@ -214,21 +208,21 @@ export const run = async (assets: RendererAssets) => {
       {
         owner,
         repo,
-        branch: inputs.imageBranch,
         serverUrl: context.serverUrl,
       },
       {
         png: renderer.renderPng(svg),
         pullNumber: pr.number,
         id,
-        key,
+        runId: context.runId,
+        runAttempt: context.runAttempt,
         expires,
       },
     )
     if (url === null) {
       return {
         image: null,
-        imageFailure: { reason: failure, branch: inputs.imageBranch },
+        imageFailure: failure,
         omittedReason: null,
         expires: null,
       }

@@ -36,7 +36,6 @@ describe('readInputs', () => {
       direction: 'vertical',
       collapse: true,
       id: 'default',
-      imageBranch: 'er-diff-images',
       token: 'token',
     })
   })

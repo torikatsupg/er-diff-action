@@ -25,7 +25,7 @@ import type {
   DiagramImage,
   ErrorBodyInput,
   FittedList,
-  ImageFailure,
+  ImageFailureReason,
 } from './type.ts'
 
 export const buildChangesBody = ({
@@ -116,7 +116,7 @@ export const buildErrorBody = ({ marker, side, sha, file, error }: ErrorBodyInpu
 
 const describeImage = (
   image: DiagramImage | null,
-  imageFailure: ImageFailure | null,
+  imageFailure: ImageFailureReason | null,
   omittedReason: string | null,
 ) => {
   if (image) {
@@ -137,20 +137,10 @@ const embedImage = ({ url, width, height }: DiagramImage) => {
   return `<a href="${src}"><img src="${src}" alt="ER diagram" width="${Math.max(1, Math.round(width * scale))}" height="${Math.max(1, Math.round(height * scale))}"></a>`
 }
 
-const describeImageFailure = ({ reason, branch }: ImageFailure) => {
-  switch (reason) {
-    case IMAGE_FAILURE.NO_PERMISSION:
-      return 'To show the diagram here, give the workflow `contents: write` permission.'
-    case IMAGE_FAILURE.REFUSED:
-      return `The diagram is missing: GitHub refused to update the branch \`${branch}\` (branch protection or a ruleset).`
-    case IMAGE_FAILURE.NOT_OURS:
-      return `The diagram is missing: the branch \`${branch}\` has files this action did not write. Set another \`image-branch\`.`
-    case IMAGE_FAILURE.BUSY:
-      return `The diagram is missing: other jobs kept changing the branch \`${branch}\`. Re-run the workflow.`
-    case IMAGE_FAILURE.ERROR:
-      return 'The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.'
-  }
-}
+const describeImageFailure = (reason: ImageFailureReason) =>
+  reason === IMAGE_FAILURE.NO_PERMISSION
+    ? 'To show the diagram here, give the workflow `contents: write` permission.'
+    : 'The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.'
 
 const describeOthers = (objects: readonly OtherObject[], verb: string) =>
   objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`))
