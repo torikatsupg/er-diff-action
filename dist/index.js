@@ -32794,7 +32794,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 18;
+var FORMAT = 19;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -33391,7 +33391,7 @@ var drawTable = (node, names) => {
     ...hidden > 0 ? [
       `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="9"><I>+${hidden} unchanged column${hidden > 1 ? "s" : ""}</I></FONT></TD></TR>`
     ] : [],
-    ...drawFooter(node)
+    ...drawFooter(node, names)
   ];
   return `<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="white" COLOR="${border}">` + lines.join("") + "</TABLE>";
 };
@@ -33400,13 +33400,11 @@ var drawRow = ({ labelsBefore, labelsAfter }, row, i2, names) => {
   const color = status ? TEXT : void 0;
   const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
   const joinLabels = (labels) => (labels?.columns.get(names.toKey(row.name)) ?? []).join(" ");
-  const keysBefore = row.before ? joinLabels(labelsBefore) : "";
-  const keysAfter = row.after ? joinLabels(labelsAfter) : "";
-  const keys = row.diff?.changed.keys && keysBefore !== keysAfter ? `${keysBefore || EMPTY_MARK} \u2192 ${keysAfter || EMPTY_MARK}` : row.after ? keysAfter : keysBefore;
+  const keys = joinLabels(row.after ? labelsAfter : labelsBefore);
   const name2 = row.current.pk > 0 ? `<B>${escapeLabel(row.name)}</B>` : escapeLabel(row.name);
   return `<TR><TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${drawFont(escapeLabel(status ? COLORS[status].mark : ""), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(escapeLabel(keys), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(name2, color)}</TD><TD${background} ALIGN="LEFT" PORT="c${i2}e">${drawFont(describeAttributes(row), color)}</TD></TR>`;
 };
-var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
+var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }, names) => {
   const tableStatus = diff?.status;
   const removedForeignKeys = (diff?.relations.removed ?? []).flatMap((fk) => {
     if (tableStatus === STATUS.REMOVED && listActions(fk).length === 0) {
@@ -33441,13 +33439,13 @@ var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
     const change = changedIndexes.find((candidate) => candidate.after === index);
     if (change) {
-      const names = [
+      const names2 = [
         pickLabel(labelsBefore?.indexes, before?.indexes, change.before),
         pickLabel(labelsAfter?.indexes, after?.indexes, index)
       ].join(" \u2192 ");
       return [
         drawFooterRow(
-          `${names}: ${describeKeys(change.before)} \u2192 ${describeKeys(index)}`,
+          `${names2}: ${describeKeys(change.before)} \u2192 ${describeKeys(index)}`,
           STATUS.CHANGED
         )
       ];
@@ -33458,7 +33456,36 @@ var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
     }
     return index.partial || !index.columns ? [drawFooterRow(text, void 0)] : [];
   });
-  return [...removedForeignKeys, ...currentForeignKeys, ...removedIndexes, ...currentIndexes];
+  return [
+    ...drawPrimaryKeyRows(before, after, tableStatus, names),
+    ...removedForeignKeys,
+    ...currentForeignKeys,
+    ...removedIndexes,
+    ...currentIndexes
+  ];
+};
+var drawPrimaryKeyRows = (before, after, tableStatus, names) => {
+  if (!before || !after || tableStatus === STATUS.ADDED || tableStatus === STATUS.REMOVED) {
+    return [];
+  }
+  const listColumns = (table) => table.columns.filter((column) => column.pk > 0).sort((a3, b4) => a3.pk - b4.pk).map((column) => column.name);
+  const columnsBefore = listColumns(before);
+  const columnsAfter = listColumns(after);
+  const toText = (columns) => `(${columns.join(", ")})`;
+  if (columnsBefore.length === 0 && columnsAfter.length === 0) {
+    return [];
+  }
+  if (columnsBefore.length === 0) {
+    return [drawFooterRow(`PK ${toText(columnsAfter)}`, STATUS.ADDED)];
+  }
+  if (columnsAfter.length === 0) {
+    return [drawFooterRow(`PK ${toText(columnsBefore)}`, STATUS.REMOVED)];
+  }
+  const toKeys = (columns) => columns.map(names.toKey).join(",");
+  if (toKeys(columnsBefore) === toKeys(columnsAfter)) {
+    return [];
+  }
+  return [drawFooterRow(`PK: ${toText(columnsBefore)} \u2192 ${toText(columnsAfter)}`, STATUS.CHANGED)];
 };
 var pickLabel = (labels, items, item) => labels?.[items?.indexOf(item) ?? -1] ?? "";
 var drawFooterRow = (text, status) => {
