@@ -13,7 +13,8 @@ const setInputs = (inputs: Record<string, string>) => {
 
 describe('readInputs', () => {
   beforeEach(() => {
-    setInputs({ migrations: 'db/*.sql', 'github-token': 'token' })
+    // action.yml supplies the default of collapse-columns; getBooleanInput refuses an empty value.
+    setInputs({ migrations: 'db/*.sql', 'github-token': 'token', 'collapse-columns': 'true' })
   })
 
   afterEach(() => {
@@ -60,6 +61,12 @@ describe('readInputs', () => {
       collapse: false,
       maxTables: 5,
     })
+  })
+
+  it('refuses a collapse-columns that is not true or false', () => {
+    setInputs({ 'collapse-columns': 'yes' })
+
+    expect(() => readInputs()).toThrow('collapse-columns')
   })
 
   it('names the input and the allowed values when a choice is wrong', () => {

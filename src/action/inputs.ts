@@ -3,7 +3,7 @@ import { MARKER_ID } from '../comment/const.ts'
 import { SCOPE } from '../diagram/const.ts'
 import { ORDER } from '../git/const.ts'
 import { DIALECT } from '../schema/const.ts'
-import { BOOLEAN_INPUT, INPUT_DEFAULT } from './const.ts'
+import { INPUT_DEFAULT } from './const.ts'
 import type { Inputs } from './type.ts'
 
 export const readInputs = (): Inputs => {
@@ -26,8 +26,7 @@ export const readInputs = (): Inputs => {
     scope: readChoice('scope', SCOPE, SCOPE.RELATED),
     maxTables: readPositive('max-tables', INPUT_DEFAULT.MAX_TABLES),
     retentionDays: readPositive('retention-days', INPUT_DEFAULT.RETENTION_DAYS),
-    collapse:
-      readChoice('collapse-columns', BOOLEAN_INPUT, BOOLEAN_INPUT.TRUE) === BOOLEAN_INPUT.TRUE,
+    collapse: core.getBooleanInput('collapse-columns'),
     id,
     token: core.getInput('github-token', { required: true }),
   }

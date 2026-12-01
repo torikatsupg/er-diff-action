@@ -4,11 +4,6 @@ export const INPUT_DEFAULT = {
   RETENTION_DAYS: '7',
 } as const
 
-export const BOOLEAN_INPUT = {
-  TRUE: 'true',
-  FALSE: 'false',
-} as const
-
 export const COMMENT_PAGE_SIZE = 100
 
 export const USER_TYPE = {
