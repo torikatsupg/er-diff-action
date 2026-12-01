@@ -116323,7 +116323,7 @@ function buildDot({ before, after, diff, selected, title, edgeStyle = "ortho", c
     const lb = b4 ? keyLabels(b4) : null;
     const la = a3 ? keyLabels(a3) : null;
     const rows = mergeColumns(b4, a3, td);
-    nodes.set(key, { b: b4, a: a3, td, rows, lb, la, visible: visibleRows(rows, lb, la, collapse), id: `t${i2}` });
+    nodes.set(key, { b: b4, a: a3, td, rows, lb, la, visible: visibleRows(rows, lb, la, collapse), id: `t${i2}`, labels: 0 });
   });
   const ortho = edgeStyle === "ortho";
   const lines = [];
@@ -116372,14 +116372,17 @@ function edge(nodes, schema, child, table, fk, status, ortho) {
     from += port(child, fk.columns[0], "e");
     to += port(parent, fk.refColumns[0], "w");
   }
-  const attrs = [`arrowtail=${SYMBOLS[ends.child]}`, `arrowhead=${SYMBOLS[ends.parent]}`];
-  if (status) {
-    const color = COLORS[status].line;
-    attrs.push(`color="${color}"`, "penwidth=2.2");
-    if (status === "removed") attrs.push("style=dashed");
-    attrs.push(`label=<${edgeLabel(fk, color)}>`);
+  if (!status) {
+    return `  ${from} -> ${to} [arrowtail=${SYMBOLS[ends.child]}, arrowhead=${SYMBOLS[ends.parent]}];`;
   }
-  return `  ${from} -> ${to} [${attrs.join(", ")}];`;
+  const color = COLORS[status].line;
+  const style = [`color="${color}"`, "penwidth=2.2", ...status === "removed" ? ["style=dashed"] : []].join(", ");
+  const label = `${child.id}_${status === "removed" ? "r" : "a"}${child.labels++}`;
+  return [
+    `  ${label} [shape=plain, label=<${edgeLabel(fk, color)}>];`,
+    `  ${from} -> ${label} [arrowtail=${SYMBOLS[ends.child]}, arrowhead=none, ${style}];`,
+    `  ${label} -> ${to} [arrowtail=none, arrowhead=${SYMBOLS[ends.parent]}, ${style}];`
+  ].join("\n");
 }
 function edgeLabel(fk, color) {
   const lines = [`${fk.columns.join(", ")} \u2192 ${fk.refTable}`, ...actions(fk)];
