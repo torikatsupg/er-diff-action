@@ -23,8 +23,10 @@ import type { PullRequest } from './github/type.ts'
 export const run = async (assets: RendererAssets) => {
   const pr = readPullRequest()
   setDefaultOutputs()
-  const migrations = await listMigrations(pr)
-  const comment = await findComment(pr.octokit, pr, pr.inputs.id)
+  const [migrations, comment] = await Promise.all([
+    listMigrations(pr),
+    findComment(pr.octokit, pr, pr.inputs.id),
+  ])
   if (comment && isUpToDate(comment.marker, migrations.key)) {
     return publishSkipped(comment)
   }
@@ -64,8 +66,12 @@ const listMigrations = async ({ workspace, mergeSha, inputs }: PullRequest) => {
     )
   }
 
-  const base = selectFiles(await listFiles(workspace, baseSha), inputs)
-  const head = selectFiles(await listFiles(workspace, mergeSha), inputs)
+  const [baseFiles, headFiles] = await Promise.all([
+    listFiles(workspace, baseSha),
+    listFiles(workspace, mergeSha),
+  ])
+  const base = selectFiles(baseFiles, inputs)
+  const head = selectFiles(headFiles, inputs)
   core.info(`Base ${baseSha}: ${base.length} migration file(s). Merge ${mergeSha}: ${head.length}.`)
   const { token, ...options } = inputs
 
