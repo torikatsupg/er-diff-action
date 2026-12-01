@@ -115643,7 +115643,17 @@ var findComment = async (octokit, { owner, repo, issueNumber }, hasMarker) => {
 };
 var writeComment = async (octokit, { owner, repo, issueNumber }, existing, body3) => {
   try {
-    const { data } = existing ? await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: body3 }) : await octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body: body3 });
+    const { data } = existing ? await octokit.rest.issues.updateComment({
+      owner,
+      repo,
+      comment_id: existing.id,
+      body: body3
+    }) : await octokit.rest.issues.createComment({
+      owner,
+      repo,
+      issue_number: issueNumber,
+      body: body3
+    });
     setOutput(OUTPUT.COMMENT_URL, data.html_url);
     return data.html_url;
   } catch (err2) {
@@ -115772,9 +115782,21 @@ var PORT_SIDE = {
   WEST: "w"
 };
 var COLORS = {
-  [STATUS.REMOVED]: { fill: "#ffd7d5", line: "#cf222e", mark: "-" },
-  [STATUS.ADDED]: { fill: "#d2f4d9", line: "#1a7f37", mark: "+" },
-  [STATUS.CHANGED]: { fill: "#fff0a8", line: "#bf8700", mark: "~" }
+  [STATUS.REMOVED]: {
+    fill: "#ffd7d5",
+    line: "#cf222e",
+    mark: "-"
+  },
+  [STATUS.ADDED]: {
+    fill: "#d2f4d9",
+    line: "#1a7f37",
+    mark: "+"
+  },
+  [STATUS.CHANGED]: {
+    fill: "#fff0a8",
+    line: "#bf8700",
+    mark: "~"
+  }
 };
 var MUTED = {
   text: "#8c959f",
@@ -115917,7 +115939,7 @@ var BACKTICK_QUOTED_NAME = /^`.*`$/;
 var BRACKET_QUOTED_NAME = /^\[.*\]$/;
 var SQLITE_INDEX_WHERE = /\bWHERE\b([\s\S]*)$/i;
 var TRAILING_SEMICOLON = /;$/;
-var STRING_LITERAL = /('(?:[^']|'')*')/;
+var SQL_QUOTED = /('(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])/;
 var PAREN_PADDING = /\s*([(),])\s*/g;
 var QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g;
 var SQLITE_FILE_KEYWORD = /ATTACH|VACUUM/i;
@@ -116031,13 +116053,13 @@ var buildChangesBody = ({
   maxLength = MAX_BODY
 }) => {
   const tables = [...diff.tables.values()];
-  const countOf = (status) => tables.filter((table) => table.status === status).length;
+  const countTablesWith = (status) => tables.filter((table) => table.status === status).length;
   const others = diff.others.added.length + diff.others.removed.length + diff.others.changed.length;
   const head = [
     marker2,
     HEADING,
     "",
-    `${dialect} migrations ${patterns.map((p5) => `\`${escapeCode(p5)}\``).join(", ")}, base \`${baseSha.slice(0, SHORT_SHA_LENGTH)}\` \u2192 merge \`${headSha.slice(0, SHORT_SHA_LENGTH)}\`: ${countOf(STATUS.ADDED)} table(s) added, ${countOf(STATUS.REMOVED)} removed, ${countOf(STATUS.CHANGED)} changed` + (others > 0 ? `, ${others} other object(s) changed.` : "."),
+    `${dialect} migrations ${patterns.map((p5) => `\`${escapeCode(p5)}\``).join(", ")}, base \`${baseSha.slice(0, SHORT_SHA_LENGTH)}\` \u2192 merge \`${headSha.slice(0, SHORT_SHA_LENGTH)}\`: ${countTablesWith(STATUS.ADDED)} table(s) added, ${countTablesWith(STATUS.REMOVED)} removed, ${countTablesWith(STATUS.CHANGED)} changed` + (others > 0 ? `, ${others} other object(s) changed.` : "."),
     ""
   ];
   const image = [...describeImage(imageUrl, omittedReason, expires), ""];
@@ -116107,13 +116129,14 @@ var describeImage = (imageUrl, omittedReason, expires) => {
   return omittedReason ? [`The diagram was left out: ${escapeMarkdown(omittedReason)}`] : [];
 };
 var describeOthers = (objects, verb) => objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`));
+var lineCost = (line) => line.length + 1;
 var fitList = (items, budget) => {
   const lines = items.map((item) => `- ${item}`);
-  const costs = lines.map((line) => line.length + 1);
+  const costs = lines.map(lineCost);
   const sum = (values) => values.reduce((total, value) => total + value, 0);
   const cutoff = items.findIndex((_4, i2) => {
     const rest = items.length - i2 - 1;
-    const reserve = rest > 0 ? `- and ${items.length} more`.length + 1 : 0;
+    const reserve = rest > 0 ? lineCost(`- and ${items.length} more`) : 0;
     return sum(costs.slice(0, i2 + 1)) + reserve > budget;
   });
   if (cutoff === NOT_FOUND) {
@@ -116122,7 +116145,7 @@ var fitList = (items, budget) => {
   const more = `- and ${items.length - cutoff} more`;
   return {
     lines: [...lines.slice(0, cutoff), more],
-    used: sum(costs.slice(0, cutoff)) + more.length + 1
+    used: sum(costs.slice(0, cutoff)) + lineCost(more)
   };
 };
 var escapeMarkdown = (text) => text.replace(MARKDOWN_SPECIAL_CHAR, "\\$1").replace(AMPERSAND, "&amp;").replace(LESS_THAN, "&lt;").replace(GREATER_THAN, "&gt;").replace(DOUBLE_QUOTE, "&quot;").replace(AT_SIGN, "&#64;").replace(LINE_BREAKS, " ");
@@ -116420,15 +116443,36 @@ var planEdges = (child, before, after) => [
   ...child.after ? planCurrentEdges(child, child.after, after) : []
 ];
 var planRemovedEdges = (child, table, schema) => (child.diff?.relations.removed ?? []).map(
-  (fk) => ({ child, schema, table, fk, status: STATUS.REMOVED, what: [] })
+  (fk) => ({
+    child,
+    schema,
+    table,
+    fk,
+    status: STATUS.REMOVED,
+    what: []
+  })
 );
 var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
   const change = child.diff?.relations.changed.find((relation) => relation.after === fk);
   if (change) {
-    return { child, schema, table, fk, status: STATUS.CHANGED, what: change.what };
+    return {
+      child,
+      schema,
+      table,
+      fk,
+      status: STATUS.CHANGED,
+      what: change.what
+    };
   }
   const isAdded = child.diff?.relations.added.includes(fk);
-  return { child, schema, table, fk, status: isAdded ? STATUS.ADDED : void 0, what: [] };
+  return {
+    child,
+    schema,
+    table,
+    fk,
+    status: isAdded ? STATUS.ADDED : void 0,
+    what: []
+  };
 });
 var drawEdge = ({ child, schema, table, fk, status, what }, nodes, { isOrtho, isVertical, hasLineLabels }) => {
   const parentTable = findTable(schema.tables, fk.refTable);
@@ -120310,7 +120354,11 @@ var diffTable = (before, after, displayName) => {
           { status: STATUS.REMOVED, changed: {} }
         ])
       ),
-      relations: { removed: [...before.foreignKeys], added: [], changed: [] },
+      relations: {
+        removed: [...before.foreignKeys],
+        added: [],
+        changed: []
+      },
       indexes: { removed: [...before.indexes], added: [] },
       notes: ["table removed"]
     };
@@ -120325,7 +120373,11 @@ var diffTable = (before, after, displayName) => {
           { status: STATUS.ADDED, changed: {} }
         ])
       ),
-      relations: { removed: [], added: [...after.foreignKeys], changed: [] },
+      relations: {
+        removed: [],
+        added: [...after.foreignKeys],
+        changed: []
+      },
       indexes: { removed: [], added: [...after.indexes] },
       notes: ["table added"]
     };
@@ -120357,10 +120409,24 @@ var diffColumns = (before, after) => {
     const ac = after.columns.find((c4) => isSameName(c4.name, bc.name));
     if (!ac) {
       const diff2 = { status: STATUS.REMOVED, changed: {} };
-      return [{ key, diff: diff2, note: `column ${bc.name} removed`, isRemoved: true }];
+      return [
+        {
+          key,
+          diff: diff2,
+          note: `column ${bc.name} removed`,
+          isRemoved: true
+        }
+      ];
     }
     const { diff, what } = compareColumn(before, bc, after, ac);
-    return what.length > 0 ? [{ key, diff, note: `column ${ac.name}: ${what.join("; ")}`, isRemoved: false }] : [];
+    return what.length > 0 ? [
+      {
+        key,
+        diff,
+        note: `column ${ac.name}: ${what.join("; ")}`,
+        isRemoved: false
+      }
+    ] : [];
   });
   const added = after.columns.filter(
     (ac) => !before.columns.some((c4) => isSameName(c4.name, ac.name))
@@ -120433,7 +120499,11 @@ var diffRelations = (before, after) => {
     ...same.added.filter((fk) => !same.removed.some((o5) => joinColumns(o5) === joinColumns(fk))).map((fk) => `foreign key ${describeKey(fk)} added`)
   ];
   return {
-    diff: { removed: same.removed, added: same.added, changed },
+    diff: {
+      removed: same.removed,
+      added: same.added,
+      changed
+    },
     notes
   };
 };
@@ -120530,7 +120600,13 @@ var findRisks = (before, after, diff) => {
 };
 var listTableRisks = (before, after, td) => {
   if (td.status === STATUS.REMOVED) {
-    return [{ kind: RISK_KIND.TABLE_REMOVED, table: td.name, text: `Drops table ${td.name}` }];
+    return [
+      {
+        kind: RISK_KIND.TABLE_REMOVED,
+        table: td.name,
+        text: `Drops table ${td.name}`
+      }
+    ];
   }
   const renamed = td.renamedFrom ? [
     {
@@ -120591,7 +120667,11 @@ var listColumnRisks = (td, b4, a3) => [...td.columns.entries()].flatMap(([key, c
     return [];
   }
   const notNull = describeNotNullRisks(td.name, cd, col).map(
-    (text) => ({ kind: RISK_KIND.NOT_NULL, table: td.name, text })
+    (text) => ({
+      kind: RISK_KIND.NOT_NULL,
+      table: td.name,
+      text
+    })
   );
   const typeChanged = cd.status === STATUS.CHANGED && cd.changed.type && old ? [
     {
@@ -120648,7 +120728,11 @@ var runGit = (cwd, args2) => new Promise((resolve3, reject) => {
   execFile(
     "git",
     [...args2],
-    { cwd, maxBuffer: MAX_BUFFER, encoding: "utf8" },
+    {
+      cwd,
+      maxBuffer: MAX_BUFFER,
+      encoding: "utf8"
+    },
     (err2, stdout, stderr) => {
       if (err2) {
         err2.message = `git ${args2[0]} failed: ${String(stderr || err2.message).trim()}`;
@@ -120671,6 +120755,18 @@ var listParents = async (cwd, commit) => {
   const found = known ?? await fetchCommit(cwd, commit).then(() => readParents(cwd, commit));
   return (found ?? []).map(assertObjectId);
 };
+var readParents = async (cwd, commit) => {
+  try {
+    const line = (await runGit(cwd, ["rev-list", "--parents", "-n", "1", commit])).trim().split(/\s+/);
+    const parents = line.slice(1).filter(Boolean);
+    await Promise.all(
+      parents.map((parent) => runGit(cwd, ["cat-file", "-e", `${parent}^{commit}`]))
+    );
+    return parents.length > 0 ? parents : null;
+  } catch {
+    return null;
+  }
+};
 var fetchCommit = async (cwd, commit) => {
   try {
     await runGit(cwd, [
@@ -120682,18 +120778,6 @@ var fetchCommit = async (cwd, commit) => {
       commit
     ]);
   } catch {
-  }
-};
-var readParents = async (cwd, commit) => {
-  try {
-    const line = (await runGit(cwd, ["rev-list", "--parents", "-n", "1", commit])).trim().split(/\s+/);
-    const parents = line.slice(1).filter(Boolean);
-    await Promise.all(
-      parents.map((parent) => runGit(cwd, ["cat-file", "-e", `${parent}^{commit}`]))
-    );
-    return parents.length > 0 ? parents : null;
-  } catch {
-    return null;
   }
 };
 
@@ -120720,36 +120804,72 @@ var readToken = (pattern, position, braces) => {
     return readStar(pattern, position, braces);
   }
   if (char === GLOB_CHAR.QUESTION) {
-    return { source: "[^/]", width: 1, braces };
+    return {
+      source: "[^/]",
+      width: 1,
+      braces
+    };
   }
   if (char === GLOB_CHAR.OPEN_BRACKET) {
     return readCharacterClass(pattern, position, braces);
   }
   if (char === GLOB_CHAR.OPEN_BRACE) {
-    return { source: "(?:", width: 1, braces: braces + 1 };
+    return {
+      source: "(?:",
+      width: 1,
+      braces: braces + 1
+    };
   }
   if (char === GLOB_CHAR.CLOSE_BRACE && braces > 0) {
-    return { source: ")", width: 1, braces: braces - 1 };
+    return {
+      source: ")",
+      width: 1,
+      braces: braces - 1
+    };
   }
   if (char === GLOB_CHAR.COMMA && braces > 0) {
-    return { source: "|", width: 1, braces };
+    return {
+      source: "|",
+      width: 1,
+      braces
+    };
   }
-  return { source: char.replace(REGEXP_SPECIAL_CHAR, "\\$&"), width: 1, braces };
+  return {
+    source: char.replace(REGEXP_SPECIAL_CHAR, "\\$&"),
+    width: 1,
+    braces
+  };
 };
 var readStar = (pattern, position, braces) => {
   if (pattern.charAt(position + 1) !== GLOB_CHAR.STAR) {
-    return { source: "[^/]*", width: 1, braces };
+    return {
+      source: "[^/]*",
+      width: 1,
+      braces
+    };
   }
   const hasSlash = pattern.charAt(position + 2) === GLOB_CHAR.SLASH;
-  return { source: hasSlash ? "(?:.*/)?" : ".*", width: hasSlash ? 3 : 2, braces };
+  return {
+    source: hasSlash ? "(?:.*/)?" : ".*",
+    width: hasSlash ? 3 : 2,
+    braces
+  };
 };
 var readCharacterClass = (pattern, position, braces) => {
   const end = pattern.indexOf(GLOB_CHAR.CLOSE_BRACKET, position + 1);
   if (end < 0) {
-    return { source: "\\[", width: 1, braces };
+    return {
+      source: "\\[",
+      width: 1,
+      braces
+    };
   }
   const body3 = pattern.slice(position + 1, end).replace(NEGATED_CLASS, "^").replace(BACKSLASH, "\\\\");
-  return { source: `[${body3}]`, width: end + 1 - position, braces };
+  return {
+    source: `[${body3}]`,
+    width: end + 1 - position,
+    braces
+  };
 };
 
 // src/git/path.ts
@@ -120801,7 +120921,12 @@ var listFiles = async (cwd, commit) => {
   return out2.split("\0").filter(Boolean).map((line) => {
     const tab = line.indexOf("	");
     const [mode, type, sha] = line.slice(0, tab).split(" ");
-    return { mode, type, sha: sha ?? "", path: line.slice(tab + 1) };
+    return {
+      mode,
+      type,
+      sha: sha ?? "",
+      path: line.slice(tab + 1)
+    };
   }).filter((entry) => entry.type === GIT_OBJECT_TYPE.BLOB && entry.mode !== GIT_FILE_MODE.SYMLINK).map(({ path: path6, sha }) => ({ path: path6, sha }));
 };
 var selectFiles = (all, options) => {
@@ -120860,12 +120985,24 @@ var buildSchema = (dialect, tables, others) => {
         nameKey(`${b4.columns.join(",")}|${b4.refTable}`)
       )
     );
-    return [t2.name, { ...t2, foreignKeys, indexes, uniques: listUniqueColumnSets(t2, indexes) }];
+    return [
+      t2.name,
+      {
+        ...t2,
+        foreignKeys,
+        indexes,
+        uniques: listUniqueColumnSets(t2, indexes)
+      }
+    ];
   });
   const sortedOthers = [...others].sort(
     (a3, b4) => compareNames(`${a3.kind}|${a3.table ?? ""}|${a3.name}`, `${b4.kind}|${b4.table ?? ""}|${b4.name}`)
   );
-  return { dialect, tables: new Map(entries), others: sortedOthers };
+  return {
+    dialect,
+    tables: new Map(entries),
+    others: sortedOthers
+  };
 };
 var normalizeType = (type) => String(type ?? "").trim();
 var normalizeAction = (value) => {
@@ -120931,7 +121068,11 @@ function* scanStatements(sql, dialect) {
       current += " ";
     } else if (ch === SQL_CHAR.SEMICOLON) {
       if (current.trim()) {
-        yield { text: current.trim(), start: start2, end: i2 };
+        yield {
+          text: current.trim(),
+          start: start2,
+          end: i2
+        };
       }
       current = "";
       i2 += 1;
@@ -120942,7 +121083,11 @@ function* scanStatements(sql, dialect) {
     }
   }
   if (current.trim()) {
-    yield { text: current.trim(), start: start2, end: sql.length };
+    yield {
+      text: current.trim(),
+      start: start2,
+      end: sql.length
+    };
   }
 }
 function* scanChecks(sql) {
@@ -121406,9 +121551,12 @@ var parseIndexParts2 = (sql) => {
     where: where2 === void 0 ? null : collapseWhitespace(where2).replace(TRAILING_SEMICOLON, "")
   };
 };
-var toSqlKey = (text) => text.replace(WHITESPACE_RUN, " ").split(STRING_LITERAL).map(
-  (part, i2) => i2 % 2 ? part : unquoteIdentifiers(part).toLowerCase().replace(PAREN_PADDING, "$1")
-).join("").trim();
+var toSqlKey = (text) => text.replace(WHITESPACE_RUN, " ").split(SQL_QUOTED).map((part, i2) => {
+  if (i2 % 2) {
+    return part.startsWith(SQL_CHAR.SINGLE_QUOTE) ? part : unquoteIdentifiers(part).toLowerCase();
+  }
+  return part.toLowerCase().replace(PAREN_PADDING, "$1");
+}).join("").trim();
 var unquoteIdentifiers = (text) => text.replace(
   QUOTED_IDENTIFIER,
   (_4, double, backtick, bracket) => double?.replaceAll('""', '"') ?? backtick?.replaceAll("``", "`") ?? bracket ?? ""
@@ -121557,7 +121705,11 @@ var run2 = async (assets) => {
   const repoUrl = `${context5.serverUrl}/${owner}/${repo}`;
   const runUrl = `${repoUrl}/actions/runs/${context5.runId}`;
   const octokit = getOctokit(inputs.token);
-  const where2 = { owner, repo, issueNumber: pr.number };
+  const where2 = {
+    owner,
+    repo,
+    issueNumber: pr.number
+  };
   const existing = await findComment(octokit, where2, (body4) => parseMarker(body4, id) !== null);
   setOutput("skipped", "false");
   setOutput("changed", "false");
@@ -121571,7 +121723,13 @@ var run2 = async (assets) => {
       octokit,
       where2,
       existing,
-      buildConflictBody(formatMarker({ id, key: null, state: STATE.CONFLICT }))
+      buildConflictBody(
+        formatMarker({
+          id,
+          key: null,
+          state: STATE.CONFLICT
+        })
+      )
     );
     return;
   }
@@ -121588,7 +121746,12 @@ var run2 = async (assets) => {
     `Base ${baseSha}: ${baseFiles.length} migration file(s). Merge ${headSha}: ${headFiles.length}.`
   );
   const { token, ...options } = inputs;
-  const key = buildFingerprint({ format: FORMAT, options, base: baseFiles, head: headFiles });
+  const key = buildFingerprint({
+    format: FORMAT,
+    options,
+    base: baseFiles,
+    head: headFiles
+  });
   if (existing && isUpToDate(parseMarker(existing.body, id), key)) {
     info2("The comment already shows these migrations; nothing to do.");
     setOutput("skipped", "true");
@@ -121603,7 +121766,13 @@ var run2 = async (assets) => {
         octokit,
         where2,
         existing,
-        buildNoChangesBody(formatMarker({ id, key, state: STATE.NO_CHANGE }))
+        buildNoChangesBody(
+          formatMarker({
+            id,
+            key,
+            state: STATE.NO_CHANGE
+          })
+        )
       );
     }
     await summary.addHeading("ER diagram of schema changes", 3).addRaw("No schema changes.").write();
@@ -121620,7 +121789,11 @@ var run2 = async (assets) => {
         throw err2;
       }
       const body4 = buildErrorBody({
-        marker: formatMarker({ id, key, state: STATE.ERROR }),
+        marker: formatMarker({
+          id,
+          key,
+          state: STATE.ERROR
+        }),
         side,
         sha,
         file: err2.file,
@@ -121689,7 +121862,11 @@ var run2 = async (assets) => {
       runId: context5.runId
     });
     setOutput("image-url", imageUrl2);
-    return { imageUrl: imageUrl2, omittedReason: null, expires: buildExpiry(inputs.retentionDays) };
+    return {
+      imageUrl: imageUrl2,
+      omittedReason: null,
+      expires: buildExpiry(inputs.retentionDays)
+    };
   };
   const { imageUrl, omittedReason, expires } = await drawDiagram();
   if (omittedReason) {
