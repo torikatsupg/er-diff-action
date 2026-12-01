@@ -66,26 +66,24 @@ export type Renderer = {
   renderPng: (svg: string) => Uint8Array
 }
 
-export type KeyKind = ValueOf<typeof KEY_LABEL>
+type KeyKind = ValueOf<typeof KEY_LABEL>
 
 /** One key marker of a column. */
 export type KeyMark = {
   kind: KeyKind
-  /** As drawn: PK, FK2, UQ1*, ... */
+  /** As drawn: PK, FK, UQ, UQ*, IX or IX*. */
   label: string
   /**
-   * The key independent of its number, as buildKeySignature names it (`FK(a,b)→stores`),
-   * so the same key has the same meaning in both versions of a table.
+   * Which key it is, as buildKeySignature names it (`FK(a,b) to stores`), so the same
+   * key has the same meaning in both versions of a table.
    */
   meaning: string
 }
 
-/** Key markers of a table as drawn: PK, FK, UQ, IX, numbered when needed (FK1, UQ2*). */
+/** Key markers of a table: PK, FK, UQ and IX, one mark per key a column takes part in. */
 export type KeyLabels = {
   /** Markers per NameRules.toKey(column name). */
   columns: Map<string, KeyMark[]>
-  foreignKeys: string[]
-  indexes: string[]
 }
 
 /** A column of a table as drawn: its state before and after, merged into one row. */

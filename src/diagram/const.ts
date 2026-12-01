@@ -25,8 +25,9 @@ export const COLORS = {
     mark: '+',
   },
   [STATUS.CHANGED]: {
-    fill: '#fff0a8',
-    line: '#bf8700',
+    fill: '#fff8c5',
+    // Amber dark enough for the line and its label on white (4.9:1).
+    line: '#9a6700',
     mark: '~',
   },
 } as const
@@ -49,9 +50,10 @@ export const KEY_LABEL = {
 export const KEY_ORDER = Object.values(KEY_LABEL)
 
 /**
- * Key markers a changed column lost (struck through) or gained. The line colours
- * are too light for small text on the yellow row (4.7:1 and 4.4:1), so these are
- * the next darker shades of the same red and green (6.9:1 and 6.4:1 on yellow).
+ * Key markers a changed column lost or gained, and the "?" of a column that became
+ * NOT NULL or nullable. The line colours are only just readable as small text on
+ * the changed row (5.0:1 and 4.7:1), so these are the next darker shades of the
+ * same red and green (7.3:1 and 6.9:1 on the changed row).
  */
 export const KEY_CHANGE_TEXT = {
   [STATUS.REMOVED]: '#a40e26',
@@ -70,12 +72,30 @@ export const TEXT = '#1f2328'
 export const BORDER = '#57606a'
 export const HEADER = '#dde3ea'
 
+/** The size of the text in the rows, which the labels on the lines match. */
+export const ROW_FONT_SIZE = 11
+
 /** Rendered with Liberation Sans, which has the same metrics. */
 export const FONT = 'Helvetica'
 
 /** Texts longer than this are cut, so one long default does not widen a whole table. */
 export const MAX_TEXT_LENGTH = 80
 export const ELLIPSIS = '...'
+
+/**
+ * A footer row wraps a part longer than MAX_TEXT_LENGTH onto lines of its own, so a
+ * line is cut only past this length, for pathological text such as a long expression.
+ */
+export const MAX_FOOTER_LINE_LENGTH = 160
+
+/** A footer row of at most this many lines, its name and one part, is joined into one line when it fits. */
+export const MAX_JOINED_FOOTER_LINES = 2
+
+/** Indents the lines of a footer row after its first, under the name of the key. */
+export const FOOTER_INDENT = '   '
+
+/** Where a footer part too long for one line breaks: old on one line, `→ new` on the next. */
+export const ARROW = ' →'
 
 /**
  * A default is cut at this length in a row. Real schemas mostly use literals of up to

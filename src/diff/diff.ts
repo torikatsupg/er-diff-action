@@ -19,6 +19,7 @@ import type {
   ColumnResult,
   ForeignKeyPair,
   IndexChange,
+  IndexPair,
   OthersDiff,
   RelationChange,
   SchemaDiff,
@@ -353,7 +354,7 @@ const diffRelations = (
       what: describeRelationChanges(before, pair.before, after, pair.after, names),
     }),
   )
-  const describeKey = (fk: ForeignKey) => `(${fk.columns.join(', ')}) → ${fk.refTable}`
+  const describeKey = (fk: ForeignKey) => `(${fk.columns.join(', ')}) to ${fk.refTable}`
   const notes = [
     ...changed.map((c) => `foreign key ${describeKey(c.after)}: ${c.what.join('; ')}`),
     ...moved.map((m) => `foreign key ${describeKey(m.before)} moved to ${describeKey(m.after)}`),
@@ -483,7 +484,7 @@ const describeRelationChanges = (
   // and how many child rows per parent row ("from <child>").
   return [
     ...(isNameChanged ? [`name ${old.name ?? EMPTY_MARK} → ${now.name ?? EMPTY_MARK}`] : []),
-    ...(areColumnsChanged ? [`(${list(old.columns)}) → (${list(now.columns)})`] : []),
+    ...(areColumnsChanged ? [`columns (${list(old.columns)}) → (${list(now.columns)})`] : []),
     ...(areRefColumnsChanged
       ? [`${now.refTable}(${list(old.refColumns)}) → ${now.refTable}(${list(now.refColumns)})`]
       : []),
@@ -503,7 +504,12 @@ const diffIndexes = (before: Table, after: Table, names: NameRules) => {
   const afterSignatures = new Set(after.indexes.map((i) => i.signature))
   const removed = before.indexes.filter((i) => !afterSignatures.has(i.signature))
   const added = after.indexes.filter((i) => !beforeSignatures.has(i.signature))
-  const changed = pairIndexes(removed, added, names)
+  const changed = pairIndexes(removed, added, names).map(
+    (pair): IndexChange => ({
+      ...pair,
+      what: describeIndexChanges(pair.before, pair.after),
+    }),
+  )
   const isPaired = (index: Index) => changed.some((c) => c.before === index || c.after === index)
 
   return {
@@ -513,7 +519,7 @@ const diffIndexes = (before: Table, after: Table, names: NameRules) => {
       changed,
     },
     notes: [
-      ...changed.map((c) => `${describeIndex(c.before)} → ${describeIndexKeys(c.after)}`),
+      ...changed.map((c) => `${describeIndex(c.after)}: ${c.what.join('; ')}`),
       ...removed.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i)} removed`),
       ...added.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i)} added`),
     ],
@@ -537,7 +543,7 @@ const pairIndexes = (removed: readonly Index[], added: readonly Index[], names: 
     old.partial === now.partial &&
     listKeyParts(old).some((part) => listKeyParts(now).includes(part))
 
-  return removed.flatMap((old): IndexChange[] => {
+  return removed.flatMap((old): IndexPair[] => {
     const [now, ...otherNews] = added.filter((n) => isCandidate(old, n))
     if (!now || otherNews.length > 0) {
       return []
@@ -546,6 +552,18 @@ const pairIndexes = (removed: readonly Index[], added: readonly Index[], names: 
     const [, ...otherOlds] = removed.filter((o) => isCandidate(o, now))
     return otherOlds.length === 0 ? [{ before: old, after: now }] : []
   })
+}
+
+const describeIndexChanges = (old: Index, now: Index) => {
+  const what = [
+    ...(old.keys === now.keys ? [] : [`columns (${old.keys}) → (${now.keys})`]),
+    ...(old.where === now.where
+      ? []
+      : [`WHERE ${old.where ?? EMPTY_MARK} → ${now.where ?? EMPTY_MARK}`]),
+  ]
+
+  // Anything else, such as the method of a PostgreSQL index, is only in the definition.
+  return what.length > 0 ? what : [`definition ${old.definition} → ${now.definition}`]
 }
 
 const diffOthers = (

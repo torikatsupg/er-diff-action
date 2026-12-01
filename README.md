@@ -46,35 +46,40 @@ The diagram uses crow's foot notation and has no legend.
   the boxes: `PK`, `FK`, `UQ` (unique index or constraint) and `IX` (index).
   `UQ*` / `IX*` mark a partial index (with a WHERE clause); partial and
   expression indexes are also listed under the columns with their definition.
-  When a table has several keys of a kind, or a composite one, they are numbered
-  (`FK1`, `FK2`) so the columns that belong together share a number.
-- `?` after a type means the column allows NULL. Defaults are shown after the type only on added, removed and changed columns, cut to 20 characters with `...` (the notes keep the full text of a changed default).
+  Keys are not numbered: a column shows each marker once, even when it takes
+  part in two foreign keys. Which columns a key spans is written under the
+  columns and on its line, by column name.
+- `?` after a type means the column allows NULL. `→` always means old → new,
+  and the text before it says what changed. Defaults are shown after the type only on added, removed and changed columns, cut to 20 characters with `...` (the notes keep the full text of a changed default).
 - A primary key that was added, dropped or moved to other columns is written
   under the columns too: `+ PK (store_id, id)`, `- PK (id)`,
-  `~ PK: (id) → (store_id, id)`. An unchanged primary key has no row.
+  `~ PK: columns (id) → (store_id, id)`. An unchanged primary key has no row.
 - Referential actions other than `NO ACTION` are listed under the columns
-  (`FK1 → members ON DELETE CASCADE`).
+  (`FK (member_id) to members ON DELETE CASCADE`).
 - **Red**: removed tables, columns and indexes. **Green**: added ones. A removed
   or added table has its header in the same color.
 - **Yellow**: columns whose type, NULL, default or keys (PK, FK, UQ) changed.
-  The row shows a type, NULL or default change as `old → new`, e.g.
-  `INTEGER → TEXT`. The key cell shows the markers of both versions, matched by
-  what the key is rather than by its number, because the numbers are per table
-  and per version: a foreign key by its columns and the table it points at, `UQ`
-  and `IX` by their columns, `PK` as `PK`. A key that is still there is drawn
-  as usual with its new label, even if its number changed (`IX` → `IX1`). A key
-  the column lost is dark red and struck through with its old label, and a key
-  it gained is dark green with its new label: `PK FK FK1` with `FK` struck
-  through in red and `FK1` in green. A column whose foreign key now points at
-  another table shows `FK2` twice, the old one struck through.
-  What changed in the keys is also written under the columns (see below).
-  Other rows show only their current markers; a removed column keeps its old
-  ones.
+  The row shows a type or default change as `old → new`, e.g.
+  `INTEGER → NUMERIC(10, 2)`. A NULL change is a bold `?` after the type, in
+  the colors of the key cell: dark red when the column became NOT NULL, dark
+  green when it became nullable. With a type change it follows `old → new`:
+  `INTEGER → TEXT` and the red `?`. A renamed column reads
+  `author_id (renamed from author)`. The key cell shows the markers of both
+  versions, with keys matched by what they are: a foreign key
+  by its columns and the table it points at, `UQ` and `IX` by their columns,
+  `PK` as `PK`. Per marker, it is plain when a key with it is still there,
+  dark red when the column lost a key with it, and dark green when it gained
+  one, so a yellow row always shows what changed: at most `FK FK FK` (plain,
+  red, green). A column whose foreign key now points at another table shows
+  `FK` twice, red then green. What changed in
+  the keys is written under the columns (see below). Other rows show only
+  their current markers; a removed column keeps its old ones.
 - A relationship that now points at **another table** is drawn twice: the old
   line dashed red and the new line green.
 - A foreign key that **moved** to a parent that leads back to the old one is
   **one yellow line** to the new parent, with the old parent named under the
-  columns: `~ FK1 → stores: moved from organizations`. It moved when it is the
+  columns: `~ FK (organization_id, store_id) to stores: moved from organizations`.
+  It moved when it is the
   only foreign key the table lost and the only one it gained, the new key holds
   all the old key's columns, every column the new key adds is NOT NULL, the new
   parent's own foreign key takes the old columns on to the old parent (so every
@@ -85,13 +90,31 @@ The diagram uses crow's foot notation and has no legend.
   way (its columns, the referenced columns, ON DELETE / ON UPDATE, or the
   cardinality at either end) is **one yellow line**. Column type changes do not
   affect lines; they show on the yellow column rows.
-- Lines carry no text, so they are never broken. What a changed line means is
-  written under the columns of the referencing table, in the line's color:
-  `- FK2 → publishers`, `+ FK2 → imprints`,
-  `~ FK1 → authors: authors(id) → authors(code)`,
-  `~ FK1 → stores: moved from organizations`,
-  `~ FK3 → publishers: to publishers 0..1 → 1` (multiplicities `1`, `0..1`,
-  `0..*`), `~ FK2 → members: ON DELETE NO ACTION → CASCADE`.
+- A red, green or yellow line is labeled with the columns of its foreign key,
+  in the line's color: `category_id`, or `(store_id, category_id)` for
+  several; a removed line has its old columns. Lines are curves, and the
+  layout leaves room for each label next to its line. Gray lines have no label. What a
+  changed line means is written under the columns of the referencing table, in
+  the line's color: `- FK (pub_id) to publishers`, `+ FK (pub_id) to imprints`,
+  `~ FK (store_id, category_id) to categories: columns (category_id) → (store_id, category_id)`,
+  `~ FK (author_id) to authors: authors(id) → authors(code)`,
+  `~ FK (organization_id, store_id) to stores: moved from organizations`,
+  `~ FK (publisher_id) to publishers: to publishers 0..1 → 1` (multiplicities
+  `1`, `0..1`, `0..*`),
+  `~ FK (member_id) to members: ON DELETE NO ACTION → CASCADE`.
+- An index that took the place of a removed one of the same kind, sharing a
+  column with it, is one yellow row: `~ IX: columns (organization_id) → (organization_id, store_id)`,
+  `~ UQ: columns (organization_id, name) → (store_id, name)`, or
+  `~ IX* (deleted_at): WHERE old → new` when only its WHERE clause changed.
+  Other indexes are listed by their columns: `+ UQ (store_id, id)`,
+  `- IX (published_on)`.
+- A row under the columns that says more than one thing, or is too long for
+  one line, puts each part on a line of its own under the key's name, e.g. a
+  foreign key whose columns and ON DELETE changed:
+  `~ FK (store_id, category_id) to categories`, then
+  `columns (category_id) → (store_id, category_id)` and
+  `ON DELETE SET NULL → NO ACTION`. A part still too long breaks before its
+  `→`. Only text longer than 160 characters on a line is cut with `...`.
 - Everything that did not change is drawn in muted gray.
 - Tables without changes show only their key columns, and changed tables with
   many columns show only changed and key columns. The rest is a count
@@ -272,12 +295,13 @@ put into the diagram or the comment.
   and cannot be declared in a configuration file.
 - Tables are matched by name (case-insensitive). A table renamed with
   `ALTER TABLE old RENAME TO new` in a migration the pull request adds or
-  changes is shown as one table with a yellow header `old → new`, and listed for
+  changes is shown as one table with a yellow header `new (renamed from old)`,
+  and listed for
   review. Any other way of renaming (for example SQLite's create, copy, drop and
   rename of a new table) is what it is in the database: a removed table and an
   added table. In the same way, a column renamed with
   `ALTER TABLE t RENAME COLUMN old TO new` is shown as one yellow row
-  `old → new`, its keys, foreign keys, indexes, views and CHECK constraints
+  `new (renamed from old)`, its keys, foreign keys, indexes, views and CHECK constraints
   follow it, and it is listed for review. A column that a rebuilt table copies
   under another name is a removed and an added column.
 - Views, materialized views, triggers, CHECK constraints, generated columns and

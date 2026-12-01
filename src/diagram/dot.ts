@@ -6,6 +6,7 @@ import { compareNames, createNameRules } from '../schema/name.ts'
 import type { Column, ForeignKey, Index, NameRules, Schema, Table } from '../schema/type.ts'
 import { escapeHtml } from '../utils/escapeHtml.ts'
 import {
+  ARROW,
   BORDER,
   COLLAPSE_ABOVE,
   COLORS,
@@ -14,19 +15,23 @@ import {
   DOT_SPECIAL_CHAR,
   ELLIPSIS,
   FONT,
+  FOOTER_INDENT,
   HEADER,
   KEY_CHANGE_TEXT,
   KEY_LABEL,
   KEY_ORDER,
   MAX_DEFAULT_LENGTH,
+  MAX_FOOTER_LINE_LENGTH,
+  MAX_JOINED_FOOTER_LINES,
   MAX_TEXT_LENGTH,
   MIN_COLLAPSED,
   MUTED,
   NON_ASCII,
+  ROW_FONT_SIZE,
   SYMBOL,
   TEXT,
 } from './const.ts'
-import { buildKeyLabels } from './keyLabels.ts'
+import { buildKeyLabels, toIndexLabel } from './keyLabels.ts'
 import type { DotOptions, EdgePlan, KeyLabels, KeyMark, Row, TableNode } from './type.ts'
 
 /**
@@ -48,10 +53,10 @@ export const buildDot = ({ before, after, diff, selected, title, collapse }: Dot
   const changed = plans.filter((plan) => plan.status !== undefined)
   const lines = [
     'digraph er {',
-    `  graph [rankdir=TB, splines=ortho, outputorder=edgesfirst, forcelabels=true, ` +
+    `  graph [rankdir=TB, splines=spline, outputorder=edgesfirst, ` +
       `nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, ` +
       `label="${escapeDotString(title)}"];`,
-    `  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`,
+    `  node [shape=plain, fontname="${FONT}", fontsize=${ROW_FONT_SIZE}, fontcolor="${MUTED.text}"];`,
     `  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2, fontname="${FONT}"];`,
     ...nodeList.map((node) => `  ${node.id} [label=<${drawTable(node, names)}>];`),
     ...(nodes.size === 0
@@ -258,10 +263,16 @@ const drawEdge = (
   if (!status) {
     return `  ${child.id} -> ${parent.id} [${tail}, ${head}];`
   }
+  // The columns of the foreign key; a removed line has its old ones. A label, unlike a
+  // tail or external label, gets room of its own in the layout.
+  const [column, ...otherColumns] = fk.columns
   const style = [
     `color="${COLORS[status].line}"`,
     'penwidth=2.2',
     ...(status === STATUS.REMOVED ? ['style=dashed'] : []),
+    `label="${escapeDotString(otherColumns.length > 0 ? `(${fk.columns.join(', ')})` : (column ?? ''))}"`,
+    `fontcolor="${COLORS[status].line}"`,
+    `fontsize=${ROW_FONT_SIZE}`,
   ].join(', ')
 
   return `  ${child.id} -> ${parent.id} [${tail}, ${head}, ${style}];`
@@ -298,7 +309,7 @@ const drawTable = (node: TableNode, names: NameRules) => {
   const header = headStatus ? COLORS[headStatus].fill : diff ? HEADER : MUTED.header
   const border = tableStatus ? COLORS[tableStatus].line : diff ? BORDER : MUTED.border
   const mark = headStatus ? `${COLORS[headStatus].mark} ` : ''
-  const title = diff?.renamedFrom ? `${diff.renamedFrom} → ${table.name}` : table.name
+  const title = diff?.renamedFrom ? `${table.name} (renamed from ${diff.renamedFrom})` : table.name
   const hidden = rows.length - visible.size
 
   const lines = [
@@ -332,13 +343,9 @@ const drawRow = (
   const keys =
     status === STATUS.CHANGED
       ? drawKeyChanges(listMarks(labelsBefore), listMarks(labelsAfter))
-      : escapeLabel(
-          listMarks(row.after ? labelsAfter : labelsBefore)
-            .map((mark) => mark.label)
-            .join(' '),
-        )
+      : escapeLabel(listLabels(listMarks(row.after ? labelsAfter : labelsBefore)).join(' '))
   const renamedFrom = row.diff?.changed.name ? row.diff.before?.renamedFrom : undefined
-  const label = renamedFrom ? `${renamedFrom} → ${row.name}` : row.name
+  const label = renamedFrom ? `${row.name} (renamed from ${renamedFrom})` : row.name
   const name = row.current.pk > 0 ? `<B>${escapeLabel(label)}</B>` : escapeLabel(label)
 
   return (
@@ -351,50 +358,44 @@ const drawRow = (
   )
 }
 
+/** Each marker once, in the order of KEY_ORDER: PK, FK, UQ, UQ*, IX, IX*. */
+const listLabels = (marks: readonly KeyMark[]) =>
+  [...new Map(marks.map((mark) => [mark.label, mark.kind]))]
+    .toSorted(
+      ([labelA, kindA], [labelB, kindB]) =>
+        KEY_ORDER.indexOf(kindA) - KEY_ORDER.indexOf(kindB) || labelA.localeCompare(labelB),
+    )
+    .map(([label]) => label)
+
 /**
- * The markers of both versions of a changed column, matched by what the key is
- * rather than by its number, which is per table and per version: a key kept under
- * another number is plain with its new label, a removed one is red and struck
- * through with its old label, an added one is green.
+ * The markers of both versions of a changed column, with keys matched by what they
+ * are. Per marker: plain when a key with it stays, dark red when one was lost, dark
+ * green when one was gained, so a yellow row always shows what changed in its keys,
+ * at most as `FK FK FK`. The rows under the columns say which keys changed.
  */
-const drawKeyChanges = (marksBefore: readonly KeyMark[], marksAfter: readonly KeyMark[]) => {
-  // Each old mark keeps at most one new mark of the same meaning, in order, so a
-  // key that was there twice and is now there once shows the lost one.
-  const keptByAfterIndex = marksBefore.reduce((kept, mark) => {
-    const index = marksAfter.findIndex((other, i) => other.meaning === mark.meaning && !kept.has(i))
+const drawKeyChanges = (marksBefore: readonly KeyMark[], marksAfter: readonly KeyMark[]) =>
+  listLabels([...marksBefore, ...marksAfter])
+    .flatMap((label) => {
+      const before = marksBefore.filter((mark) => mark.label === label)
+      const after = marksAfter.filter((mark) => mark.label === label)
+      // Each old key keeps at most one new key of the same meaning, so a key that was
+      // there twice and is now there once counts as lost.
+      const kept = before.reduce((matched, mark) => {
+        const match = after.find((other) => other.meaning === mark.meaning && !matched.has(other))
 
-    return index < 0 ? kept : new Map(kept).set(index, mark)
-  }, new Map<number, KeyMark>())
-  const keptBefore = new Set(keptByAfterIndex.values())
-  // Within a kind: kept, then removed, then added, so a replaced key reads old → new.
-  const shown = [
-    ...marksAfter.flatMap((mark, i) =>
-      keptByAfterIndex.has(i) ? [{ mark, status: undefined }] : [],
-    ),
-    ...marksBefore
-      .filter((mark) => !keptBefore.has(mark))
-      .map((mark) => ({ mark, status: STATUS.REMOVED })),
-    ...marksAfter.flatMap((mark, i) =>
-      keptByAfterIndex.has(i) ? [] : [{ mark, status: STATUS.ADDED }],
-    ),
-  ].toSorted((a, b) => KEY_ORDER.indexOf(a.mark.kind) - KEY_ORDER.indexOf(b.mark.kind))
+        return match ? new Set(matched).add(match) : matched
+      }, new Set<KeyMark>())
+      const text = escapeLabel(label)
 
-  return shown
-    .map(({ mark, status }) => {
-      const text = escapeLabel(mark.label)
-      if (!status) {
-        return text
-      }
-
-      return drawFont(status === STATUS.REMOVED ? `<S>${text}</S>` : text, KEY_CHANGE_TEXT[status])
+      return [
+        ...(kept.size > 0 ? [text] : []),
+        ...(before.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.REMOVED])] : []),
+        ...(after.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.ADDED])] : []),
+      ]
     })
     .join(' ')
-}
 
-const drawFooter = (
-  { before, after, diff, labelsBefore, labelsAfter }: TableNode,
-  names: NameRules,
-) => {
+const drawFooter = ({ before, after, diff }: TableNode, names: NameRules) => {
   const tableStatus = diff?.status
   // One row per foreign key whose relationship changed, or that has
   // referential actions: what the line means and what changed.
@@ -402,32 +403,35 @@ const drawFooter = (
     if (tableStatus === STATUS.REMOVED && listActions(fk).length === 0) {
       return []
     }
-    const name = pickLabel(labelsBefore?.foreignKeys, before?.foreignKeys, fk)
-
-    return [
-      drawFooterRow([`${name} → ${fk.refTable}`, ...listActions(fk)].join(' '), STATUS.REMOVED),
-    ]
+    return [drawFooterRow(listForeignKeyLines(fk), STATUS.REMOVED)]
   })
   const currentForeignKeys = (after?.foreignKeys ?? []).flatMap((fk) => {
-    const name = `${pickLabel(labelsAfter?.foreignKeys, after?.foreignKeys, fk)} → ${fk.refTable}`
+    const name = nameForeignKey(fk)
     const change = diff?.relations.changed.find((relation) => relation.after === fk)
     if (change) {
-      return [drawFooterRow(`${name}: ${change.what.join('; ')}`, STATUS.CHANGED)]
+      return [
+        drawFooterRow(
+          fitLines(`${name}: ${change.what.join('; ')}`, [name, ...change.what]),
+          STATUS.CHANGED,
+        ),
+      ]
     }
 
     const move = diff?.relations.moved.find((relation) => relation.after === fk)
     if (move) {
-      return [drawFooterRow(`${name}: moved from ${move.before.refTable}`, STATUS.CHANGED)]
+      const moved = `moved from ${move.before.refTable}`
+
+      return [drawFooterRow(fitLines(`${name}: ${moved}`, [name, moved]), STATUS.CHANGED)]
     }
 
     const hasActions = listActions(fk).length > 0
     if (diff?.relations.added.includes(fk)) {
       return tableStatus !== STATUS.ADDED || hasActions
-        ? [drawFooterRow([name, ...listActions(fk)].join(' '), STATUS.ADDED)]
+        ? [drawFooterRow(listForeignKeyLines(fk), STATUS.ADDED)]
         : []
     }
 
-    return hasActions ? [drawFooterRow([name, ...listActions(fk)].join(' '), undefined)] : []
+    return hasActions ? [drawFooterRow(listForeignKeyLines(fk), undefined)] : []
   })
   // A paired index is one yellow row instead of a red and a green one.
   const changedIndexes = diff?.indexes.changed ?? []
@@ -436,34 +440,31 @@ const drawFooter = (
       ? []
       : (diff?.indexes.removed ?? [])
           .filter((index) => !changedIndexes.some((change) => change.before === index))
-          .map((index) => {
-            const name = pickLabel(labelsBefore?.indexes, before?.indexes, index)
-
-            return drawFooterRow(`${name} ${describeKeys(index)}`, STATUS.REMOVED)
-          })
+          .map((index) => drawFooterRow(listIndexLines(index), STATUS.REMOVED))
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
     const change = changedIndexes.find((candidate) => candidate.after === index)
+    // The columns tell the index apart, unless they are what stayed the same.
     if (change) {
-      const names = [
-        pickLabel(labelsBefore?.indexes, before?.indexes, change.before),
-        pickLabel(labelsAfter?.indexes, after?.indexes, index),
-      ].join(' → ')
+      const name =
+        change.before.keys === index.keys
+          ? `${toIndexLabel(index)} (${index.keys})`
+          : toIndexLabel(index)
 
       return [
         drawFooterRow(
-          `${names}: ${describeKeys(change.before)} → ${describeKeys(index)}`,
+          fitLines(`${name}: ${change.what.join('; ')}`, [name, ...change.what]),
           STATUS.CHANGED,
         ),
       ]
     }
 
-    const text = `${pickLabel(labelsAfter?.indexes, after?.indexes, index)} ${describeKeys(index)}`
+    const lines = listIndexLines(index)
     if (diff?.indexes.added.includes(index)) {
-      return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(text, STATUS.ADDED)]
+      return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(lines, STATUS.ADDED)]
     }
     // Partial and expression indexes need their text: the "*" or the
     // expression is not visible on the column rows.
-    return index.partial || !index.columns ? [drawFooterRow(text, undefined)] : []
+    return index.partial || !index.columns ? [drawFooterRow(lines, undefined)] : []
   })
 
   return [
@@ -474,6 +475,31 @@ const drawFooter = (
     ...currentIndexes,
   ]
 }
+
+/** A foreign key by its columns and the table it points at: `FK (a, b) to stores`. */
+const nameForeignKey = (fk: ForeignKey) =>
+  `${KEY_LABEL.FOREIGN_KEY} (${fk.columns.join(', ')}) to ${fk.refTable}`
+
+/**
+ * The text of a footer row on one line when it fits and says at most one thing
+ * after its name; otherwise the name, then each part on a line of its own.
+ */
+const fitLines = (oneLine: string, lines: readonly string[]) =>
+  lines.length <= MAX_JOINED_FOOTER_LINES && [...oneLine].length <= MAX_TEXT_LENGTH
+    ? [oneLine]
+    : lines
+
+const listForeignKeyLines = (fk: ForeignKey) =>
+  fitLines([nameForeignKey(fk), ...listActions(fk)].join(' '), [
+    nameForeignKey(fk),
+    ...listActions(fk),
+  ])
+
+const listIndexLines = (index: Index) =>
+  fitLines(`${toIndexLabel(index)} ${describeKeys(index)}`, [
+    `${toIndexLabel(index)} (${index.keys})`,
+    ...(index.where ? [`WHERE ${index.where}`] : []),
+  ])
 
 // The key cells mark the primary key per column, so the whole key, in its order,
 // is written here when it was added, dropped or moved to other columns. A whole
@@ -501,11 +527,11 @@ const drawPrimaryKeyRows = (
   }
 
   if (columnsBefore.length === 0) {
-    return [drawFooterRow(`PK ${toText(columnsAfter)}`, STATUS.ADDED)]
+    return [drawFooterRow([`PK ${toText(columnsAfter)}`], STATUS.ADDED)]
   }
 
   if (columnsAfter.length === 0) {
-    return [drawFooterRow(`PK ${toText(columnsBefore)}`, STATUS.REMOVED)]
+    return [drawFooterRow([`PK ${toText(columnsBefore)}`], STATUS.REMOVED)]
   }
 
   const toKeys = (columns: string[]) => columns.map(names.toKey).join(',')
@@ -513,20 +539,36 @@ const drawPrimaryKeyRows = (
     return []
   }
 
-  return [drawFooterRow(`PK: ${toText(columnsBefore)} → ${toText(columnsAfter)}`, STATUS.CHANGED)]
+  const change = `columns ${toText(columnsBefore)} → ${toText(columnsAfter)}`
+
+  return [drawFooterRow(fitLines(`PK: ${change}`, ['PK', change]), STATUS.CHANGED)]
 }
 
-const pickLabel = <T>(
-  labels: readonly string[] | undefined,
-  items: readonly T[] | undefined,
-  item: T,
-) => labels?.[items?.indexOf(item) ?? -1] ?? ''
-
-const drawFooterRow = (text: string, status: Status | undefined) => {
+/**
+ * One footer cell: the first line with the status mark, the others indented under
+ * it. A part longer than a line breaks before its arrow, so old and new each get a
+ * line; only text that is still too long is cut.
+ */
+const drawFooterRow = ([first = '', ...rest]: readonly string[], status: Status | undefined) => {
   const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : ''
   const mark = status ? `${COLORS[status].mark} ` : ''
+  const lines = [
+    mark + first,
+    ...rest.flatMap(splitAtArrow).map((line) => `${FOOTER_INDENT}${line}`),
+  ]
+  const text = lines
+    .map((line) => escapeLabel(truncate(line, MAX_FOOTER_LINE_LENGTH)))
+    .join('<BR/>')
 
-  return `<TR><TD COLSPAN="4"${background} ALIGN="LEFT">${drawFont(drawSmall(mark + text), status ? TEXT : undefined)}</TD></TR>`
+  return `<TR><TD COLSPAN="4"${background} ALIGN="LEFT" BALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="9">${text}</FONT>`, status ? TEXT : undefined)}</TD></TR>`
+}
+
+const splitAtArrow = (line: string) => {
+  const at = line.indexOf(ARROW)
+
+  return [...line].length <= MAX_TEXT_LENGTH || at < 0
+    ? [line]
+    : [line.slice(0, at), `${FOOTER_INDENT}${line.slice(at + 1)}`]
 }
 
 const describeKeys = (index: Index) =>
@@ -538,8 +580,9 @@ const describeAttributes = ({ diff, before, after, current }: Row) => {
     return [...describeType(current), ...(diff ? describeDefault(current) : [])].join(' ')
   }
   const { changed } = diff
-  const typePart =
-    changed.type || changed.notNull
+  const typePart = changed.notNull
+    ? [drawNullabilityChange(before, after, changed.type ?? false)]
+    : changed.type
       ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} → ${toTypeText(after) || EMPTY_MARK}`)]
       : describeType(after)
   const defaultPart = changed.default
@@ -547,6 +590,24 @@ const describeAttributes = ({ diff, before, after, current }: Row) => {
     : describeDefault(after)
 
   return [...typePart, ...defaultPart].join(' ')
+}
+
+/**
+ * The type, or its change, then a bold "?" in the colours of the key cell: red when
+ * the column became NOT NULL, green when it became nullable.
+ */
+const drawNullabilityChange = (before: Column, after: Column, isTypeChanged: boolean) => {
+  const type = isTypeChanged
+    ? `${before.type || EMPTY_MARK} → ${after.type || EMPTY_MARK}`
+    : after.type
+  const mark = after.notNull
+    ? drawFont('?', KEY_CHANGE_TEXT[STATUS.REMOVED])
+    : drawFont('?', KEY_CHANGE_TEXT[STATUS.ADDED])
+  // The room escapeLabel adds for wide characters goes after the mark.
+  const text = escapeLabel(type)
+  const label = text.trimEnd()
+
+  return `${label}<B>${mark}</B>${text.slice(label.length)}`
 }
 
 const toTypeText = (column: Column) => `${column.type}${column.notNull ? '' : '?'}`
