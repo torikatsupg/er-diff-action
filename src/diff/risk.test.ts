@@ -77,6 +77,43 @@ describe('findRisks', () => {
     ])
   })
 
+  describe('paired indexes', () => {
+    it('lists a unique key whose columns changed once', async () => {
+      expect(
+        await listRisks(
+          'CREATE TABLE t (org_id INT, store_id INT, name TEXT, UNIQUE (org_id, name));',
+          'CREATE TABLE t (org_id INT, store_id INT, name TEXT, UNIQUE (store_id, name));',
+        ),
+      ).toEqual(['unique changed: Changes unique index (org_id, name) on t to (store_id, name)'])
+    })
+
+    it('lists an index whose columns changed once, where the drop was listed', async () => {
+      expect(
+        await listRisks(
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ab ON t (a, b); CREATE INDEX t_c ON t (c);',
+          'CREATE TABLE t (a INT, b INT, c INT, UNIQUE (b)); CREATE INDEX t_a ON t (a);',
+        ),
+      ).toEqual([
+        'unique added: Adds a unique constraint on t (b)',
+        'index removed: Drops index (c) on t',
+        'index changed: Changes index (a, b) on t to (a)',
+      ])
+    })
+
+    it('keeps the drop and the new unique key when the pairing is ambiguous', async () => {
+      expect(
+        await listRisks(
+          'CREATE TABLE t (a INT, b INT, c INT, UNIQUE (a, b));',
+          'CREATE TABLE t (a INT, b INT, c INT, UNIQUE (a, c), UNIQUE (b, c));',
+        ),
+      ).toEqual([
+        'unique added: Adds a unique constraint on t (a, c)',
+        'unique added: Adds a unique constraint on t (b, c)',
+        'index removed: Drops unique index (a, b) on t',
+      ])
+    })
+  })
+
   it('reports ON DELETE changed to CASCADE once, not as a new foreign key', async () => {
     expect(
       await listRisks(BASE, BASE.replace('REFERENCES users', 'REFERENCES users ON DELETE CASCADE')),
