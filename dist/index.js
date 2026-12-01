@@ -32951,8 +32951,9 @@ var COLORS = {
     mark: "+"
   },
   [STATUS.CHANGED]: {
-    fill: "#fff0a8",
-    line: "#bf8700",
+    fill: "#fff8c5",
+    // Amber dark enough for the line and its label on white (4.9:1).
+    line: "#9a6700",
     mark: "~"
   }
 };
@@ -32980,6 +32981,7 @@ var MUTED = {
 var TEXT = "#1f2328";
 var BORDER = "#57606a";
 var HEADER = "#dde3ea";
+var ROW_FONT_SIZE = 11;
 var FONT = "Helvetica";
 var MAX_TEXT_LENGTH = 80;
 var ELLIPSIS = "...";
@@ -33258,8 +33260,8 @@ var buildDot = ({ before, after, diff, selected, title, collapse }) => {
   const changed = plans.filter((plan) => plan.status !== void 0);
   const lines = [
     "digraph er {",
-    `  graph [rankdir=TB, splines=ortho, outputorder=edgesfirst, forcelabels=true, nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, label="${escapeDotString(title)}"];`,
-    `  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`,
+    `  graph [rankdir=TB, splines=spline, outputorder=edgesfirst, nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, label="${escapeDotString(title)}"];`,
+    `  node [shape=plain, fontname="${FONT}", fontsize=${ROW_FONT_SIZE}, fontcolor="${MUTED.text}"];`,
     `  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2, fontname="${FONT}"];`,
     ...nodeList.map((node) => `  ${node.id} [label=<${drawTable(node, names)}>];`),
     ...nodes.size === 0 ? [
@@ -33408,9 +33410,9 @@ var drawEdge = ({ child, schema, table, fk, status }, nodes, names) => {
     `color="${COLORS[status].line}"`,
     "penwidth=2.2",
     ...status === STATUS.REMOVED ? ["style=dashed"] : [],
-    `xlabel="${escapeDotString(otherColumns.length > 0 ? `(${fk.columns.join(", ")})` : column ?? "")}"`,
+    `label="${escapeDotString(otherColumns.length > 0 ? `(${fk.columns.join(", ")})` : column ?? "")}"`,
     `fontcolor="${COLORS[status].line}"`,
-    "fontsize=9"
+    `fontsize=${ROW_FONT_SIZE}`
   ].join(", ");
   return `  ${child.id} -> ${parent.id} [${tail}, ${head}, ${style}];`;
 };
