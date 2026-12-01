@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildFingerprint, listFiles, readMigrations, selectFiles } from './files.ts'
 import { listParents, runGit } from './git.ts'
+import type { FileEntry } from './type.ts'
 
 describe('selectFiles', () => {
   const all = [
@@ -69,6 +70,28 @@ describe('selectFiles patterns', () => {
   it('matches an exclude pattern without a slash against the file name alone', () => {
     expect(select(['**/*.sql'], ['a.sql'])).not.toContain('a.sql')
     expect(select(['**/*.sql'], ['a.sql'])).not.toContain('db/a.sql')
+  })
+
+  it('finds files at any depth with a pattern that starts with **', () => {
+    expect(select(['**/a.sql'])).toEqual(['a.sql', 'db/a.sql'])
+    expect(select(['**/sub/*.sql'])).toEqual(['db/sub/b.sql'])
+  })
+
+  it('reads braces in a directory as alternatives', () => {
+    expect(select(['{db,x}/*.sql'])).toEqual(['db/a.sql'])
+    expect(select(['db/{sub,x}/*.sql'])).toEqual(['db/sub/b.sql'])
+  })
+
+  it('lets .. cancel the directory before it, even when braces form it', () => {
+    expect(select(['x/../db/*.sql'])).toEqual(['db/a.sql'])
+    expect(select(['x/{..,y}/db/*.sql'])).toEqual(['db/a.sql'])
+    expect(select(['x/{.,y}{.,z}/db/*.sql'])).toEqual(['db/a.sql'])
+    expect(select(['db/sub/../*.sql'])).toEqual(['db/a.sql'])
+  })
+
+  it('skips . segments and reads a backslash as a slash, as Node does', () => {
+    expect(select(['db/./*.sql'])).toEqual(['db/a.sql'])
+    expect(select(['db\\sub/*.sql'])).toEqual(['db/sub/b.sql'])
   })
 })
 
@@ -146,5 +169,67 @@ describe('a git repository with a merge commit', () => {
 
   it('refuses a commit that is not a full object ID, so an argument cannot be injected', async () => {
     await expect(listFiles(dir, 'HEAD; rm -rf /')).rejects.toThrow(/Not a commit SHA/)
+  })
+})
+
+describe('readMigrations', () => {
+  let dir = ''
+  let files = [] as FileEntry[]
+  const contents = {
+    'db/1_lines.sql': 'CREATE TABLE a (id int);\r\n\nCREATE TABLE b (id int);\n',
+    'db/2_empty.sql': '',
+    'db/3_bytes.sql': Buffer.from([0xe6, 0x97, 0xa5, 0x00, 0xff, 0x0a, 0x0a, 0xe2, 0x82]),
+    'db/4_header.sql': `${'0'.repeat(40)} blob 3\nabc\n`,
+    'db/5_same.sql': '',
+  }
+  const git = (...args: string[]) => runGit(dir, args)
+
+  beforeAll(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'er-diff-batch-'))
+    await git('init', '-q', '-b', 'main')
+    await git('config', 'user.email', 't@example.com')
+    await git('config', 'user.name', 't')
+    await mkdir(path.join(dir, 'db'), { recursive: true })
+    await Promise.all(
+      Object.entries(contents).map(([file, content]) => writeFile(path.join(dir, file), content)),
+    )
+    await git('add', '.')
+    await git('commit', '-qm', 'files')
+    files = await listFiles(dir, (await git('rev-parse', 'HEAD')).trim())
+  })
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it('reads each blob with the same bytes and decoding as git cat-file blob', async () => {
+    const read = await readMigrations(dir, { base: files.slice(1), head: files })
+    const blobs = await Promise.all(files.map((file) => git('cat-file', 'blob', file.sha)))
+
+    expect(read.head).toEqual(files.map((file, i) => ({ name: file.path, sql: blobs[i] })))
+    expect(read.base).toEqual(read.head.slice(1))
+    expect(read.head.map((file) => file.sql)).toEqual([
+      contents['db/1_lines.sql'],
+      '',
+      '日\0\ufffd\n\n\ufffd',
+      contents['db/4_header.sql'],
+      '',
+    ])
+  })
+
+  it('fails on a blob that is not in the checkout', async () => {
+    const absent = { path: 'db/absent.sql', sha: 'f'.repeat(40) }
+
+    await expect(readMigrations(dir, { base: files, head: [absent] })).rejects.toThrow(
+      /could not find blob f{40}/,
+    )
+  })
+
+  it('refuses a SHA that is not a full object ID, so stdin cannot name another object', async () => {
+    const revision = { path: 'db/1_lines.sql', sha: 'HEAD:db/1_lines.sql' }
+
+    await expect(readMigrations(dir, { base: [], head: [revision] })).rejects.toThrow(
+      /Not a commit SHA/,
+    )
   })
 })
