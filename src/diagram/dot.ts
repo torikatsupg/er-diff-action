@@ -440,6 +440,7 @@ const drawPrimaryKeyRows = (
   if (!before || !after || tableStatus === STATUS.ADDED || tableStatus === STATUS.REMOVED) {
     return []
   }
+
   const listColumns = (table: Table) =>
     table.columns
       .filter((column) => column.pk > 0)
@@ -451,12 +452,15 @@ const drawPrimaryKeyRows = (
   if (columnsBefore.length === 0 && columnsAfter.length === 0) {
     return []
   }
+
   if (columnsBefore.length === 0) {
     return [drawFooterRow(`PK ${toText(columnsAfter)}`, STATUS.ADDED)]
   }
+
   if (columnsAfter.length === 0) {
     return [drawFooterRow(`PK ${toText(columnsBefore)}`, STATUS.REMOVED)]
   }
+
   const toKeys = (columns: string[]) => columns.map(names.toKey).join(',')
   if (toKeys(columnsBefore) === toKeys(columnsAfter)) {
     return []
