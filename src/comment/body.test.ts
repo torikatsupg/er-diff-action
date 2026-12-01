@@ -35,7 +35,11 @@ const tableDiff = (name: string, status: Status, notes: string[]) =>
         added: [],
         changed: [],
       },
-      indexes: { removed: [], added: [] },
+      indexes: {
+        removed: [],
+        added: [],
+        changed: [],
+      },
       notes,
     },
   ] as const satisfies readonly [string, TableDiff]

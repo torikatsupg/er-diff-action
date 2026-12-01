@@ -2,8 +2,8 @@ import { ACTION } from '../schema/const.ts'
 import { createNameRules } from '../schema/name.ts'
 import type { Column, Dialect, ForeignKey, NameRules, Table } from '../schema/type.ts'
 import { EMPTY_MARK, RISK_KIND, STATUS } from './const.ts'
-import { describeIndex } from './diff.ts'
-import type { ColumnDiff, Risk, SchemaDiff, TableDiff } from './type.ts'
+import { describeIndex, describeIndexKeys } from './diff.ts'
+import type { ColumnDiff, IndexChange, Risk, SchemaDiff, TableDiff } from './type.ts'
 
 /**
  * Changes that can fail on existing data, lose data or lock tables, for the reviewer
@@ -64,23 +64,44 @@ const listTableRisks = (td: TableDiff, names: NameRules): Risk[] => {
     return renamed
   }
 
+  const { changed } = td.indexes
+  const describeChange = (c: IndexChange) =>
+    `Changes ${describeIndex(c.before)} on ${td.name} to ${describeIndexKeys(c.after)}`
+
+  // A paired index is one line: a new unique key can still fail on existing rows.
   return [
     ...renamed,
     ...listPrimaryKeyRisks(td, before, after, names),
     ...listColumnRisks(td),
     ...td.indexes.added
-      .filter((idx) => idx.unique)
+      .filter((idx) => idx.unique && !changed.some((c) => c.after === idx))
       .map((idx) => ({
         kind: RISK_KIND.UNIQUE_ADDED,
         table: td.name,
-        text: `Adds a unique constraint on ${td.name} (${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ''}`,
+        text: `Adds a unique constraint on ${td.name} ${describeIndexKeys(idx)}`,
+      })),
+    ...changed
+      .filter((c) => c.after.unique)
+      .map((c) => ({
+        kind: RISK_KIND.UNIQUE_CHANGED,
+        table: td.name,
+        text: describeChange(c),
       })),
     ...listForeignKeyRisks(td, before, after, names),
-    ...td.indexes.removed.map((idx) => ({
-      kind: RISK_KIND.INDEX_REMOVED,
-      table: td.name,
-      text: `Drops ${describeIndex(idx)} on ${td.name}`,
-    })),
+    ...td.indexes.removed
+      .filter((idx) => !changed.some((c) => c.before === idx))
+      .map((idx) => ({
+        kind: RISK_KIND.INDEX_REMOVED,
+        table: td.name,
+        text: `Drops ${describeIndex(idx)} on ${td.name}`,
+      })),
+    ...changed
+      .filter((c) => !c.after.unique)
+      .map((c) => ({
+        kind: RISK_KIND.INDEX_CHANGED,
+        table: td.name,
+        text: describeChange(c),
+      })),
   ]
 }
 

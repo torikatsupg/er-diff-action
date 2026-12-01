@@ -48,7 +48,7 @@ The diagram uses crow's foot notation and has no legend.
   expression indexes are also listed under the columns with their definition.
   When a table has several keys of a kind, or a composite one, they are numbered
   (`FK1`, `FK2`) so the columns that belong together share a number.
-- `?` after a type means the column allows NULL. Defaults are shown after the type.
+- `?` after a type means the column allows NULL. Defaults are shown after the type only on added, removed and changed columns, cut to 20 characters with `...` (the notes keep the full text of a changed default).
 - Referential actions other than `NO ACTION` are listed under the columns
   (`FK1 → members ON DELETE CASCADE`).
 - **Red**: removed tables, columns and indexes. **Green**: added ones. A removed
@@ -72,8 +72,9 @@ The diagram uses crow's foot notation and has no legend.
   `~ FK3 → publishers: to publishers 0..1 → 1` (multiplicities `1`, `0..1`,
   `0..*`), `~ FK2 → members: ON DELETE NO ACTION → CASCADE`.
 - Everything that did not change is drawn in muted gray.
-- Tables with many columns show only changed and key columns, with a count of
-  the rest (`+12 unchanged columns`), unless `collapse-columns: false`.
+- Tables without changes show only their key columns, and changed tables with
+  many columns show only changed and key columns. The rest is a count
+  (`+12 unchanged columns`), unless `collapse-columns: false`.
 
 ## Usage
 
@@ -132,7 +133,7 @@ shown.
 | `scope` | `related` | `related`: changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
 | `retention-days` | `7` | Days to keep the PNG. The first run after that removes it. |
-| `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
+| `collapse-columns` | `true` | Show only key columns of tables without changes, and only changed and key columns of changed tables with more than 8 columns. |
 | `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and image. |
 | `github-token` | `${{ github.token }}` | Token used to write the comment and to store the image. |
 

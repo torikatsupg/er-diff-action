@@ -32794,7 +32794,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 13;
+var FORMAT = 16;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -32909,9 +32909,11 @@ var RISK_KIND = {
   TYPE_CHANGED: "type changed",
   PRIMARY_KEY_CHANGED: "primary key changed",
   UNIQUE_ADDED: "unique added",
+  UNIQUE_CHANGED: "unique changed",
   FOREIGN_KEY_ADDED: "foreign key added",
   ON_DELETE_CASCADE: "on delete cascade",
   INDEX_REMOVED: "index removed",
+  INDEX_CHANGED: "index changed",
   OTHER_ADDED: "other added",
   OTHER_REMOVED: "other removed",
   OTHER_CHANGED: "other changed"
@@ -32923,6 +32925,7 @@ var KEY_KIND = {
 };
 var PARTIAL_MARK = "*";
 var EMPTY_MARK = "\u2014";
+var IDENTIFIER_QUOTE = /["`[\]]/g;
 
 // src/diagram/const.ts
 var DIAGRAM = {
@@ -32974,6 +32977,7 @@ var HEADER = "#dde3ea";
 var FONT = "Helvetica";
 var MAX_TEXT_LENGTH = 80;
 var ELLIPSIS = "...";
+var MAX_DEFAULT_LENGTH = 20;
 var MAX_PIXELS = 4e7;
 var COLLAPSE_ABOVE = 8;
 var MIN_COLLAPSED = 2;
@@ -33040,7 +33044,8 @@ var SQL_CHAR = {
   OPEN_BRACKET: "[",
   CLOSE_BRACKET: "]",
   OPEN_PAREN: "(",
-  CLOSE_PAREN: ")"
+  CLOSE_PAREN: ")",
+  COMMA: ","
 };
 var IDENTIFIER_START = /[A-Za-z_]/;
 var IDENTIFIER_PART = /[A-Za-z0-9_$]/;
@@ -33253,7 +33258,7 @@ var buildNodes = (after, tableDiffs, selected, collapse, names) => {
             after: after2,
             diff,
             rows,
-            visible: listVisibleRows(rows, labelsBefore, labelsAfter, collapse, names),
+            visible: listVisibleRows(rows, diff, labelsBefore, labelsAfter, collapse, names),
             labelsBefore,
             labelsAfter,
             id: `t${i2}`
@@ -33292,9 +33297,9 @@ var mergeColumns = (table, tableDiff, names) => {
     { rows, previous: -1 }
   ).rows;
 };
-var listVisibleRows = (rows, labelsBefore, labelsAfter, collapse, names) => {
+var listVisibleRows = (rows, tableDiff, labelsBefore, labelsAfter, collapse, names) => {
   const all = new Set(rows.map((_3, i2) => i2));
-  if (!collapse || rows.length <= COLLAPSE_ABOVE) {
+  if (!collapse || tableDiff && rows.length <= COLLAPSE_ABOVE) {
     return all;
   }
   const isKey = (labels) => (labels ?? []).some((label) => !label.startsWith(KEY_LABEL.INDEX));
@@ -33363,7 +33368,10 @@ var escapeLabel = (text) => {
   const wide = (text.match(NON_ASCII) ?? []).length;
   return escapeHtml(text).replace(CONTROL_CHARS, " ") + " ".repeat(wide);
 };
-var truncate = (text) => text.length > MAX_TEXT_LENGTH ? `${text.slice(0, MAX_TEXT_LENGTH - ELLIPSIS.length)}${ELLIPSIS}` : text;
+var truncate = (text, max = MAX_TEXT_LENGTH) => {
+  const chars = [...text];
+  return chars.length > max ? `${chars.slice(0, max - ELLIPSIS.length).join("")}${ELLIPSIS}` : text;
+};
 var listActions = (fk) => [
   ...fk.onDelete === ACTION.NO_ACTION ? [] : [`ON DELETE ${fk.onDelete}`],
   ...fk.onUpdate === ACTION.NO_ACTION ? [] : [`ON UPDATE ${fk.onUpdate}`]
@@ -33443,16 +33451,17 @@ var drawFooterRow = (text, status) => {
 var describeKeys = (index) => `(${index.keys})${index.where ? ` WHERE ${index.where}` : ""}`;
 var describeAttributes = ({ diff, before, after, current }) => {
   if (diff?.status !== STATUS.CHANGED || !before || !after) {
-    return [...describeType(current), ...describeDefault(current)].join(" ");
+    return [...describeType(current), ...diff ? describeDefault(current) : []].join(" ");
   }
   const { changed } = diff;
   const typePart = changed.type || changed.notNull ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} \u2192 ${toTypeText(after) || EMPTY_MARK}`)] : describeType(after);
-  const defaultPart = changed.default ? [drawSmall(`DEFAULT ${before.default ?? EMPTY_MARK} \u2192 ${after.default ?? EMPTY_MARK}`)] : describeDefault(after);
+  const defaultPart = changed.default ? [drawSmall(`DEFAULT ${shortenDefault(before.default)} \u2192 ${shortenDefault(after.default)}`)] : describeDefault(after);
   return [...typePart, ...defaultPart].join(" ");
 };
 var toTypeText = (column) => `${column.type}${column.notNull ? "" : "?"}`;
 var describeType = (column) => toTypeText(column) ? [escapeLabel(toTypeText(column))] : [];
-var describeDefault = (column) => column.default === null ? [] : [drawSmall(`DEFAULT ${column.default}`)];
+var describeDefault = (column) => column.default === null ? [] : [drawSmall(`DEFAULT ${shortenDefault(column.default)}`)];
+var shortenDefault = (value) => value === null ? EMPTY_MARK : truncate(value, MAX_DEFAULT_LENGTH);
 var drawSmall = (text) => `<FONT POINT-SIZE="9">${escapeLabel(truncate(text))}</FONT>`;
 var drawFont = (html, color) => !html || !color ? html : `<FONT COLOR="${color}">${html}</FONT>`;
 
@@ -37262,6 +37271,11 @@ var matchParen = (sql, open2) => {
   return sql.length;
 };
 var collapseWhitespace = (text) => text.replace(WHITESPACE_RUN, " ").trim();
+var splitList = (sql) => {
+  const commas = [...scanListCommas(sql)];
+  const starts = [0, ...commas.map((comma) => comma + 1)];
+  return starts.map((start2, i2) => sql.slice(start2, commas[i2] ?? sql.length).trim());
+};
 function* scanChecks(sql) {
   let i2 = 0;
   while (i2 < sql.length) {
@@ -37328,6 +37342,24 @@ var skipWhitespace = (sql, start2) => {
   }
   return i2;
 };
+function* scanListCommas(sql) {
+  let i2 = 0;
+  while (i2 < sql.length) {
+    const ch = sql.charAt(i2);
+    if (QUOTE_CHARS.has(ch)) {
+      i2 = skipQuoted(sql, i2, ch);
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      i2 = skipBracketed(sql, i2);
+    } else if (ch === SQL_CHAR.OPEN_PAREN) {
+      i2 = matchParen(sql, i2) + 1;
+    } else {
+      if (ch === SQL_CHAR.COMMA) {
+        yield i2;
+      }
+      i2 += 1;
+    }
+  }
+}
 
 // src/schema/postgres.ts
 var loadPostgres = async (files) => {
@@ -37952,9 +37984,9 @@ var applyRenames = (before, renames) => {
 };
 var describeIndex = (index) => {
   const kind = index.unique ? "unique index" : "index";
-  const where = index.where ? ` WHERE ${index.where}` : "";
-  return `${index.partial ? "partial " : ""}${kind} (${index.keys})${where}`;
+  return `${index.partial ? "partial " : ""}${kind} ${describeIndexKeys(index)}`;
 };
+var describeIndexKeys = (index) => `(${index.keys})${index.where ? ` WHERE ${index.where}` : ""}`;
 var diffTable = (before, after, displayName, names) => {
   if (before && !after) {
     return {
@@ -37978,7 +38010,11 @@ var diffTable = (before, after, displayName, names) => {
         added: [],
         changed: []
       },
-      indexes: { removed: [...before.indexes], added: [] },
+      indexes: {
+        removed: [...before.indexes],
+        added: [],
+        changed: []
+      },
       notes: ["table removed"]
     };
   }
@@ -38004,7 +38040,11 @@ var diffTable = (before, after, displayName, names) => {
         added: [...after.foreignKeys],
         changed: []
       },
-      indexes: { removed: [], added: [...after.indexes] },
+      indexes: {
+        removed: [],
+        added: [...after.indexes],
+        changed: []
+      },
       notes: ["table added"]
     };
   }
@@ -38014,7 +38054,7 @@ var diffTable = (before, after, displayName, names) => {
   const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : [];
   const columns = diffColumns(before, after, names);
   const relations = diffRelations(before, after, names);
-  const indexes = diffIndexes(before, after);
+  const indexes = diffIndexes(before, after, names);
   const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes];
   if (notes.length === 0) {
     return void 0;
@@ -38195,18 +38235,41 @@ var describeRelationChanges = (before, old, after, now, names) => {
     ...oldEnds.child === nowEnds.child ? [] : [`from ${after.name} ${MULTIPLICITY[oldEnds.child]} \u2192 ${MULTIPLICITY[nowEnds.child]}`]
   ];
 };
-var diffIndexes = (before, after) => {
+var diffIndexes = (before, after, names) => {
   const beforeSignatures = new Set(before.indexes.map((i2) => i2.signature));
   const afterSignatures = new Set(after.indexes.map((i2) => i2.signature));
   const removed = before.indexes.filter((i2) => !afterSignatures.has(i2.signature));
   const added = after.indexes.filter((i2) => !beforeSignatures.has(i2.signature));
+  const changed = pairIndexes(removed, added, names);
+  const isPaired = (index) => changed.some((c4) => c4.before === index || c4.after === index);
   return {
-    diff: { removed, added },
+    diff: {
+      removed,
+      added,
+      changed
+    },
     notes: [
-      ...removed.map((i2) => `${describeIndex(i2)} removed`),
-      ...added.map((i2) => `${describeIndex(i2)} added`)
+      ...changed.map((c4) => `${describeIndex(c4.before)} \u2192 ${describeIndexKeys(c4.after)}`),
+      ...removed.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2)} removed`),
+      ...added.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2)} added`)
     ]
   };
+};
+var pairIndexes = (removed, added, names) => {
+  const listKeyParts = (index) => splitList(index.keys).map(
+    (part) => names.toKey(
+      collapseWhitespace(part.replace(IDENTIFIER_QUOTE, "").replace(PAREN_PADDING, "$1"))
+    )
+  );
+  const isCandidate = (old, now) => old.unique === now.unique && old.partial === now.partial && listKeyParts(old).some((part) => listKeyParts(now).includes(part));
+  return removed.flatMap((old) => {
+    const [now, ...otherNews] = added.filter((n3) => isCandidate(old, n3));
+    if (!now || otherNews.length > 0) {
+      return [];
+    }
+    const [, ...otherOlds] = removed.filter((o5) => isCandidate(o5, now));
+    return otherOlds.length === 0 ? [{ before: old, after: now }] : [];
+  });
 };
 var diffOthers = (before, after, names) => {
   const toKey = (o5) => names.toKey(`${o5.kind}|${o5.table ?? ""}|${o5.name}`);
@@ -38270,20 +38333,32 @@ var listTableRisks = (td, names) => {
   if (!before || !after) {
     return renamed;
   }
+  const { changed } = td.indexes;
+  const describeChange = (c4) => `Changes ${describeIndex(c4.before)} on ${td.name} to ${describeIndexKeys(c4.after)}`;
   return [
     ...renamed,
     ...listPrimaryKeyRisks(td, before, after, names),
     ...listColumnRisks(td),
-    ...td.indexes.added.filter((idx) => idx.unique).map((idx) => ({
+    ...td.indexes.added.filter((idx) => idx.unique && !changed.some((c4) => c4.after === idx)).map((idx) => ({
       kind: RISK_KIND.UNIQUE_ADDED,
       table: td.name,
-      text: `Adds a unique constraint on ${td.name} (${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ""}`
+      text: `Adds a unique constraint on ${td.name} ${describeIndexKeys(idx)}`
+    })),
+    ...changed.filter((c4) => c4.after.unique).map((c4) => ({
+      kind: RISK_KIND.UNIQUE_CHANGED,
+      table: td.name,
+      text: describeChange(c4)
     })),
     ...listForeignKeyRisks(td, before, after, names),
-    ...td.indexes.removed.map((idx) => ({
+    ...td.indexes.removed.filter((idx) => !changed.some((c4) => c4.before === idx)).map((idx) => ({
       kind: RISK_KIND.INDEX_REMOVED,
       table: td.name,
       text: `Drops ${describeIndex(idx)} on ${td.name}`
+    })),
+    ...changed.filter((c4) => !c4.after.unique).map((c4) => ({
+      kind: RISK_KIND.INDEX_CHANGED,
+      table: td.name,
+      text: describeChange(c4)
     }))
   ];
 };

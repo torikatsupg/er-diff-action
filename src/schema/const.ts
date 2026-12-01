@@ -29,6 +29,7 @@ export const SQL_CHAR = {
   CLOSE_BRACKET: ']',
   OPEN_PAREN: '(',
   CLOSE_PAREN: ')',
+  COMMA: ',',
 } as const
 
 export const IDENTIFIER_START = /[A-Za-z_]/

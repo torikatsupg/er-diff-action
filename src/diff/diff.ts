@@ -1,4 +1,6 @@
+import { PAREN_PADDING } from '../schema/const.ts'
 import { compareNames, createNameRules } from '../schema/name.ts'
+import { collapseWhitespace, splitList } from '../schema/sql.ts'
 import type {
   Column,
   ForeignKey,
@@ -10,12 +12,13 @@ import type {
   Table,
 } from '../schema/type.ts'
 import { deriveRelationEnds } from './cardinality.ts'
-import { EMPTY_MARK, MULTIPLICITY, STATUS } from './const.ts'
+import { EMPTY_MARK, IDENTIFIER_QUOTE, MULTIPLICITY, STATUS } from './const.ts'
 import { buildKeySignature } from './keys.ts'
 import type {
   ColumnDiff,
   ColumnResult,
   ForeignKeyPair,
+  IndexChange,
   OthersDiff,
   RelationChange,
   SchemaDiff,
@@ -89,10 +92,13 @@ export const applyRenames = (before: Schema, renames: readonly Rename[]): Schema
 
 export const describeIndex = (index: Index) => {
   const kind = index.unique ? 'unique index' : 'index'
-  const where = index.where ? ` WHERE ${index.where}` : ''
 
-  return `${index.partial ? 'partial ' : ''}${kind} (${index.keys})${where}`
+  return `${index.partial ? 'partial ' : ''}${kind} ${describeIndexKeys(index)}`
 }
+
+/** The keys of an index and its WHERE clause: "(a, b) WHERE c". */
+export const describeIndexKeys = (index: Index) =>
+  `(${index.keys})${index.where ? ` WHERE ${index.where}` : ''}`
 
 const diffTable = (
   before: Table | undefined,
@@ -122,7 +128,11 @@ const diffTable = (
         added: [],
         changed: [],
       },
-      indexes: { removed: [...before.indexes], added: [] },
+      indexes: {
+        removed: [...before.indexes],
+        added: [],
+        changed: [],
+      },
       notes: ['table removed'],
     }
   }
@@ -148,7 +158,11 @@ const diffTable = (
         added: [...after.foreignKeys],
         changed: [],
       },
-      indexes: { removed: [], added: [...after.indexes] },
+      indexes: {
+        removed: [],
+        added: [...after.indexes],
+        changed: [],
+      },
       notes: ['table added'],
     }
   }
@@ -159,7 +173,7 @@ const diffTable = (
   const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : []
   const columns = diffColumns(before, after, names)
   const relations = diffRelations(before, after, names)
-  const indexes = diffIndexes(before, after)
+  const indexes = diffIndexes(before, after, names)
   const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes]
   if (notes.length === 0) {
     return undefined
@@ -403,19 +417,54 @@ const describeRelationChanges = (
   ]
 }
 
-const diffIndexes = (before: Table, after: Table) => {
+const diffIndexes = (before: Table, after: Table, names: NameRules) => {
   const beforeSignatures = new Set(before.indexes.map((i) => i.signature))
   const afterSignatures = new Set(after.indexes.map((i) => i.signature))
   const removed = before.indexes.filter((i) => !afterSignatures.has(i.signature))
   const added = after.indexes.filter((i) => !beforeSignatures.has(i.signature))
+  const changed = pairIndexes(removed, added, names)
+  const isPaired = (index: Index) => changed.some((c) => c.before === index || c.after === index)
 
   return {
-    diff: { removed, added },
+    diff: {
+      removed,
+      added,
+      changed,
+    },
     notes: [
-      ...removed.map((i) => `${describeIndex(i)} removed`),
-      ...added.map((i) => `${describeIndex(i)} added`),
+      ...changed.map((c) => `${describeIndex(c.before)} → ${describeIndexKeys(c.after)}`),
+      ...removed.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i)} removed`),
+      ...added.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i)} added`),
     ],
   }
+}
+
+/**
+ * Pairs a removed index with an added one only when neither has another candidate.
+ * A candidate has the same kind (unique or not, partial or not) and shares a key
+ * column or expression; an index with nothing in common is another index.
+ */
+const pairIndexes = (removed: readonly Index[], added: readonly Index[], names: NameRules) => {
+  const listKeyParts = (index: Index) =>
+    splitList(index.keys).map((part) =>
+      names.toKey(
+        collapseWhitespace(part.replace(IDENTIFIER_QUOTE, '').replace(PAREN_PADDING, '$1')),
+      ),
+    )
+  const isCandidate = (old: Index, now: Index) =>
+    old.unique === now.unique &&
+    old.partial === now.partial &&
+    listKeyParts(old).some((part) => listKeyParts(now).includes(part))
+
+  return removed.flatMap((old): IndexChange[] => {
+    const [now, ...otherNews] = added.filter((n) => isCandidate(old, n))
+    if (!now || otherNews.length > 0) {
+      return []
+    }
+
+    const [, ...otherOlds] = removed.filter((o) => isCandidate(o, now))
+    return otherOlds.length === 0 ? [{ before: old, after: now }] : []
+  })
 }
 
 const diffOthers = (
