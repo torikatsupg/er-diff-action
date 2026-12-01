@@ -10,7 +10,7 @@ pair_reason: The only behavior visible from outside is the revised list of risky
 
 ## 1. Purpose and scope
 
-Write `src/` in TypeScript and split it into a directory per concern, following `docs/coding-standards.md` (Issue #5). Behavior stays the same as the earlier JavaScript version. The only exception is the list of risky changes in §3.
+`src/` is written in TypeScript and split into a directory per concern, following `docs/coding-standards.md` (Issue #5).
 
 ## 2. Dependency directions
 
@@ -21,7 +21,7 @@ Dependencies run in one direction: `index.ts → run.ts → github, git, comment
   - `compareMigrations` in `src/diff/compare.ts` is the whole comparison: it applies each side's migrations, matches renamed tables, diffs the schemas and finds the risks. A migration that fails to apply comes back as a `COMPARISON.FAILED` result with its side instead of being thrown. `src/run.ts` and `scripts/renderLocal.ts` both use it.
 - `src/diagram` chooses what the diagram covers, builds the DOT, and renders it to PNG. It owns everything about how the diagram looks, including the crow's foot arrow shapes (`SYMBOL`) and the key markers in the boxes (`KEY_LABEL`, `buildKeyLabels`).
   - `planDiagram` in `src/diagram/diagram.ts` returns the DOT, or why the diagram is left out (no table to draw, more than `max-tables`). `renderDiagram` returns the PNG with its size, or why it is left out (more than `MAX_PIXELS`). Each result carries a `kind` from `DIAGRAM`.
-- `src/comment` builds the comment body and the marker. It does not write to GitHub.
+- `src/comment` builds the comment body and the marker. It does not write to GitHub. `FORMAT` in `src/comment/const.ts` is part of the marker's key, so raising it redraws existing comments.
 - `src/git` lists and reads files with git (`readMigrations` reads both sides). It does not read SQL.
 - `src/utils` holds helpers and constants without domain knowledge, such as `escapeHtml` and `SHORT_SHA_LENGTH`.
 - `src/github` is the GitHub-facing side: the event and the inputs (`readPullRequest`), finding and writing the comment, and storing the image under its image ref (`storeDiagram`, DESIGN-0002). Only `src/github`, `src/run.ts`, and `src/index.ts` may import `@actions/*`.
@@ -35,7 +35,7 @@ A failed migration is one branch: it publishes the error comment and then fails 
 
 ## 3. List of risky changes
 
-`findRisks` in `src/diff/risk.ts` returns it. Three things changed from the earlier JavaScript version.
+`findRisks` in `src/diff/risk.ts` returns it. It also reports the changes below.
 
 - A change that makes an existing column NOT NULL is reported even when it has a default value. A default value does not fill the NULLs in existing rows.
 - A change of the primary key (the set of columns changes) is reported.
@@ -43,7 +43,6 @@ A failed migration is one branch: it publishes the error comment and then fails 
 
 ## 4. Out of scope
 
-- Behavior changes (except §3). The look of the diagram does not change. The marker fields change, and `FORMAT` in `src/comment/const.ts` is raised so that existing comments are redrawn.
 - Importing `tooling/conventions` from torioki-yoyaku (its own checks that verify conventions through the AST). Biome, GritQL, dependency-cruiser, and knip are enough at this size.
 - Splitting into a monorepo (turbo, workspaces). This is one Action, so it is one package.
 
@@ -78,7 +77,7 @@ SQL, file names, and SHAs from a PR are not trusted even on the runner. Beyond B
 | TM1 | B2 | T | `ATTACH` or `VACUUM ... INTO` in SQLite rewrites any file on the runner | The DB is in memory. `runStatements` in `src/schema/sqlite.ts` rejects them per statement, split by SQLite's own `sourceSQL`, so quoting tricks cannot hide them. Loading and rename detection both use it | P3, P4, P8 | Splitting relies on `sourceSQL` in `node:sqlite`; a Node update that changes it could bypass the rejection. `src/schema/load.test.ts` keeps checking. SQL without `ATTACH` or `VACUUM` runs uninspected |
 | TM2 | B2 | E | SQL for PostgreSQL reaches files or processes on the runner | `loadPostgres` in `src/schema/postgres.ts` runs PostgreSQL SQL on PGlite (WASM, a virtual FS inside the process). It cannot reach the runner's file system or network | P1, P3 | This relies on the virtual FS and has no rejection on the SQL side. It breaks if PGlite adds a feature that touches real files |
 | TM3 | B1 | E | A crafted file name or SHA is run as a git argument or a shell command | `runGit` in `src/git/git.ts` passes an argument array to `execFile`, with no shell. `assertObjectId` lets only full object IDs through as SHAs. Principle: item 1 of `docs/constitution.project.md` | P5, P8 | None |
-| TM4 | B3 | T | A crafted table or column name breaks the structure of DOT, HTML, or Markdown and puts a fake link or mention in the comment | Names are escaped before DOT (`escapeDotString`, `escapeLabel`) and before the comment (`escapeMarkdown`, `escapeCode`); both share `escapeHtml` in `src/utils`. Constitution item 2 | P3, P8 | None |
+| TM4 | B3 | T | A crafted table or column name breaks the structure of DOT, HTML, or Markdown and puts a fake link or mention in the comment | Names are escaped for DOT (`escapeDotString`, `escapeLabel`) and the comment (`escapeMarkdown`, `escapeCode`), sharing `escapeHtml`. Principle: item 2 of the Security principles in `docs/constitution.project.md` | P3, P8 | None |
 | TM5 | B3 | I | SVG or internal text leaves the diagram, which lets scripts in or leaks information | Graphviz and resvg are WASM and stay inside the process. `src/diagram/render.ts` outputs PNG only. SVG never leaves the process | P5, P3 | None |
 | TM6 | B3 | I | Error text carries information about the runner's internals into the comment | Only the migration file name and the engine's error text are included. `src/comment/body.ts` cuts the length at `MAX_ERROR_DETAIL` and escapes HTML | P5 | The engine's error text is included as it is, so strings written in the PR's SQL can be read. The PR author wrote that SQL, so this is accepted |
 | TM7 | B3 | E | The Action's permissions allow writing to the repository or acting on other PRs | Only `contents: write` and `pull-requests: write`, and refs only under `refs/er-diff-action/` (TM1 to TM3 of DESIGN-0002). No PAT input, no `pull_request_target`. Principle: item 3 of `docs/constitution.project.md` | P1, P2 | `pull-requests: write` can write comments on the same PR, so protection against rewriting comments relies on the mitigation of TM8 |

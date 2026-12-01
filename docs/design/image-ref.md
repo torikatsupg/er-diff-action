@@ -59,11 +59,7 @@ An exception that is not an HTTP error is a bug in the code, so it is rethrown a
 
 ## 6. Comment body
 
-- When the image was stored, show exactly one line: `<a href="URL"><img src="URL" alt="ER diagram" width="W" height="H"></a>`.
-- When it could not be written, show one line at the diagram's position that says how to fix it (`describeImageFailure` in `src/comment/body.ts`). For `NO_PERMISSION`, it says that the workflow needs `contents: write`.
-- The embedded diagram is shown at a size that keeps its aspect ratio and fits in `IMAGE_BOX` (an 800 × 360 box, in `src/comment/const.ts`). It is never enlarged. Opening the link shows the PNG at its original size.
-- The diagram's position holds only the one image line. How to read the diagram is in the "The diagram" section of the README.
-- An image past its expiry is redrawn on the next push or re-run. Until then the image does not show, and the alt text "ER diagram" appears.
+What the comment shows at the diagram's position is decided in FR-1 and FR-4 of the spec (`docs/specs/image-ref/image-ref.md`). `describeImageFailure` in `src/comment/body.ts` builds the line for a failure, and `IMAGE_BOX` in `src/comment/const.ts` is the box the diagram is scaled into. How to read the diagram is in the "The diagram" section of the README.
 
 ## 7. Modules
 
@@ -80,8 +76,6 @@ Dependency directions follow §2 of DESIGN-0001 (`typescript-port.md`).
 - Collecting images in one dedicated branch is not used. It would show up in the branch list and in clones, and parallel jobs would need locking when they write.
 - Splitting rendering and writing into separate jobs is not used. The user's workflow would need two jobs and a way to pass the PNG between them (the remaining risk is accepted in TM1).
 - A `raw.githubusercontent.com` URL is not used. The image of a private repository would not show in the comment.
-- A setting to not write images is not used. If you do not pass `contents: write`, the comment has no diagram.
-- Changing the look of the diagram, and adding a legend or a sentence about image expiry to the diagram, are not included. This design decides only where the image is stored and how it is embedded.
 
 ## 脅威モデル (Threat model)
 

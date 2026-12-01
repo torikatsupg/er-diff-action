@@ -15,8 +15,9 @@
 
 1. Never pass the contents of a PR (file names, table names, SQL) to a shell. Call git with an array of arguments.
 2. Escape names before they go into the diagram or the comment. Output PNG only, and never let SVG leave the process.
-3. Grant only the `contents: write` and `pull-requests: write` permissions. Use `contents: write` only to write images to refs under `refs/er-diff-action/` (`docs/design/image-ref.md`). Add no path that writes to any other ref. The token comes from the input `github-token`, which defaults to `github.token`.
+3. Grant the Action only the `contents: write` and `pull-requests: write` permissions. In the Action, use `contents: write` only to write images to refs under `refs/er-diff-action/` (`docs/design/image-ref.md`), and add no path that writes to any other ref. The token comes from the input `github-token`, which defaults to `github.token`.
 4. Do not put the schema or table names of torioki-yoyaku in this repository.
+5. `.github/workflows/release.yml` is the one other writer of refs. With `contents: write`, it moves `refs/tags/v<major>` only for a published stable release that is on `main` and is the newest release of its major version. Add no other workflow that writes refs.
 
 ## 7. Quality gate
 

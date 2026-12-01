@@ -87,7 +87,8 @@ Issue #8 asks to show the ER diagram directly inside the PR comment. To show a d
 
 ## Constraints and assumptions
 
-- The user's workflow has `contents: write` and `pull-requests: write`. The token of a PR from a fork is read-only, so the comment has no diagram.
+- The user's workflow has `contents: write` and `pull-requests: write`.
+- A PR from a fork gets a read-only token, so neither the image nor the comment can be written. The Action logs warnings and puts the result, without the diagram, in the job summary.
 - How long an image stays is decided by `retention-days`. An image past its expiry is redrawn on the next push or re-run. Until then the alt text `ER diagram` shows.
 - Image refs do not appear in the UI. The image of a public repository can be read by anyone who knows the URL.
 
@@ -104,7 +105,3 @@ Issue #8 asks to show the ER diagram directly inside the PR comment. To show a d
 - A setting to not write images. If you do not pass `contents: write`, the comment has no diagram.
 - Making the prefix of the image ref an input.
 - Changing the look of the diagram, and adding a legend to the diagram.
-
-## Open questions
-
-None.
