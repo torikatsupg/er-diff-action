@@ -27,7 +27,7 @@ export const IMAGE_BOX = {
  * when the diagram or the comment changes redraws existing comments even if the
  * migrations did not change.
  */
-export const FORMAT = 12
+export const FORMAT = 13
 
 export const MARKER_PREFIX = 'er-diff-action'
 

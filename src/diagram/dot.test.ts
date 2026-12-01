@@ -98,6 +98,13 @@ const findRow = (text: string, table: string, column: string) => {
   return found
 }
 
+/** The text of a row's key marker cell, the second cell. */
+const findKeyCell = (row: string) =>
+  (row.split('<TD')[2] ?? '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/^[^>]*>/, '')
+    .trim()
+
 const findNodeId = (text: string, table: string) =>
   findNodeLine(text, table).trim().split(' ')[0] ?? ''
 
@@ -144,6 +151,42 @@ describe('buildDot', () => {
     expect(findRow(dot, 'fresh', 'book_id')).toContain('FK UQ')
     expect(findRow(dot, 'books', 'author_id')).toContain('>FK1<')
     expect(findRow(dot, 'books', 'id')).toContain('>PK<')
+  })
+
+  it('shows only the new marker when a foreign key got another number', async () => {
+    const sql = (columns: string) => `
+      CREATE TABLE u (id INTEGER PRIMARY KEY);
+      CREATE TABLE v (id INTEGER PRIMARY KEY);
+      CREATE TABLE c (id INTEGER PRIMARY KEY, ${columns});`
+    const old = await loadSqlite(sql('d INT REFERENCES u, e INT REFERENCES u'))
+    const next = await loadSqlite(
+      sql('a INT REFERENCES v, d INT REFERENCES u, e TEXT REFERENCES u'),
+    )
+    const shifted = buildDot({
+      before: old,
+      after: next,
+      diff: diffSchemas(old, next),
+      selected: new Set(['c']),
+      title: 'T',
+      collapse: true,
+    })
+    const d = findRow(shifted, 'c', 'd')
+    const e = findRow(shifted, 'c', 'e')
+
+    // The added FK1 on a moves d from FK1 to FK2 and e from FK2 to FK3.
+    expect([findKeyCell(d), findKeyCell(e)]).toEqual(['FK2', 'FK3'])
+    expect(d).not.toContain('BGCOLOR')
+    // e is yellow for its type, and its marker does not read as a key change.
+    expect(e).toContain(COLORS.changed.fill)
+    expect(e).toContain('INT? → TEXT?')
+  })
+
+  it('colours a column whose foreign key points at another table', () => {
+    const pubId = findRow(dot, 'books', 'pub_id')
+
+    expect(pubId).toContain(COLORS.changed.fill)
+    // FK2 on both sides, so the row colour alone shows the change.
+    expect(findKeyCell(pubId)).toBe('FK2')
   })
 
   it('mutes unchanged tables and rows', () => {
