@@ -8,6 +8,7 @@ import {
   DOUBLE_QUOTE,
   GREATER_THAN,
   HEADING,
+  IMAGE_BOX,
   IMAGE_KIND,
   LESS_THAN,
   LINE_BREAKS,
@@ -110,13 +111,19 @@ export const buildErrorBody = ({ marker, side, sha, file, error }: ErrorBodyInpu
 const describeImage = (image: DiagramImage | null, omittedReason: string | null) => {
   if (image) {
     return [
-      image.kind === IMAGE_KIND.EMBEDDED
-        ? `![ER diagram](${image.url})`
-        : `**[ER diagram](${image.url})**`,
+      image.kind === IMAGE_KIND.EMBEDDED ? embedImage(image) : `**[ER diagram](${image.url})**`,
     ]
   }
 
   return omittedReason ? [`The diagram was left out: ${escapeMarkdown(omittedReason)}`] : []
+}
+
+/** Shown scaled down into IMAGE_BOX; the link opens the PNG at full size. */
+const embedImage = ({ url, width, height }: DiagramImage) => {
+  const scale = Math.min(1, IMAGE_BOX.WIDTH / width, IMAGE_BOX.HEIGHT / height)
+  const src = escapeAttribute(url)
+
+  return `<a href="${src}"><img src="${src}" alt="ER diagram" width="${Math.max(1, Math.round(width * scale))}" height="${Math.max(1, Math.round(height * scale))}"></a>`
 }
 
 const describeOthers = (objects: readonly OtherObject[], verb: string) =>
@@ -167,6 +174,8 @@ const escapeHtml = (text: string) =>
     .replace(LESS_THAN, '&lt;')
     .replace(GREATER_THAN, '&gt;')
     .replace(AT_SIGN, '&#64;')
+
+const escapeAttribute = (text: string) => escapeHtml(text).replace(DOUBLE_QUOTE, '&quot;')
 
 /** A path goes inside backticks, which it cannot close. */
 const escapeCode = (text: string) => text.replace(BACKTICK, "'").replace(LINE_BREAKS, ' ')

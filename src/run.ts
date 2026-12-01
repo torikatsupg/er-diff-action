@@ -232,8 +232,8 @@ export const run = async (assets: RendererAssets) => {
       },
     )
     const image = embeddedUrl
-      ? { kind: IMAGE_KIND.EMBEDDED, url: embeddedUrl }
-      : { kind: IMAGE_KIND.LINK, url: await uploadArtifact(png) }
+      ? { kind: IMAGE_KIND.EMBEDDED, url: embeddedUrl, width, height }
+      : { kind: IMAGE_KIND.LINK, url: await uploadArtifact(png), width, height }
     core.setOutput('image-url', image.url)
 
     return {

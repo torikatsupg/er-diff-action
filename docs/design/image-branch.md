@@ -10,7 +10,7 @@ pair_reason: 外から見える振る舞いの変更は Issue #8 にあり、利
 
 ## 1. 目的とスコープ
 
-PR のコメントの中に ER 図を画像として表示する（Issue #8）。workflow の artifact へのリンクは、クリックしないと見えず、ログインが要り、画像として埋め込めない。そこで PNG をリポジトリの専用ブランチに置き、コメントでは `![ER diagram](URL)` として載せる。ブランチの名前は入力の `image-branch` で決め、既定は `er-diff-images` とする。
+PR のコメントの中に ER 図を画像として表示する（Issue #8）。workflow の artifact へのリンクは、クリックしないと見えず、ログインが要り、画像として埋め込めない。そこで PNG をリポジトリの専用ブランチに置き、コメントでは `<img>` として載せる。ブランチの名前は入力の `image-branch` で決め、既定は `er-diff-images` とする。
 
 利用者のワークフローには `contents: write` が要る。この権限で増える脅威と対策は「脅威モデル」節に書く。
 
@@ -67,7 +67,10 @@ HTTP のエラーでない例外はコードの誤りなので、投げ直して
 
 ## 6. コメントの本文
 
-- 画像をブランチに置けたら `![ER diagram](URL)` を、artifact に戻ったら `[ER diagram](URL)` のリンクを 1 行だけ載せる。種類は `src/comment/const.ts` の `IMAGE_KIND` で渡す。
+- 画像をブランチに置けたら、`<a href="URL"><img src="URL" alt="ER diagram" width="W" height="H"></a>` を 1 行だけ載せる。
+- artifact に戻ったら、`[ER diagram](URL)` のリンクを 1 行だけ載せる。種類は `src/comment/const.ts` の `IMAGE_KIND` で渡す。
+- 埋め込む図は、縦横比を保って `IMAGE_BOX`（幅 800、高さ 360）に収まる大きさで表示し、小さい図は拡大しない。GitHub はコメントの `style` 属性を消すので、大きさは `width` と `height` の属性で指定する。リンクを開くと原寸の PNG が見える。
+- 幅の上限は、PR のサイドバーの横にあるコメント欄の幅（約 850px）より小さくする。GitHub が画像に付ける `max-width: 100%` で幅だけが縮むと、高さが固定のまま縦横比が崩れるからである。
 - 色の凡例の段落と、画像の期限の文は載せない。図の読み方は README の「The diagram」節にある。
 - 期限を過ぎた画像は、次の push か再実行で描き直される。それまでは画像が表示されず、alt の「ER diagram」が出る。
 - 振る舞いが変わるので、`src/comment/const.ts` の `FORMAT` を上げ、既存のコメントを描き直させる。

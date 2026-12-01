@@ -74,7 +74,12 @@ const input = {
   patterns: ['db/*.sql'],
   diff,
   risks,
-  image: { kind: IMAGE_KIND.EMBEDDED, url: IMAGE_URL },
+  image: {
+    kind: IMAGE_KIND.EMBEDDED,
+    url: IMAGE_URL,
+    width: 1600,
+    height: 1200,
+  },
   omittedReason: null,
   ...SHAS,
 }
@@ -92,7 +97,7 @@ describe('buildChangesBody', () => {
   it('lists the risks above the diagram, which is embedded without a legend or an expiry', () => {
     const body = buildChangesBody(input)
     const riskAt = body.indexOf('**Changes to review**')
-    const imageAt = body.indexOf(`![ER diagram](${IMAGE_URL})\n`)
+    const imageAt = body.indexOf(`<a href="${IMAGE_URL}"><img src="${IMAGE_URL}"`)
 
     expect(riskAt).toBeGreaterThan(0)
     expect(imageAt).toBeGreaterThan(riskAt)
@@ -104,11 +109,55 @@ describe('buildChangesBody', () => {
   it('links to the artifact when the image could not be put on the branch', () => {
     const body = buildChangesBody({
       ...input,
-      image: { kind: IMAGE_KIND.LINK, url: ARTIFACT_URL },
+      image: {
+        kind: IMAGE_KIND.LINK,
+        url: ARTIFACT_URL,
+        width: 1600,
+        height: 1200,
+      },
     })
 
     expect(body).toContain(`**[ER diagram](${ARTIFACT_URL})**\n`)
-    expect(body).not.toContain('![ER diagram]')
+    expect(body).not.toContain('<img')
+  })
+
+  it.each([
+    ['a tall diagram to the height', 1600, 1200, 480, 360],
+    ['a wide diagram to the width', 4000, 500, 800, 100],
+    ['a diagram as large as the box exactly', 800, 360, 800, 360],
+    ['a small diagram not at all', 300, 200, 300, 200],
+  ])(
+    'scales %s, keeping its aspect ratio, and links to the full size',
+    (_, width, height, w, h) => {
+      const body = buildChangesBody({
+        ...input,
+        image: {
+          kind: IMAGE_KIND.EMBEDDED,
+          url: IMAGE_URL,
+          width,
+          height,
+        },
+      })
+
+      expect(body).toContain(
+        `<a href="${IMAGE_URL}"><img src="${IMAGE_URL}" alt="ER diagram" width="${w}" height="${h}"></a>\n`,
+      )
+    },
+  )
+
+  it('escapes the image URL inside the HTML attributes', () => {
+    const body = buildChangesBody({
+      ...input,
+      image: {
+        kind: IMAGE_KIND.EMBEDDED,
+        url: 'https://x/"><script>&',
+        width: 10,
+        height: 10,
+      },
+    })
+
+    expect(body).toContain('<a href="https://x/&quot;&gt;&lt;script&gt;&amp;">')
+    expect(body).not.toContain('<script>')
   })
 
   it('escapes table names, so a name cannot inject HTML or a mention', () => {
@@ -117,7 +166,7 @@ describe('buildChangesBody', () => {
       diff: buildDiff(tableDiff('<img src=x>', STATUS.ADDED, ['Adds @team [x](y)'])),
     })
 
-    expect(body).not.toContain('<img')
+    expect(body).not.toContain('<img src=x>')
     expect(body).toContain('&lt;img src=x&gt;: Adds &#64;team \\[x\\](y)')
   })
 

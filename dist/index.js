@@ -115900,6 +115900,10 @@ var IMAGE_KIND = {
   EMBEDDED: "embedded",
   LINK: "link"
 };
+var IMAGE_BOX = {
+  WIDTH: 800,
+  HEIGHT: 360
+};
 var SIDE = {
   BASE: "base",
   PULL_REQUEST: "pull request"
@@ -116341,10 +116345,15 @@ Fix the migration and push again.
 var describeImage = (image, omittedReason) => {
   if (image) {
     return [
-      image.kind === IMAGE_KIND.EMBEDDED ? `![ER diagram](${image.url})` : `**[ER diagram](${image.url})**`
+      image.kind === IMAGE_KIND.EMBEDDED ? embedImage(image) : `**[ER diagram](${image.url})**`
     ];
   }
   return omittedReason ? [`The diagram was left out: ${escapeMarkdown(omittedReason)}`] : [];
+};
+var embedImage = ({ url: url2, width, height }) => {
+  const scale = Math.min(1, IMAGE_BOX.WIDTH / width, IMAGE_BOX.HEIGHT / height);
+  const src = escapeAttribute2(url2);
+  return `<a href="${src}"><img src="${src}" alt="ER diagram" width="${Math.max(1, Math.round(width * scale))}" height="${Math.max(1, Math.round(height * scale))}"></a>`;
 };
 var describeOthers = (objects, verb) => objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`));
 var lineCost = (line) => line.length + 1;
@@ -116368,6 +116377,7 @@ var fitList = (items, budget) => {
 };
 var escapeMarkdown = (text) => text.replace(MARKDOWN_SPECIAL_CHAR, "\\$1").replace(AMPERSAND, "&amp;").replace(LESS_THAN, "&lt;").replace(GREATER_THAN, "&gt;").replace(DOUBLE_QUOTE, "&quot;").replace(AT_SIGN, "&#64;").replace(LINE_BREAKS, " ");
 var escapeHtml = (text) => text.replace(AMPERSAND, "&amp;").replace(LESS_THAN, "&lt;").replace(GREATER_THAN, "&gt;").replace(AT_SIGN, "&#64;");
+var escapeAttribute2 = (text) => escapeHtml(text).replace(DOUBLE_QUOTE, "&quot;");
 var escapeCode = (text) => text.replace(BACKTICK, "'").replace(LINE_BREAKS, " ");
 
 // src/comment/marker.ts
@@ -122089,7 +122099,7 @@ var run2 = async (assets) => {
         expires: expires2
       }
     );
-    const image2 = embeddedUrl ? { kind: IMAGE_KIND.EMBEDDED, url: embeddedUrl } : { kind: IMAGE_KIND.LINK, url: await uploadArtifact2(png) };
+    const image2 = embeddedUrl ? { kind: IMAGE_KIND.EMBEDDED, url: embeddedUrl, width, height } : { kind: IMAGE_KIND.LINK, url: await uploadArtifact2(png), width, height };
     setOutput("image-url", image2.url);
     return {
       image: image2,

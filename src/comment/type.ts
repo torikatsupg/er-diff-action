@@ -10,6 +10,9 @@ export type Side = ValueOf<typeof SIDE>
 export type DiagramImage = {
   kind: ValueOf<typeof IMAGE_KIND>
   url: string
+  /** The PNG's own size in pixels. */
+  width: number
+  height: number
 }
 
 export type Marker = {

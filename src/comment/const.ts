@@ -13,6 +13,18 @@ export const IMAGE_KIND = {
   LINK: 'link',
 } as const
 
+/**
+ * The box an embedded diagram is shown in, in CSS pixels. GitHub drops style attributes,
+ * so the size goes into the width and height attributes of the img. The height keeps a
+ * large diagram from filling a laptop screen; the width stays under the comment column
+ * (about 850 px wide next to the pull request sidebar), because GitHub's max-width: 100%
+ * would narrow the image but keep the fixed height and stretch it.
+ */
+export const IMAGE_BOX = {
+  WIDTH: 800,
+  HEIGHT: 360,
+} as const
+
 /** Which side of the pull request a migration failed on. */
 export const SIDE = {
   BASE: 'base',

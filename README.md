@@ -130,7 +130,8 @@ otherwise. Only comments written by a bot account are considered, so a marker
 pasted by a person cannot take over or suppress the comment.
 
 - **Changes**: the list of changes to review (when there are any), the
-  diagram, and all changes in a collapsed section. Very long lists are cut with
+  diagram (scaled down to fit 800 × 360 pixels; click it for the full size),
+  and all changes in a collapsed section. Very long lists are cut with
   "and N more" to stay under GitHub's size limit.
 - **No changes**: when a later push removes the schema changes, the comment is
   replaced with "No schema changes". If there is no comment yet, none is created.
