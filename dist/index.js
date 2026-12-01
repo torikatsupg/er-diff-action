@@ -32781,6 +32781,11 @@ function info2(message) {
 }
 
 // src/comment/const.ts
+var STORED_DIAGRAM = {
+  STORED: "stored",
+  FAILED: "failed",
+  OMITTED: "omitted"
+};
 var IMAGE_FAILURE = {
   NO_PERMISSION: "no-permission",
   ERROR: "error"
@@ -32802,7 +32807,6 @@ var HEADING = "### ER diagram of schema changes";
 var BODY_SLACK = 200;
 var RISK_SHARE = 0.6;
 var RISK_OVERHEAD = 30;
-var SHORT_SHA_LENGTH = 7;
 var MAX_ERROR_DETAIL = 4e3;
 var MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g;
 var BACKTICK = /`/g;
@@ -32859,6 +32863,18 @@ var parseMarker = (body2, id) => {
 var isUpToDate = (previous, key, now = /* @__PURE__ */ new Date()) => previous.key === key && (previous.expires == null || Date.parse(previous.expires) > now.getTime());
 var buildExpiry = (retentionDays, now = /* @__PURE__ */ new Date()) => new Date(now.getTime() + retentionDays * MILLISECONDS_PER_DAY).toISOString().replace(MILLISECONDS, "Z");
 
+// src/utils/const.ts
+var SHORT_SHA_LENGTH = 7;
+var HTML_SPECIAL_CHAR = /[&<>"'@]/g;
+var HTML_ESCAPE = /* @__PURE__ */ new Map([
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&#39;"],
+  ["@", "&#64;"]
+]);
+
 // src/diff/const.ts
 var STATUS = {
   ADDED: "added",
@@ -32868,6 +32884,11 @@ var STATUS = {
 var SIDE = {
   BASE: "base",
   PULL_REQUEST: "pull request"
+};
+var COMPARISON = {
+  LOADED: "loaded",
+  COMPARED: "compared",
+  FAILED: "failed"
 };
 var CARDINALITY = {
   ONE: "one",
@@ -32905,6 +32926,11 @@ var PARTIAL_MARK = "*";
 var EMPTY_MARK = "\u2014";
 
 // src/diagram/const.ts
+var DIAGRAM = {
+  PLANNED: "planned",
+  RENDERED: "rendered",
+  OMITTED: "omitted"
+};
 var SCOPE = {
   /** Changed tables and the tables directly linked to them by foreign keys. */
   RELATED: "related",
@@ -33127,17 +33153,6 @@ var compareNames = (a3, b4) => {
   }
   return a3 > b4 ? 1 : 0;
 };
-
-// src/utils/const.ts
-var HTML_SPECIAL_CHAR = /[&<>"'@]/g;
-var HTML_ESCAPE = /* @__PURE__ */ new Map([
-  ["&", "&amp;"],
-  ["<", "&lt;"],
-  [">", "&gt;"],
-  ['"', "&quot;"],
-  ["'", "&#39;"],
-  ["@", "&#64;"]
-]);
 
 // src/utils/escapeHtml.ts
 var escapeHtml = (text) => text.replace(HTML_SPECIAL_CHAR, (char) => HTML_ESCAPE.get(char) ?? char);
@@ -37118,15 +37133,17 @@ var selectTables = (before, after, diff, scope) => {
 };
 
 // src/diagram/diagram.ts
+var buildDiagramTitle = ({ pullNumber, mergeSha, inputs }, baseSha) => `PR #${pullNumber}: base ${baseSha.slice(0, SHORT_SHA_LENGTH)} \u2192 merge ${mergeSha.slice(0, SHORT_SHA_LENGTH)} (${inputs.dialect})`;
 var planDiagram = ({ before, after, diff }, { scope, maxTables, collapse }, title) => {
   const selected = selectTables(before, after, diff, scope);
   if (selected.size === 0) {
-    return { omittedReason: "no tables changed (only objects the diagram does not draw)." };
+    return omit("no tables changed (only objects the diagram does not draw).");
   }
   if (selected.size > maxTables) {
-    return { omittedReason: `it would have ${selected.size} tables (max-tables: ${maxTables}).` };
+    return omit(`it would have ${selected.size} tables (max-tables: ${maxTables}).`);
   }
   return {
+    kind: DIAGRAM.PLANNED,
     dot: buildDot({
       before,
       after,
@@ -37138,21 +37155,26 @@ var planDiagram = ({ before, after, diff }, { scope, maxTables, collapse }, titl
   };
 };
 var renderDiagram = async (plan, assets) => {
-  if ("omittedReason" in plan) {
+  if (plan.kind === DIAGRAM.OMITTED) {
     return plan;
   }
   const renderer = await createRenderer(assets);
   const svg = renderer.renderSvg(plan.dot);
   const { width, height } = renderer.measurePng(svg);
   if (width * height > MAX_PIXELS) {
-    return { omittedReason: `it would be ${width} \xD7 ${height} pixels (more than ${MAX_PIXELS}).` };
+    return omit(`it would be ${width} \xD7 ${height} pixels (more than ${MAX_PIXELS}).`);
   }
   return {
+    kind: DIAGRAM.RENDERED,
     png: renderer.renderPng(svg),
     width,
     height
   };
 };
+var omit = (reason) => ({
+  kind: DIAGRAM.OMITTED,
+  reason
+});
 
 // src/schema/migrationError.ts
 var MigrationError = class extends Error {
@@ -38341,27 +38363,28 @@ var formatKey = (columns) => columns.length === 0 ? EMPTY_MARK : `(${columns.joi
 var hasSameColumns = (x8, y6, names) => x8.columns.length === y6.columns.length && x8.columns.every((c4, i2) => names.isSame(c4, y6.columns[i2] ?? ""));
 
 // src/diff/compare.ts
-var compareMigrations = async ({ base, head }, dialect) => {
-  const original = await loadSide(SIDE.BASE, base, dialect);
-  if ("error" in original) {
-    return { failure: original };
+var compareMigrations = async (sides, dialect) => {
+  const base = await loadSide(SIDE.BASE, sides.base, dialect);
+  if (base.kind === COMPARISON.FAILED) {
+    return base;
   }
-  const after = await loadSide(SIDE.PULL_REQUEST, head, dialect);
-  if ("error" in after) {
-    return { failure: after };
+  const head = await loadSide(SIDE.PULL_REQUEST, sides.head, dialect);
+  if (head.kind === COMPARISON.FAILED) {
+    return head;
   }
-  const touched = head.filter(
-    (file) => !base.some((old) => old.name === file.name && old.sql === file.sql)
+  const touched = sides.head.filter(
+    (file) => !sides.base.some((old) => old.name === file.name && old.sql === file.sql)
   );
   const renames = filterEffectiveRenames(
-    await findRenames(head, new Set(touched.map((file) => file.name)), dialect),
-    original,
-    after
+    await findRenames(sides.head, new Set(touched.map((file) => file.name)), dialect),
+    base.schema,
+    head.schema
   );
-  const before = applyRenames(original, renames);
+  const before = applyRenames(base.schema, renames);
+  const after = head.schema;
   const diff = diffSchemas(before, after);
   return {
-    failure: null,
+    kind: COMPARISON.COMPARED,
     before,
     after,
     diff,
@@ -38370,12 +38393,19 @@ var compareMigrations = async ({ base, head }, dialect) => {
 };
 var loadSide = async (side, files, dialect) => {
   try {
-    return await loadSchema(dialect, files);
+    return {
+      kind: COMPARISON.LOADED,
+      schema: await loadSchema(dialect, files)
+    };
   } catch (err2) {
     if (!(err2 instanceof MigrationError)) {
       throw err2;
     }
-    return { side, error: err2 };
+    return {
+      kind: COMPARISON.FAILED,
+      side,
+      error: err2
+    };
   }
 };
 
@@ -38481,6 +38511,11 @@ var selectFiles = (all, options) => {
     )
   );
 };
+var readMigrations = async (cwd, { base, head }) => ({
+  base: await readFiles(cwd, base),
+  head: await readFiles(cwd, head)
+});
+var buildFingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 var readFiles = (cwd, files) => files.reduce(
   async (previous, file) => [
     ...await previous,
@@ -38491,7 +38526,6 @@ var readFiles = (cwd, files) => files.reduce(
   ],
   Promise.resolve([])
 );
-var buildFingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
 // src/github/const.ts
 var INPUT_DEFAULT = {
@@ -38580,21 +38614,33 @@ var writeComment = async (octokit, { owner, repo, pullNumber }, existing, body2)
 var isForbidden = (err2) => typeof err2 === "object" && err2 !== null && "status" in err2 && err2.status === HTTP_STATUS.FORBIDDEN;
 
 // src/github/imageRef.ts
-var publishImage = async (octokit, target, image, now = Date.now()) => {
-  const name2 = buildRefName(image);
-  const fileName = `pr${image.pullNumber}-${image.id}.png`;
-  const commit = await storeImage(octokit, target, name2, fileName, image.png).catch(reportFailure);
+var storeDiagram = async (pr, rendered, now = /* @__PURE__ */ new Date()) => {
+  if (rendered.kind === DIAGRAM.OMITTED) {
+    return {
+      kind: STORED_DIAGRAM.OMITTED,
+      reason: rendered.reason
+    };
+  }
+  const expires = buildExpiry(pr.inputs.retentionDays, now);
+  const name2 = buildRefName(pr, expires);
+  const fileName = `pr${pr.pullNumber}-${pr.inputs.id}.png`;
+  const commit = await storeImage(pr.octokit, pr, name2, fileName, rendered.png).catch(reportFailure);
   if (typeof commit !== "string") {
     return commit;
   }
-  await removeOldImages(octokit, target, name2, now);
+  await removeOldImages(pr.octokit, pr, name2, now.getTime());
   return {
-    url: `${target.serverUrl}/${target.owner}/${target.repo}/raw/${commit}/${fileName}`,
-    failure: null
+    kind: STORED_DIAGRAM.STORED,
+    image: {
+      url: `${pr.serverUrl}/${pr.owner}/${pr.repo}/raw/${commit}/${fileName}`,
+      width: rendered.width,
+      height: rendered.height
+    },
+    expires
   };
 };
-var buildRefName = ({ expires, pullNumber, id, runId, runAttempt }) => {
-  const name2 = `${expires.replace(DATE_SEPARATORS, "")}-pr${pullNumber}-${id}-r${runId}-${runAttempt}`;
+var buildRefName = ({ pullNumber, inputs, runId, runAttempt }, expires) => {
+  const name2 = `${expires.replace(DATE_SEPARATORS, "")}-pr${pullNumber}-${inputs.id}-r${runId}-${runAttempt}`;
   if (!IMAGE_REF_NAME.test(name2)) {
     throw new Error(`Invalid image ref name: ${name2}`);
   }
@@ -38643,7 +38689,10 @@ var reportFailure = (err2) => {
   warning(
     `The comment shows no diagram: storing the image failed (${err2.status}: ${err2.message}).` + (isDenied ? ' The workflow needs "contents: write"; pull requests from forks get a read-only token.' : "")
   );
-  return { url: null, failure: isDenied ? IMAGE_FAILURE.NO_PERMISSION : IMAGE_FAILURE.ERROR };
+  return {
+    kind: STORED_DIAGRAM.FAILED,
+    failure: isDenied ? IMAGE_FAILURE.NO_PERMISSION : IMAGE_FAILURE.ERROR
+  };
 };
 var removeOldImages = async (octokit, target, ownName, now) => {
   const { owner, repo } = target;
@@ -38773,13 +38822,14 @@ Fix the migration and push again.
 `;
 };
 var describeDiagram = (diagram) => {
-  if ("image" in diagram) {
-    return embedImage(diagram.image);
+  switch (diagram.kind) {
+    case STORED_DIAGRAM.STORED:
+      return embedImage(diagram.image);
+    case STORED_DIAGRAM.FAILED:
+      return describeImageFailure(diagram.failure);
+    case STORED_DIAGRAM.OMITTED:
+      return `The diagram was left out: ${escapeMarkdown(diagram.reason)}`;
   }
-  if ("imageFailure" in diagram) {
-    return describeImageFailure(diagram.imageFailure);
-  }
-  return `The diagram was left out: ${escapeMarkdown(diagram.omittedReason)}`;
 };
 var embedImage = ({ url, width, height }) => {
   const scale = Math.min(1, IMAGE_BOX.WIDTH / width, IMAGE_BOX.HEIGHT / height);
@@ -38851,18 +38901,10 @@ var publishNoChanges = async (pr, comment, migrations) => {
 var publishChanges = async (pr, comment, migrations, { diff, risks }, diagram) => {
   setOutput(OUTPUT.CHANGED, "true");
   setOutput(OUTPUT.RISKY_CHANGES, String(risks.length));
-  if ("image" in diagram) {
-    setOutput(OUTPUT.IMAGE_URL, diagram.image.url);
-  }
-  if ("omittedReason" in diagram) {
-    info2(`The diagram was left out: ${diagram.omittedReason}`);
-  }
   const marker = formatMarker({
     id: pr.inputs.id,
-    // A comment without its image has no key, so the next run draws it again.
-    key: "imageFailure" in diagram ? null : migrations.key,
     hasChanges: true,
-    expires: "image" in diagram ? diagram.expires : null
+    ...publishDiagram(diagram, migrations.key)
   });
   const body2 = buildChangesBody({
     marker,
@@ -38877,6 +38919,21 @@ var publishChanges = async (pr, comment, migrations, { diff, risks }, diagram) =
   });
   await summary.addRaw(body2.replace(marker, "")).write();
   await postComment(pr, comment, body2);
+};
+var publishDiagram = (diagram, key) => {
+  switch (diagram.kind) {
+    case STORED_DIAGRAM.STORED:
+      setOutput(OUTPUT.IMAGE_URL, diagram.image.url);
+      return {
+        key,
+        expires: diagram.expires
+      };
+    case STORED_DIAGRAM.FAILED:
+      return { key: null };
+    case STORED_DIAGRAM.OMITTED:
+      info2(`The diagram was left out: ${diagram.reason}`);
+      return { key };
+  }
 };
 var postComment = async (pr, comment, body2) => {
   const url = await writeComment(pr.octokit, pr, comment, body2);
@@ -39226,7 +39283,7 @@ function extractUrlVariableNames(url) {
   }
   return matches.map(removeNonChars).reduce((a3, b4) => a3.concat(b4), []);
 }
-function omit(object, keysToOmit) {
+function omit2(object, keysToOmit) {
   const result = { __proto__: null };
   for (const key of Object.keys(object)) {
     if (keysToOmit.indexOf(key) === -1) {
@@ -39372,7 +39429,7 @@ function parse(options) {
   let url = (options.url || "/").replace(/:([a-z]\w+)/g, "{$1}");
   let headers = Object.assign({}, options.headers);
   let body2;
-  let parameters = omit(options, [
+  let parameters = omit2(options, [
     "method",
     "baseUrl",
     "url",
@@ -39386,7 +39443,7 @@ function parse(options) {
     url = options.baseUrl + url;
   }
   const omittedParameters = Object.keys(options).filter((option) => urlVariableNames.includes(option)).concat("baseUrl");
-  const remainingParameters = omit(parameters, omittedParameters);
+  const remainingParameters = omit2(parameters, omittedParameters);
   const isBinaryRequest = /application\/octet-stream/i.test(headers.accept);
   if (!isBinaryRequest) {
     if (options.mediaType.format) {
@@ -43136,19 +43193,19 @@ var run2 = async (assets) => {
   if (comment && isUpToDate(comment.marker, migrations.key)) {
     return publishSkipped(comment);
   }
-  const sides = await readMigrations(pr, migrations);
+  const sides = await readMigrations(pr.workspace, migrations);
   const comparison = await compareMigrations(sides, pr.inputs.dialect);
-  if (comparison.failure) {
-    await publishFailure(pr, comment, migrations, comparison.failure);
-    throw comparison.failure.error;
+  if (comparison.kind === COMPARISON.FAILED) {
+    await publishFailure(pr, comment, migrations, comparison);
+    throw comparison.error;
   }
   if (!comparison.diff.hasChanges) {
     return publishNoChanges(pr, comment, migrations);
   }
-  const plan = planDiagram(comparison, pr.inputs, buildTitle(pr, migrations));
-  const drawing = await renderDiagram(plan, assets);
-  const diagram = await storeDiagram(pr, drawing);
-  await publishChanges(pr, comment, migrations, comparison, diagram);
+  const plan = planDiagram(comparison, pr.inputs, buildDiagramTitle(pr, migrations.baseSha));
+  const rendered = await renderDiagram(plan, assets);
+  const stored = await storeDiagram(pr, rendered);
+  await publishChanges(pr, comment, migrations, comparison, stored);
 };
 var listMigrations = async ({ workspace, mergeSha, inputs }) => {
   const parents = await listParents(workspace, mergeSha);
@@ -43178,36 +43235,6 @@ var listMigrations = async ({ workspace, mergeSha, inputs }) => {
       base,
       head
     })
-  };
-};
-var readMigrations = async ({ workspace }, { base, head }) => ({
-  base: await readFiles(workspace, base),
-  head: await readFiles(workspace, head)
-});
-var buildTitle = ({ pullNumber, mergeSha, inputs }, { baseSha }) => `PR #${pullNumber}: base ${baseSha.slice(0, SHORT_SHA_LENGTH)} \u2192 merge ${mergeSha.slice(0, SHORT_SHA_LENGTH)} (${inputs.dialect})`;
-var storeDiagram = async (pr, drawing) => {
-  if ("omittedReason" in drawing) {
-    return drawing;
-  }
-  const expires = buildExpiry(pr.inputs.retentionDays);
-  const { url, failure } = await publishImage(pr.octokit, pr, {
-    png: drawing.png,
-    pullNumber: pr.pullNumber,
-    id: pr.inputs.id,
-    runId: pr.runId,
-    runAttempt: pr.runAttempt,
-    expires
-  });
-  if (url === null) {
-    return { imageFailure: failure };
-  }
-  return {
-    image: {
-      url,
-      width: drawing.width,
-      height: drawing.height
-    },
-    expires
   };
 };
 
