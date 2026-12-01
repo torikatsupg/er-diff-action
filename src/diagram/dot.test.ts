@@ -445,11 +445,65 @@ describe('buildDot', () => {
     expect(books).toContain('~ FK (author_id) to authors: ON DELETE NO ACTION → CASCADE')
     expect(books).toMatch(
       new RegExp(
-        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ FK \\(author_id\\)`,
+        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT" BALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ FK \\(author_id\\)`,
       ),
     )
     expect(books).toContain('- FK (pub_id) to publishers')
     expect(books).toContain('+ FK (pub_id) to imprints')
+  })
+
+  describe('long footer rows', () => {
+    const drawFooterText = async (beforeSql: string, afterSql: string, table: string) => {
+      const prev = await loadSqlite(beforeSql)
+      const next = await loadSqlite(afterSql)
+
+      return listRows(
+        buildDot({
+          before: prev,
+          after: next,
+          diff: diffSchemas(prev, next),
+          selected: new Set([...next.tables.keys()]),
+          title: 'T',
+          collapse: true,
+        }),
+        table,
+      ).join('')
+    }
+
+    it('puts each change of a foreign key on a line of its own under its name', async () => {
+      const sql = (key: string) => `
+        CREATE TABLE categories (id INTEGER PRIMARY KEY, store_id INT, UNIQUE (store_id, id));
+        CREATE TABLE products (id INTEGER PRIMARY KEY, store_id INT, category_id INT, ${key});`
+      const text = await drawFooterText(
+        sql('FOREIGN KEY (category_id) REFERENCES categories ON DELETE SET NULL'),
+        sql('FOREIGN KEY (store_id, category_id) REFERENCES categories (store_id, id)'),
+        'products',
+      )
+
+      expect(text).toContain(
+        '~ FK (store_id, category_id) to categories<BR/>' +
+          // The arrow is not ASCII, so each line with one gets a space of room.
+          '   columns (category_id) → (store_id, category_id) <BR/>' +
+          '   ON DELETE SET NULL → NO ACTION ',
+      )
+    })
+
+    it('breaks a part too long for a line before its arrow, and cuts only pathological text', async () => {
+      const expression = `coalesce(nullif("admin_name", ''), "display_name")`
+      const huge = `x${'y'.repeat(200)}`
+      const text = await drawFooterText(
+        `CREATE TABLE t (a INT, b INT, admin_name TEXT, display_name TEXT, ${huge} INT);
+         CREATE UNIQUE INDEX t_u ON t (a, ${expression}); CREATE INDEX t_h ON t (${huge}) WHERE a > 0;`,
+        `CREATE TABLE t (a INT, b INT, admin_name TEXT, display_name TEXT, ${huge} INT);
+         CREATE UNIQUE INDEX t_u ON t (b, ${expression}); CREATE INDEX t_h ON t (${huge}) WHERE a > 0;`,
+        't',
+      )
+      const quoted = expression.replaceAll('"', '&quot;').replaceAll("'", '&#39;')
+
+      expect(text).toContain(`~ UQ<BR/>   columns (a, ${quoted})<BR/>      → (b, ${quoted}) `)
+      // The partial index is listed with its WHERE clause on its own line, its name cut.
+      expect(text).toMatch(/IX\* \(xy+\.\.\.<BR\/> {3}WHERE a &gt; 0/)
+    })
   })
 
   it('draws a paired index as one yellow row and keeps the rows of unpaired indexes', async () => {
@@ -480,7 +534,7 @@ describe('buildDot', () => {
     expect(items).toContain('~ IX: columns (org) → (org, store)')
     expect(items).toMatch(
       new RegExp(
-        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ IX:`,
+        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT" BALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ IX:`,
       ),
     )
     expect(items).not.toContain('- IX (org)')

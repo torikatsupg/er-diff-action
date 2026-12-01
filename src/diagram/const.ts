@@ -79,6 +79,18 @@ export const MAX_TEXT_LENGTH = 80
 export const ELLIPSIS = '...'
 
 /**
+ * A footer row wraps a part longer than MAX_TEXT_LENGTH onto lines of its own, so a
+ * line is cut only past this length, for pathological text such as a long expression.
+ */
+export const MAX_FOOTER_LINE_LENGTH = 160
+
+/** Indents the lines of a footer row after its first, under the name of the key. */
+export const FOOTER_INDENT = '   '
+
+/** Where a footer part too long for one line breaks: old on one line, `→ new` on the next. */
+export const ARROW = ' →'
+
+/**
  * A default is cut at this length in a row. Real schemas mostly use literals of up to
  * 17 characters (`CURRENT_TIMESTAMP`); the long ones, such as `unixepoch('subsec') * 1000`
  * (26), would widen every table.

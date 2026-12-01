@@ -108,6 +108,13 @@ The diagram uses crow's foot notation and has no legend.
   `~ IX* (deleted_at): WHERE old → new` when only its WHERE clause changed.
   Other indexes are listed by their columns: `+ UQ (store_id, id)`,
   `- IX (published_on)`.
+- A row under the columns that says more than one thing, or is too long for
+  one line, puts each part on a line of its own under the key's name, e.g. a
+  foreign key whose columns and ON DELETE changed:
+  `~ FK (store_id, category_id) to categories`, then
+  `columns (category_id) → (store_id, category_id)` and
+  `ON DELETE SET NULL → NO ACTION`. A part still too long breaks before its
+  `→`. Only text longer than 160 characters on a line is cut with `...`.
 - Everything that did not change is drawn in muted gray.
 - Tables without changes show only their key columns, and changed tables with
   many columns show only changed and key columns. The rest is a count
