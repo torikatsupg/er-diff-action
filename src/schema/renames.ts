@@ -1,5 +1,5 @@
 import { DIALECT } from './const.ts'
-import { findTable, isSameName, useDialect } from './name.ts'
+import { createNameRules } from './name.ts'
 import { findPostgresRenames } from './postgres.ts'
 import { findSqliteRenames } from './sqlite.ts'
 import type { Dialect, MigrationFile, Rename, Schema } from './type.ts'
@@ -20,11 +20,10 @@ export const findRenames = async (
     dialect === DIALECT.SQLITE
       ? findSqliteRenames(files, touched)
       : await findPostgresRenames(files, touched)
-  // Set after the await, since another caller may set its own dialect meanwhile.
-  useDialect(dialect)
+  const names = createNameRules(dialect)
   const chains = steps.reduce<Rename[]>((joined, step) => {
     // A rename that starts where another ended extends that chain.
-    const chain = joined.find((c) => isSameName(c.to, step.from))
+    const chain = joined.find((c) => names.isSame(c.to, step.from))
     if (!chain) {
       return joined.concat(step)
     }
@@ -32,7 +31,7 @@ export const findRenames = async (
     return joined.map((c) => (c === chain ? { from: c.from, to: step.to } : c))
   }, [])
 
-  return chains.filter((c) => !isSameName(c.from, c.to))
+  return chains.filter((c) => !names.isSame(c.from, c.to))
 }
 
 /**
@@ -46,16 +45,16 @@ export const filterEffectiveRenames = (
   before: Schema,
   after: Schema,
 ): Rename[] => {
-  useDialect(after.dialect)
+  const names = createNameRules(after.dialect)
 
   return renames.flatMap((rename) => {
-    const from = findTable(before.tables, rename.from)?.name
-    const to = findTable(after.tables, rename.to)?.name
+    const from = names.findTable(before.tables, rename.from)?.name
+    const to = names.findTable(after.tables, rename.to)?.name
     const isExplained =
       from !== undefined &&
       to !== undefined &&
-      !findTable(after.tables, rename.from) &&
-      !findTable(before.tables, rename.to)
+      !names.findTable(after.tables, rename.from) &&
+      !names.findTable(before.tables, rename.to)
 
     return isExplained ? [{ from, to }] : []
   })

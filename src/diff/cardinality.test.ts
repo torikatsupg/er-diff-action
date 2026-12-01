@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
+import { createNameRules } from '../schema/name.ts'
 import { deriveRelationEnds } from './cardinality.ts'
-import { CARDINALITY, SYMBOL } from './const.ts'
+import { CARDINALITY } from './const.ts'
 
 const PARENT = 'CREATE TABLE p (id INTEGER PRIMARY KEY, a INT, b INT, UNIQUE (a, b));'
 
@@ -16,7 +17,7 @@ const deriveEnds = async (sql: string) => {
   if (!table || !fk) {
     throw new Error('the test SQL must create table c with a foreign key')
   }
-  return deriveRelationEnds(table, fk)
+  return deriveRelationEnds(table, fk, createNameRules(DIALECT.SQLITE))
 }
 
 describe('deriveRelationEnds', () => {
@@ -69,16 +70,5 @@ describe('deriveRelationEnds', () => {
         'CREATE TABLE c (x INT NOT NULL, y INT NOT NULL, z INT, UNIQUE (x, y, z), FOREIGN KEY (x, y) REFERENCES p (a, b));',
       ),
     ).toEqual({ parent: CARDINALITY.ONE, child: CARDINALITY.ZERO_OR_MORE })
-  })
-})
-
-describe('SYMBOL', () => {
-  it("maps every cardinality to a Graphviz crow's foot arrow", () => {
-    expect(SYMBOL).toEqual({
-      one: 'teetee',
-      zeroOrOne: 'teeodot',
-      oneOrMore: 'crowtee',
-      zeroOrMore: 'crowodot',
-    })
   })
 })

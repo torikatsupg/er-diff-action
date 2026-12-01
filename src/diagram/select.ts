@@ -1,5 +1,5 @@
 import type { SchemaDiff } from '../diff/type.ts'
-import { compareNames, findTable, nameKey, useDialect } from '../schema/name.ts'
+import { compareNames, createNameRules } from '../schema/name.ts'
 import type { Schema } from '../schema/type.ts'
 import { SCOPE } from './const.ts'
 import type { Scope } from './type.ts'
@@ -11,7 +11,7 @@ import type { Scope } from './type.ts'
  *   by a foreign key (in either direction, in either version).
  * - scope "all": every table.
  *
- * Returns nameKey() names, sorted so the result does not depend on the schemas' order.
+ * Returns NameRules.toKey() names, sorted so the result does not depend on the schemas' order.
  */
 export const selectTables = (
   before: Schema,
@@ -19,21 +19,21 @@ export const selectTables = (
   diff: SchemaDiff,
   scope: Scope,
 ): Set<string> => {
-  useDialect(after.dialect)
+  const names = createNameRules(after.dialect)
   const changed = new Set(diff.tables.keys())
   const neighbours = [before, after].flatMap((schema) =>
     [...schema.tables.values()].flatMap((table) => {
-      const child = nameKey(table.name)
+      const child = names.toKey(table.name)
       if (scope === SCOPE.ALL) {
         return [child]
       }
 
       return table.foreignKeys.flatMap((fk) => {
-        const parentTable = findTable(schema.tables, fk.refTable)
+        const parentTable = names.findTable(schema.tables, fk.refTable)
         if (!parentTable) {
           return []
         }
-        const parent = nameKey(parentTable.name)
+        const parent = names.toKey(parentTable.name)
 
         return [...(changed.has(child) ? [parent] : []), ...(changed.has(parent) ? [child] : [])]
       })

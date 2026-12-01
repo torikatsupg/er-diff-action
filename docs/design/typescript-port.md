@@ -16,9 +16,9 @@ Write `src/` in TypeScript and split it into a directory per concern, following 
 
 Dependencies run in one direction: `index.ts → run.ts → action, git, comment, diagram → diff → schema → utils`. `.dependency-cruiser.cjs` holds the detailed rules.
 
-- `src/schema` runs the migrations on a database and reads the result into a common shape (`src/schema/type.ts`).
-- `src/diff` compares two schemas and finds the changes and the risky changes.
-- `src/diagram` chooses what the diagram covers, builds the DOT, and renders it to PNG.
+- `src/schema` runs the migrations on a database and reads the result into a common shape (`src/schema/type.ts`). `createNameRules` in `src/schema/name.ts` says how a dialect compares names. A module that compares names creates the rules from the schema's dialect and passes them to the helpers that need them; nothing keeps the dialect in module state.
+- `src/diff` compares two schemas and finds the changes and the risky changes. A `TableDiff` and a `ColumnDiff` hold both versions of what they compare, so their users do not look the tables and columns up again. It decides whether a column's keys changed (`buildKeySignature`) but knows nothing about how keys or relationships are drawn.
+- `src/diagram` chooses what the diagram covers, builds the DOT, and renders it to PNG. It owns everything about how the diagram looks, including the crow's foot arrow shapes (`SYMBOL`) and the key markers in the boxes (`KEY_LABEL`, `buildKeyLabels`).
 - `src/comment` builds the comment body and the marker. It does not write to GitHub.
 - `src/git` lists and reads files with git. It does not read SQL.
 - `src/utils` holds helpers without domain knowledge, such as `escapeHtml`.

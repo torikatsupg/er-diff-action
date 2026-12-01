@@ -97,6 +97,6 @@ for (const [kind, objects] of Object.entries(diff.others)) {
     console.info(`other ${kind}: ${object.kind} ${object.name}`)
   }
 }
-for (const risk of findRisks(before, after, diff)) {
+for (const risk of findRisks(diff, dialect)) {
   console.info('RISK', risk.text)
 }

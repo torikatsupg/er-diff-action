@@ -1,8 +1,9 @@
-import { compareNames, findTable, isSameName, nameKey, useDialect } from '../schema/name.ts'
+import { compareNames, createNameRules } from '../schema/name.ts'
 import type {
   Column,
   ForeignKey,
   Index,
+  NameRules,
   OtherObject,
   Rename,
   Schema,
@@ -22,23 +23,24 @@ import type {
 } from './type.ts'
 
 export const diffSchemas = (before: Schema, after: Schema): SchemaDiff => {
-  useDialect(after.dialect)
+  const names = createNameRules(after.dialect)
   const displayNameByKey = new Map(
-    [...before.tables.values(), ...after.tables.values()].map((t) => [nameKey(t.name), t.name]),
+    [...before.tables.values(), ...after.tables.values()].map((t) => [names.toKey(t.name), t.name]),
   )
   const tables = new Map(
     [...displayNameByKey.entries()]
       .sort((a, b) => compareNames(a[0], b[0]))
       .flatMap(([key, displayName]) => {
         const diff = diffTable(
-          findTable(before.tables, displayName),
-          findTable(after.tables, displayName),
+          names.findTable(before.tables, displayName),
+          names.findTable(after.tables, displayName),
           displayName,
+          names,
         )
         return diff ? [[key, diff] as const] : []
       }),
   )
-  const others = diffOthers(before.others, after.others)
+  const others = diffOthers(before.others, after.others, names)
 
   return {
     tables,
@@ -54,12 +56,12 @@ export const diffSchemas = (before: Schema, after: Schema): SchemaDiff => {
  * ones that took effect (filterEffectiveRenames).
  */
 export const applyRenames = (before: Schema, renames: readonly Rename[]): Schema => {
-  useDialect(before.dialect)
   if (renames.length === 0) {
     return before
   }
 
-  const renameTable = (name: string) => renames.find((r) => isSameName(r.from, name))?.to ?? name
+  const names = createNameRules(before.dialect)
+  const renameTable = (name: string) => renames.find((r) => names.isSame(r.from, name))?.to ?? name
   const entries = [...before.tables.values()].map((t): [string, Table] => {
     const name = renameTable(t.name)
     // A rename recorded by an earlier step is replaced by the one applied now.
@@ -96,15 +98,23 @@ const diffTable = (
   before: Table | undefined,
   after: Table | undefined,
   displayName: string,
+  names: NameRules,
 ): TableDiff | undefined => {
   if (before && !after) {
     return {
       name: displayName,
       status: STATUS.REMOVED,
+      before,
+      after: null,
       columns: new Map(
         before.columns.map((c): [string, ColumnDiff] => [
-          nameKey(c.name),
-          { status: STATUS.REMOVED, changed: {} },
+          names.toKey(c.name),
+          {
+            status: STATUS.REMOVED,
+            before: c,
+            after: null,
+            changed: {},
+          },
         ]),
       ),
       relations: {
@@ -120,10 +130,17 @@ const diffTable = (
     return {
       name: after.name,
       status: STATUS.ADDED,
+      before: null,
+      after,
       columns: new Map(
         after.columns.map((c): [string, ColumnDiff] => [
-          nameKey(c.name),
-          { status: STATUS.ADDED, changed: {} },
+          names.toKey(c.name),
+          {
+            status: STATUS.ADDED,
+            before: null,
+            after: c,
+            changed: {},
+          },
         ]),
       ),
       relations: {
@@ -140,8 +157,8 @@ const diffTable = (
   }
 
   const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : []
-  const columns = diffColumns(before, after)
-  const relations = diffRelations(before, after)
+  const columns = diffColumns(before, after, names)
+  const relations = diffRelations(before, after, names)
   const indexes = diffIndexes(before, after)
   const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes]
   if (notes.length === 0) {
@@ -151,6 +168,8 @@ const diffTable = (
   return {
     name: after.name,
     status: STATUS.CHANGED,
+    before,
+    after,
     columns: columns.diffs,
     relations: relations.diff,
     indexes: indexes.diff,
@@ -159,12 +178,17 @@ const diffTable = (
   }
 }
 
-const diffColumns = (before: Table, after: Table) => {
+const diffColumns = (before: Table, after: Table, names: NameRules) => {
   const results = before.columns.flatMap((bc): ColumnResult[] => {
-    const key = nameKey(bc.name)
-    const ac = after.columns.find((c) => isSameName(c.name, bc.name))
+    const key = names.toKey(bc.name)
+    const ac = after.columns.find((c) => names.isSame(c.name, bc.name))
     if (!ac) {
-      const diff = { status: STATUS.REMOVED, changed: {} } satisfies ColumnDiff
+      const diff = {
+        status: STATUS.REMOVED,
+        before: bc,
+        after: null,
+        changed: {},
+      } satisfies ColumnDiff
       return [
         {
           key,
@@ -175,7 +199,7 @@ const diffColumns = (before: Table, after: Table) => {
       ]
     }
 
-    const { diff, what } = compareColumn(before, bc, after, ac)
+    const { diff, what } = compareColumn(before, bc, after, ac, names)
     return what.length > 0
       ? [
           {
@@ -188,15 +212,22 @@ const diffColumns = (before: Table, after: Table) => {
       : []
   })
   const added = after.columns.filter(
-    (ac) => !before.columns.some((c) => isSameName(c.name, ac.name)),
+    (ac) => !before.columns.some((c) => names.isSame(c.name, ac.name)),
   )
-  const addedDiff = { status: STATUS.ADDED, changed: {} } satisfies ColumnDiff
 
   // Columns keep the order of the base, then the added ones.
   return {
     diffs: new Map<string, ColumnDiff>([
       ...results.map((r): [string, ColumnDiff] => [r.key, r.diff]),
-      ...added.map((c): [string, ColumnDiff] => [nameKey(c.name), addedDiff]),
+      ...added.map((c): [string, ColumnDiff] => [
+        names.toKey(c.name),
+        {
+          status: STATUS.ADDED,
+          before: null,
+          after: c,
+          changed: {},
+        },
+      ]),
     ]),
     notes: [
       ...results.filter((r) => !r.isRemoved).map((r) => r.note),
@@ -206,12 +237,12 @@ const diffColumns = (before: Table, after: Table) => {
   }
 }
 
-const compareColumn = (before: Table, bc: Column, after: Table, ac: Column) => {
+const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, names: NameRules) => {
   const isTypeChanged = bc.type !== ac.type
   const isNotNullChanged = bc.notNull !== ac.notNull
   const isDefaultChanged = bc.default !== ac.default
-  const beforeKeys = buildKeySignature(before, bc)
-  const afterKeys = buildKeySignature(after, ac)
+  const beforeKeys = buildKeySignature(before, bc, names)
+  const afterKeys = buildKeySignature(after, ac, names)
   const areKeysChanged = beforeKeys !== afterKeys
   const what = [
     ...(isTypeChanged ? [`type ${bc.type || EMPTY_MARK} → ${ac.type || EMPTY_MARK}`] : []),
@@ -223,6 +254,8 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column) => {
   ]
   const diff = {
     status: STATUS.CHANGED,
+    before: bc,
+    after: ac,
     changed: {
       ...(isTypeChanged ? { type: true as const } : {}),
       ...(isNotNullChanged ? { notNull: true as const } : {}),
@@ -241,14 +274,15 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column) => {
  * Either way it must still point at the same table. Anything else is a constraint
  * removed and one added.
  */
-const diffRelations = (before: Table, after: Table) => {
+const diffRelations = (before: Table, after: Table, names: NameRules) => {
   const unchanged = pairForeignKeys(
     before.foreignKeys,
     after.foreignKeys,
-    (o, n) => describeLine(before, o) === describeLine(after, n),
+    (o, n) => describeLine(before, o, names) === describeLine(after, n, names),
   )
+  const joinColumns = (fk: ForeignKey) => fk.columns.map(names.toKey).join(',')
   const same = pairForeignKeys(unchanged.removed, unchanged.added, (o, n) => {
-    if (!isSameName(o.refTable, n.refTable)) {
+    if (!names.isSame(o.refTable, n.refTable)) {
       return false
     }
     if (o.name && n.name) {
@@ -259,7 +293,7 @@ const diffRelations = (before: Table, after: Table) => {
   const changed = same.pairs.map(
     (pair): RelationChange => ({
       ...pair,
-      what: describeRelationChanges(before, pair.before, after, pair.after),
+      what: describeRelationChanges(before, pair.before, after, pair.after, names),
     }),
   )
   const describeKey = (fk: ForeignKey) => `(${fk.columns.join(', ')}) → ${fk.refTable}`
@@ -311,23 +345,27 @@ const pairForeignKeys = (
 }
 
 /** Everything that makes a line look different, plus the columns it joins. */
-const describeLine = (table: Table, fk: ForeignKey) => {
-  const ends = deriveRelationEnds(table, fk)
+const describeLine = (table: Table, fk: ForeignKey, names: NameRules) => {
+  const ends = deriveRelationEnds(table, fk, names)
   const line = [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join('|')
 
-  return `${nameKey(line)}#${nameKey(`${fk.columns.join(',')}>${fk.refColumns.join(',')}`)}`
+  return `${names.toKey(line)}#${names.toKey(`${fk.columns.join(',')}>${fk.refColumns.join(',')}`)}`
 }
 
-const joinColumns = (fk: ForeignKey) => fk.columns.map(nameKey).join(',')
-
-const describeRelationChanges = (before: Table, old: ForeignKey, after: Table, now: ForeignKey) => {
-  const list = (names: readonly string[]) => names.join(', ')
-  const areColumnsChanged = nameKey(list(old.columns)) !== nameKey(list(now.columns))
+const describeRelationChanges = (
+  before: Table,
+  old: ForeignKey,
+  after: Table,
+  now: ForeignKey,
+  names: NameRules,
+) => {
+  const list = (columns: readonly string[]) => columns.join(', ')
+  const areColumnsChanged = names.toKey(list(old.columns)) !== names.toKey(list(now.columns))
   // When the referencing columns changed, the referenced ones usually changed with them.
   const areRefColumnsChanged =
-    !areColumnsChanged && nameKey(list(old.refColumns)) !== nameKey(list(now.refColumns))
-  const oldEnds = deriveRelationEnds(before, old)
-  const nowEnds = deriveRelationEnds(after, now)
+    !areColumnsChanged && names.toKey(list(old.refColumns)) !== names.toKey(list(now.refColumns))
+  const oldEnds = deriveRelationEnds(before, old, names)
+  const nowEnds = deriveRelationEnds(after, now, names)
 
   // The multiplicity of each end: how many parent rows per child row ("to <parent>")
   // and how many child rows per parent row ("from <child>").
@@ -362,8 +400,12 @@ const diffIndexes = (before: Table, after: Table) => {
   }
 }
 
-const diffOthers = (before: readonly OtherObject[], after: readonly OtherObject[]): OthersDiff => {
-  const toKey = (o: OtherObject) => nameKey(`${o.kind}|${o.table ?? ''}|${o.name}`)
+const diffOthers = (
+  before: readonly OtherObject[],
+  after: readonly OtherObject[],
+  names: NameRules,
+): OthersDiff => {
+  const toKey = (o: OtherObject) => names.toKey(`${o.kind}|${o.table ?? ''}|${o.name}`)
   const beforeByKey = new Map(before.map((o) => [toKey(o), o]))
   const afterKeys = new Set(after.map(toKey))
 

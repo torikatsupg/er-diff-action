@@ -5,7 +5,7 @@ import { createEmptySchema } from '../schema/schema.ts'
 import type { Dialect, ForeignKey } from '../schema/type.ts'
 import { STATUS } from './const.ts'
 import { applyRenames, describeIndex, diffSchemas } from './diff.ts'
-import type { SchemaDiff } from './type.ts'
+import type { SchemaDiff, TableDiff } from './type.ts'
 
 const loadFrom = (dialect: Dialect, sql: string[]) =>
   loadSchema(
@@ -23,6 +23,13 @@ const getTableDiff = (diff: SchemaDiff, name: string) => {
     throw new Error(`no diff for table ${name}`)
   }
   return td
+}
+
+/** A column diff without the columns it pairs, to compare with toEqual. */
+const summarizeColumn = (td: TableDiff, name: string) => {
+  const column = td.columns.get(name)
+
+  return column && { status: column.status, changed: column.changed }
 }
 
 const BASE = `
@@ -73,20 +80,33 @@ describe('diffSchemas', () => {
     )
     const t = getTableDiff(diffSchemas(before, after), 't')
 
-    expect(t.columns.get('a')).toEqual({ status: STATUS.CHANGED, changed: { type: true } })
-    expect(t.columns.get('b')).toEqual({ status: STATUS.CHANGED, changed: { notNull: true } })
-    expect(t.columns.get('c')).toEqual({ status: STATUS.CHANGED, changed: { default: true } })
-    expect(t.columns.get('d')).toEqual({ status: STATUS.CHANGED, changed: { keys: true } })
+    expect(summarizeColumn(t, 'a')).toEqual({ status: STATUS.CHANGED, changed: { type: true } })
+    expect(summarizeColumn(t, 'b')).toEqual({ status: STATUS.CHANGED, changed: { notNull: true } })
+    expect(summarizeColumn(t, 'c')).toEqual({ status: STATUS.CHANGED, changed: { default: true } })
+    expect(summarizeColumn(t, 'd')).toEqual({ status: STATUS.CHANGED, changed: { keys: true } })
     // No key before, a foreign key after.
-    expect(t.columns.get('f')).toEqual({ status: STATUS.CHANGED, changed: { keys: true } })
+    expect(summarizeColumn(t, 'f')).toEqual({ status: STATUS.CHANGED, changed: { keys: true } })
     // The declared type is compared as SQLite reports it.
-    expect(t.columns.get('e')).toEqual({ status: STATUS.CHANGED, changed: { type: true } })
+    expect(summarizeColumn(t, 'e')).toEqual({ status: STATUS.CHANGED, changed: { type: true } })
     // SQLite itself reports both INT and int as INT.
     expect(t.columns.has('g')).toBe(false)
     expect(t.notes).toContain('column a: type INTEGER → TEXT')
     expect(t.notes).toContain('column b: NULL → NOT NULL')
     expect(t.notes).toContain('column c: default 1 → 2')
     expect(t.notes).toContain('column d: keys — → UQ(d)')
+  })
+
+  it('keeps both versions of a changed table and column', async () => {
+    const before = await loadSqlite('CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER, b INT);')
+    const after = await loadSqlite('CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, c INT);')
+    const t = getTableDiff(diffSchemas(before, after), 't')
+
+    expect(t.before).toBe(before.tables.get('t'))
+    expect(t.after).toBe(after.tables.get('t'))
+    expect(t.columns.get('a')?.before?.type).toBe('INTEGER')
+    expect(t.columns.get('a')?.after?.type).toBe('TEXT')
+    expect(t.columns.get('b')?.after).toBeNull()
+    expect(t.columns.get('c')?.before).toBeNull()
   })
 
   it('draws a re-pointed foreign key as the old line removed and a new one added', async () => {
@@ -153,7 +173,10 @@ describe('diffSchemas', () => {
     expect(listRelations(loans.relations.removed)).toEqual(['branch->copies'])
     expect(listRelations(loans.relations.added)).toEqual(['branch,no->copies'])
     expect(loans.relations.changed).toEqual([])
-    expect(loans.columns.get('no')).toEqual({ status: STATUS.CHANGED, changed: { keys: true } })
+    expect(summarizeColumn(loans, 'no')).toEqual({
+      status: STATUS.CHANGED,
+      changed: { keys: true },
+    })
   })
 
   it('keeps the identity of a named constraint by its name (PostgreSQL)', async () => {

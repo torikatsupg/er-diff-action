@@ -18,7 +18,7 @@ const listRisks = async (
 ) => {
   const before = await loadFrom(dialect, [beforeSql])
   const after = await loadFrom(dialect, [afterSql])
-  return findRisks(before, after, diffSchemas(before, after)).map((r) => `${r.kind}: ${r.text}`)
+  return findRisks(diffSchemas(before, after), dialect).map((r) => `${r.kind}: ${r.text}`)
 }
 
 const BASE = `
@@ -181,7 +181,7 @@ describe('findRisks', () => {
     const after = await loadFrom(DIALECT.SQLITE, ['CREATE TABLE employees (id INT);'])
     const renamed = applyRenames(before, [{ from: 'staff', to: 'employees' }])
 
-    expect(findRisks(renamed, after, diffSchemas(renamed, after)).map((r) => r.text)).toEqual([
+    expect(findRisks(diffSchemas(renamed, after), DIALECT.SQLITE).map((r) => r.text)).toEqual([
       'Renames table staff to employees',
     ])
   })

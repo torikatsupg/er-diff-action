@@ -11,14 +11,6 @@ export const CARDINALITY = {
   ZERO_OR_MORE: 'zeroOrMore',
 } as const
 
-/** Crow's foot ends as Graphviz arrow shapes; the first shape is drawn next to the node. */
-export const SYMBOL = {
-  [CARDINALITY.ONE]: 'teetee',
-  [CARDINALITY.ZERO_OR_ONE]: 'teeodot',
-  [CARDINALITY.ONE_OR_MORE]: 'crowtee',
-  [CARDINALITY.ZERO_OR_MORE]: 'crowodot',
-} as const
-
 export const MULTIPLICITY = {
   [CARDINALITY.ONE]: '1',
   [CARDINALITY.ZERO_OR_ONE]: '0..1',
@@ -42,11 +34,11 @@ export const RISK_KIND = {
   OTHER_CHANGED: 'other changed',
 } as const
 
-export const KEY_LABEL = {
+/** How a column's key signature names each key, as in "keys — → UQ*(email)". */
+export const KEY_KIND = {
   PRIMARY_KEY: 'PK',
   FOREIGN_KEY: 'FK',
   UNIQUE: 'UQ',
-  INDEX: 'IX',
 } as const
 
 export const PARTIAL_MARK = '*'

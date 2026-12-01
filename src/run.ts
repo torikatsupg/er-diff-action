@@ -155,7 +155,7 @@ export const run = async (assets: RendererAssets) => {
   }
   core.setOutput('changed', 'true')
 
-  const risks = findRisks(before, after, diff)
+  const risks = findRisks(diff, inputs.dialect)
   core.setOutput('risky-changes', String(risks.length))
   const selected = selectTables(before, after, diff, inputs.scope)
 
