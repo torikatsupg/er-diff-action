@@ -100,4 +100,12 @@
 
 ## 9. ツールの版
 
-**Informational** — Node.js は `.tool-versions`（22.23.4）で、Action の実行は `node24` である。ほかの版は torioki-yoyaku とそろえる。pnpm 10.32.1、TypeScript 6.0.3、Biome 2.5.15、knip 6.41.0、textlint 15.8.0、dependency-cruiser 18.6.0、vitest 5.0.5。
+**Informational** — Node.js は `.tool-versions`（22.23.4）で、Action の実行は `node24` である。ほかの版は torioki-yoyaku とそろえる。
+
+- pnpm 10.32.1
+- TypeScript 6.0.3
+- Biome 2.5.15
+- knip 6.41.0
+- textlint 15.8.0
+- dependency-cruiser 18.6.0
+- vitest 5.0.5

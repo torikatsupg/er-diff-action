@@ -10,17 +10,16 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build.ts",
     "tsc": "tsc --noEmit",
-    "test": "node --test --disable-warning=ExperimentalWarning \"test/**/*.test.js\"",
+    "test": "vitest run",
     "lint": "biome check --error-on-warnings . && pnpm run lint:deps && pnpm run lint:unused && pnpm run lint:textlint",
     "lint:deps": "depcruise src scripts --config .dependency-cruiser.cjs --ts-config tsconfig.json",
     "lint:unused": "knip --no-config-hints && knip --production --treat-config-hints-as-errors",
     "lint:textlint": "textlint --config .textlintrc.json \"docs/**/*.md\"",
     "format": "biome check --write .",
     "check": "pnpm run lint && pnpm run tsc && pnpm run test && pnpm run build",
-    "render-local": "node scripts/renderLocal.ts",
-    "test:ts": "vitest run"
+    "render-local": "node scripts/renderLocal.ts"
   },
   "dependencies": {
     "@actions/artifact": "6.3.1",

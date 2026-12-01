@@ -11,7 +11,7 @@ export type Dialect = ValueOf<typeof DIALECT>
 
 export type Action = ValueOf<typeof ACTION>
 
-export type OtherKind = ValueOf<typeof OTHER_KIND>
+type OtherKind = ValueOf<typeof OTHER_KIND>
 
 export type Column = {
   name: string

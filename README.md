@@ -248,17 +248,20 @@ put into the diagram or the comment.
 ## Development
 
 ```sh
-npm ci
-npm test                 # unit tests (node:test)
-npm run build            # bundle into dist/ with esbuild; commit dist/
-npm run render-local -- sqlite path/to/before path/to/after out/ [ortho|curved]
+pnpm install
+pnpm test                 # unit tests (vitest)
+pnpm run check            # lint, type check, tests and build; CI runs this
+pnpm run build            # bundle into dist/ with esbuild; commit dist/
+pnpm run render-local sqlite path/to/before path/to/after out/ [ortho|curved]
 ```
 
-Requires Node.js 22.13 or later (`node:sqlite`). The action itself runs on the
+The source is TypeScript and runs on Node.js without a compile step (type
+stripping), so it needs Node.js 22.18 or later. The action itself runs on the
 `node24` runtime. `dist/` contains the bundle, the WebAssembly files of resvg
-and PGlite, and the font.
+and PGlite, and the font. The coding standards are in
+[`docs/coding-standards.md`](docs/coding-standards.md).
 
-`npm audit` reports moderate advisories for `glob` and `minimatch` through
+`pnpm audit --prod` reports moderate advisories for `glob` and `minimatch` through
 `@actions/artifact` → `archiver`. `actions/upload-artifact` ships the same
 dependencies. This action does not create zip archives, and it never passes
 user input to those packages.

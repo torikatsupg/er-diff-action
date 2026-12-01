@@ -21,8 +21,7 @@ jobs:
           node-version-file: .tool-versions
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      # lint, type check, tests and build (build rewrites dist/).
+      - run: pnpm run check
       - name: dist/ is up to date
-        run: |
-          pnpm run build
-          git diff --exit-code -- dist/
+        run: git diff --exit-code -- dist/

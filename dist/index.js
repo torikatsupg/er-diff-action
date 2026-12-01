@@ -93,8 +93,8 @@ var require_tunnel = __commonJS({
       self2.maxSockets = self2.options.maxSockets || http3.Agent.defaultMaxSockets;
       self2.requests = [];
       self2.sockets = [];
-      self2.on("free", function onFree(socket, host, port2, localAddress) {
-        var options2 = toOptions(host, port2, localAddress);
+      self2.on("free", function onFree(socket, host, port, localAddress) {
+        var options2 = toOptions(host, port, localAddress);
         for (var i2 = 0, len = self2.requests.length; i2 < len; ++i2) {
           var pending = self2.requests[i2];
           if (pending.host === options2.host && pending.port === options2.port) {
@@ -108,9 +108,9 @@ var require_tunnel = __commonJS({
       });
     }
     util3.inherits(TunnelingAgent, events.EventEmitter);
-    TunnelingAgent.prototype.addRequest = function addRequest(req, host, port2, localAddress) {
+    TunnelingAgent.prototype.addRequest = function addRequest(req, host, port, localAddress) {
       var self2 = this;
-      var options = mergeOptions({ request: req }, self2.options, toOptions(host, port2, localAddress));
+      var options = mergeOptions({ request: req }, self2.options, toOptions(host, port, localAddress));
       if (self2.sockets.length >= this.maxSockets) {
         self2.requests.push(options);
         return;
@@ -233,11 +233,11 @@ var require_tunnel = __commonJS({
         cb(secureSocket);
       });
     }
-    function toOptions(host, port2, localAddress) {
+    function toOptions(host, port, localAddress) {
       if (typeof host === "string") {
         return {
           host,
-          port: port2,
+          port,
           localAddress
         };
       }
@@ -1047,9 +1047,9 @@ var require_util = __commonJS({
       }
       return url2;
     }
-    function isValidPort(port2) {
-      const value = parseInt(port2, 10);
-      return value === Number(port2) && value >= 0 && value <= 65535;
+    function isValidPort(port) {
+      const value = parseInt(port, 10);
+      return value === Number(port) && value >= 0 && value <= 65535;
     }
     function isHttpOrHttpsPrefixed(value) {
       return value != null && value[0] === "h" && value[1] === "t" && value[2] === "t" && value[3] === "p" && (value[4] === ":" || value[4] === "s" && value[5] === ":");
@@ -1084,8 +1084,8 @@ var require_util = __commonJS({
         if (!isHttpOrHttpsPrefixed(url2.origin || url2.protocol)) {
           throw new InvalidArgumentError("Invalid URL protocol: the URL must start with `http:` or `https:`.");
         }
-        const port2 = url2.port != null ? url2.port : url2.protocol === "https:" ? 443 : 80;
-        let origin = url2.origin != null ? url2.origin : `${url2.protocol || ""}//${url2.hostname || ""}:${port2}`;
+        const port = url2.port != null ? url2.port : url2.protocol === "https:" ? 443 : 80;
+        let origin = url2.origin != null ? url2.origin : `${url2.protocol || ""}//${url2.hostname || ""}:${port}`;
         let path6 = url2.path != null ? url2.path : `${url2.pathname || ""}${url2.search || ""}`;
         if (origin[origin.length - 1] === "/") {
           origin = origin.slice(0, origin.length - 1);
@@ -1509,34 +1509,34 @@ var require_diagnostics = __commonJS({
       const debuglog = fetchDebuglog.enabled ? fetchDebuglog : undiciDebugLog;
       diagnosticsChannel.channel("undici:client:beforeConnect").subscribe((evt) => {
         const {
-          connectParams: { version: version3, protocol, port: port2, host }
+          connectParams: { version: version3, protocol, port, host }
         } = evt;
         debuglog(
           "connecting to %s using %s%s",
-          `${host}${port2 ? `:${port2}` : ""}`,
+          `${host}${port ? `:${port}` : ""}`,
           protocol,
           version3
         );
       });
       diagnosticsChannel.channel("undici:client:connected").subscribe((evt) => {
         const {
-          connectParams: { version: version3, protocol, port: port2, host }
+          connectParams: { version: version3, protocol, port, host }
         } = evt;
         debuglog(
           "connected to %s using %s%s",
-          `${host}${port2 ? `:${port2}` : ""}`,
+          `${host}${port ? `:${port}` : ""}`,
           protocol,
           version3
         );
       });
       diagnosticsChannel.channel("undici:client:connectError").subscribe((evt) => {
         const {
-          connectParams: { version: version3, protocol, port: port2, host },
+          connectParams: { version: version3, protocol, port, host },
           error: error2
         } = evt;
         debuglog(
           "connection to %s using %s%s errored - %s",
-          `${host}${port2 ? `:${port2}` : ""}`,
+          `${host}${port ? `:${port}` : ""}`,
           protocol,
           version3,
           error2.message
@@ -1587,37 +1587,37 @@ var require_diagnostics = __commonJS({
         const debuglog = undiciDebugLog.enabled ? undiciDebugLog : websocketDebuglog;
         diagnosticsChannel.channel("undici:client:beforeConnect").subscribe((evt) => {
           const {
-            connectParams: { version: version3, protocol, port: port2, host }
+            connectParams: { version: version3, protocol, port, host }
           } = evt;
           debuglog(
             "connecting to %s%s using %s%s",
             host,
-            port2 ? `:${port2}` : "",
+            port ? `:${port}` : "",
             protocol,
             version3
           );
         });
         diagnosticsChannel.channel("undici:client:connected").subscribe((evt) => {
           const {
-            connectParams: { version: version3, protocol, port: port2, host }
+            connectParams: { version: version3, protocol, port, host }
           } = evt;
           debuglog(
             "connected to %s%s using %s%s",
             host,
-            port2 ? `:${port2}` : "",
+            port ? `:${port}` : "",
             protocol,
             version3
           );
         });
         diagnosticsChannel.channel("undici:client:connectError").subscribe((evt) => {
           const {
-            connectParams: { version: version3, protocol, port: port2, host },
+            connectParams: { version: version3, protocol, port, host },
             error: error2
           } = evt;
           debuglog(
             "connection to %s%s using %s%s errored - %s",
             host,
-            port2 ? `:${port2}` : "",
+            port ? `:${port}` : "",
             protocol,
             version3,
             error2.message
@@ -1632,9 +1632,9 @@ var require_diagnostics = __commonJS({
       }
       diagnosticsChannel.channel("undici:websocket:open").subscribe((evt) => {
         const {
-          address: { address, port: port2 }
+          address: { address, port }
         } = evt;
-        websocketDebuglog("connection opened %s%s", address, port2 ? `:${port2}` : "");
+        websocketDebuglog("connection opened %s%s", address, port ? `:${port}` : "");
       });
       diagnosticsChannel.channel("undici:websocket:close").subscribe((evt) => {
         const { websocket, code, reason } = evt;
@@ -2589,7 +2589,7 @@ var require_connect = __commonJS({
       const sessionCache = new SessionCache(maxCachedSessions == null ? 100 : maxCachedSessions);
       timeout = timeout == null ? 1e4 : timeout;
       allowH2 = allowH2 != null ? allowH2 : false;
-      return function connect({ hostname, host, protocol, port: port2, servername, localAddress, httpSocket }, callback) {
+      return function connect({ hostname, host, protocol, port, servername, localAddress, httpSocket }, callback) {
         let socket;
         if (protocol === "https:") {
           if (!tls) {
@@ -2599,7 +2599,7 @@ var require_connect = __commonJS({
           const sessionKey = servername || hostname;
           assert(sessionKey);
           const session = customSession || sessionCache.get(sessionKey) || null;
-          port2 = port2 || 443;
+          port = port || 443;
           socket = tls.connect({
             highWaterMark: 16384,
             // TLS in node can't have bigger HWM anyway...
@@ -2611,7 +2611,7 @@ var require_connect = __commonJS({
             ALPNProtocols: allowH2 ? ["http/1.1", "h2"] : ["http/1.1"],
             socket: httpSocket,
             // upgrade socket connection
-            port: port2,
+            port,
             host: hostname
           });
           socket.on("session", function(session2) {
@@ -2619,13 +2619,13 @@ var require_connect = __commonJS({
           });
         } else {
           assert(!httpSocket, "httpSocket can only be sent on TLS update");
-          port2 = port2 || 80;
+          port = port || 80;
           socket = net.connect({
             highWaterMark: 64 * 1024,
             // Same as nodejs fs streams.
             ...options,
             localAddress,
-            port: port2,
+            port,
             host: hostname
           });
         }
@@ -2633,7 +2633,7 @@ var require_connect = __commonJS({
           const keepAliveInitialDelay = options.keepAliveInitialDelay === void 0 ? 6e4 : options.keepAliveInitialDelay;
           socket.setKeepAlive(true, keepAliveInitialDelay);
         }
-        const clearConnectTimeout = setupConnectTimeout(new WeakRef(socket), { timeout, hostname, port: port2 });
+        const clearConnectTimeout = setupConnectTimeout(new WeakRef(socket), { timeout, hostname, port });
         socket.setNoDelay(true).once(protocol === "https:" ? "secureConnect" : "connect", function() {
           queueMicrotask(clearConnectTimeout);
           if (callback) {
@@ -7101,8 +7101,8 @@ var require_client_h2 = __commonJS({
         }
       }
       let stream4;
-      const { hostname, port: port2 } = client2[kUrl];
-      headers[HTTP2_HEADER_AUTHORITY] = host || `${hostname}${port2 ? `:${port2}` : ""}`;
+      const { hostname, port } = client2[kUrl];
+      headers[HTTP2_HEADER_AUTHORITY] = host || `${hostname}${port ? `:${port}` : ""}`;
       headers[HTTP2_HEADER_METHOD] = method;
       const abort2 = (error2) => {
         if (request2.aborted) {
@@ -7942,7 +7942,7 @@ var require_client = __commonJS({
     async function connect(client2) {
       assert(!client2[kConnecting]);
       assert(!client2[kHTTPContext]);
-      let { host, hostname, protocol, port: port2 } = client2[kUrl];
+      let { host, hostname, protocol, port } = client2[kUrl];
       if (hostname[0] === "[") {
         const idx = hostname.indexOf("]");
         assert(idx !== -1);
@@ -7957,7 +7957,7 @@ var require_client = __commonJS({
             host,
             hostname,
             protocol,
-            port: port2,
+            port,
             version: client2[kHTTPContext]?.version,
             servername: client2[kServerName],
             localAddress: client2[kLocalAddress]
@@ -7971,7 +7971,7 @@ var require_client = __commonJS({
             host,
             hostname,
             protocol,
-            port: port2,
+            port,
             servername: client2[kServerName],
             localAddress: client2[kLocalAddress]
           }, (err2, socket2) => {
@@ -8004,7 +8004,7 @@ var require_client = __commonJS({
               host,
               hostname,
               protocol,
-              port: port2,
+              port,
               version: client2[kHTTPContext]?.version,
               servername: client2[kServerName],
               localAddress: client2[kLocalAddress]
@@ -8025,7 +8025,7 @@ var require_client = __commonJS({
               host,
               hostname,
               protocol,
-              port: port2,
+              port,
               version: client2[kHTTPContext]?.version,
               servername: client2[kServerName],
               localAddress: client2[kLocalAddress]
@@ -8799,7 +8799,7 @@ var require_proxy_agent = __commonJS({
         }
         const { proxyTunnel = true } = opts;
         const url2 = this.#getUrl(opts);
-        const { href, origin, port: port2, protocol, username, password, hostname: proxyHostname } = url2;
+        const { href, origin, port, protocol, username, password, hostname: proxyHostname } = url2;
         this[kProxy] = { uri: href, protocol };
         this[kInterceptors] = opts.interceptors?.ProxyAgent && Array.isArray(opts.interceptors.ProxyAgent) ? opts.interceptors.ProxyAgent : [];
         this[kRequestTls] = opts.requestTls;
@@ -8841,7 +8841,7 @@ var require_proxy_agent = __commonJS({
             try {
               const { socket, statusCode } = await this[kClient].connect({
                 origin,
-                port: port2,
+                port,
                 path: requestedPath,
                 signal: opts2.signal,
                 headers: {
@@ -8998,10 +8998,10 @@ var require_env_http_proxy_agent = __commonJS({
         }
       }
       #getProxyAgentForUrl(url2) {
-        let { protocol, host: hostname, port: port2 } = url2;
+        let { protocol, host: hostname, port } = url2;
         hostname = hostname.replace(/:\d*$/, "").toLowerCase();
-        port2 = Number.parseInt(port2, 10) || DEFAULT_PORTS[protocol] || 0;
-        if (!this.#shouldProxy(hostname, port2)) {
+        port = Number.parseInt(port, 10) || DEFAULT_PORTS[protocol] || 0;
+        if (!this.#shouldProxy(hostname, port)) {
           return this[kNoProxyAgent];
         }
         if (protocol === "https:") {
@@ -9009,7 +9009,7 @@ var require_env_http_proxy_agent = __commonJS({
         }
         return this[kHttpProxyAgent];
       }
-      #shouldProxy(hostname, port2) {
+      #shouldProxy(hostname, port) {
         if (this.#noProxyChanged) {
           this.#parseNoProxy();
         }
@@ -9021,7 +9021,7 @@ var require_env_http_proxy_agent = __commonJS({
         }
         for (let i2 = 0; i2 < this.#noProxyEntries.length; i2++) {
           const entry = this.#noProxyEntries[i2];
-          if (entry.port && entry.port !== port2) {
+          if (entry.port && entry.port !== port) {
             continue;
           }
           if (!/^[.*]/.test(entry.hostname)) {
@@ -11704,17 +11704,17 @@ var require_dns = __commonJS({
               records,
               newOpts.affinity
             );
-            let port2;
+            let port;
             if (typeof ip.port === "number") {
-              port2 = `:${ip.port}`;
+              port = `:${ip.port}`;
             } else if (origin.port !== "") {
-              port2 = `:${origin.port}`;
+              port = `:${origin.port}`;
             } else {
-              port2 = "";
+              port = "";
             }
             cb(
               null,
-              `${origin.protocol}//${ip.family === 6 ? `[${ip.address}]` : ip.address}${port2}`
+              `${origin.protocol}//${ip.family === 6 ? `[${ip.address}]` : ip.address}${port}`
             );
           });
         } else {
@@ -11728,17 +11728,17 @@ var require_dns = __commonJS({
             this.runLookup(origin, opts, cb);
             return;
           }
-          let port2;
+          let port;
           if (typeof ip.port === "number") {
-            port2 = `:${ip.port}`;
+            port = `:${ip.port}`;
           } else if (origin.port !== "") {
-            port2 = `:${origin.port}`;
+            port = `:${origin.port}`;
           } else {
-            port2 = "";
+            port = "";
           }
           cb(
             null,
-            `${origin.protocol}//${ip.family === 6 ? `[${ip.address}]` : ip.address}${port2}`
+            `${origin.protocol}//${ip.family === 6 ? `[${ip.address}]` : ip.address}${port}`
           );
         }
       }
@@ -16469,17 +16469,17 @@ var require_cookies = __commonJS({
       }
       return out2;
     }
-    function deleteCookie(headers, name2, attributes2) {
+    function deleteCookie(headers, name2, attributes) {
       webidl.brandCheck(headers, Headers2, { strict: false });
       const prefix2 = "deleteCookie";
       webidl.argumentLengthCheck(arguments, 2, prefix2);
       name2 = webidl.converters.DOMString(name2, prefix2, "name");
-      attributes2 = webidl.converters.DeleteCookieAttributes(attributes2);
+      attributes = webidl.converters.DeleteCookieAttributes(attributes);
       setCookie(headers, {
         name: name2,
         value: "",
         expires: /* @__PURE__ */ new Date(0),
-        ...attributes2
+        ...attributes
       });
     }
     function getSetCookies(headers) {
@@ -18329,7 +18329,7 @@ var require_eventsource_stream = __commonJS({
     var defaultMaxEventSize = buffer2.kStringMaxLength;
     var DATA = Buffer.from("data");
     var EVENT = Buffer.from("event");
-    var ID2 = Buffer.from("id");
+    var ID = Buffer.from("id");
     var RETRY = Buffer.from("retry");
     var minParserItems = 1024;
     var maxParserItems = 131072;
@@ -18545,7 +18545,7 @@ ${value}`;
           }
           return;
         }
-        if (isFieldName(line, fieldLength, ID2)) {
+        if (isFieldName(line, fieldLength, ID)) {
           if (isValidLastEventIdBytes(line, valueStart)) {
             this.setEventFieldSize("id", line.length - valueStart);
             event.id = line.toString("utf8", valueStart);
@@ -25396,13 +25396,13 @@ var require_dist2 = __commonJS({
         this.proxyHeaders = opts?.headers ?? {};
         debug2("Creating new HttpsProxyAgent instance: %o", this.proxy.href);
         const host = (this.proxy.hostname || this.proxy.host).replace(/^\[|\]$/g, "");
-        const port2 = this.proxy.port ? parseInt(this.proxy.port, 10) : this.proxy.protocol === "https:" ? 443 : 80;
+        const port = this.proxy.port ? parseInt(this.proxy.port, 10) : this.proxy.protocol === "https:" ? 443 : 80;
         this.connectOpts = {
           // Attempt to negotiate http/1.1 for proxy servers that support http/2
           ALPNProtocols: ["http/1.1"],
-          ...opts ? omit2(opts, "headers") : null,
+          ...opts ? omit3(opts, "headers") : null,
           host,
-          port: port2
+          port
         };
       }
       /**
@@ -25449,7 +25449,7 @@ var require_dist2 = __commonJS({
           if (opts.secureEndpoint) {
             debug2("Upgrading socket connection to TLS");
             return tls.connect({
-              ...omit2(setServernameFromNonIpHost(opts), "host", "path", "port"),
+              ...omit3(setServernameFromNonIpHost(opts), "host", "path", "port"),
               socket
             });
           }
@@ -25472,7 +25472,7 @@ var require_dist2 = __commonJS({
     function resume(socket) {
       socket.resume();
     }
-    function omit2(obj, ...keys) {
+    function omit3(obj, ...keys) {
       const ret = {};
       let key;
       for (key in obj) {
@@ -25535,11 +25535,11 @@ var require_dist3 = __commonJS({
         this.proxyHeaders = opts?.headers ?? {};
         debug2("Creating new HttpProxyAgent instance: %o", this.proxy.href);
         const host = (this.proxy.hostname || this.proxy.host).replace(/^\[|\]$/g, "");
-        const port2 = this.proxy.port ? parseInt(this.proxy.port, 10) : this.proxy.protocol === "https:" ? 443 : 80;
+        const port = this.proxy.port ? parseInt(this.proxy.port, 10) : this.proxy.protocol === "https:" ? 443 : 80;
         this.connectOpts = {
-          ...opts ? omit2(opts, "headers") : null,
+          ...opts ? omit3(opts, "headers") : null,
           host,
-          port: port2
+          port
         };
       }
       addRequest(req, opts) {
@@ -25602,7 +25602,7 @@ var require_dist3 = __commonJS({
     };
     HttpProxyAgent2.protocols = ["http", "https"];
     exports2.HttpProxyAgent = HttpProxyAgent2;
-    function omit2(obj, ...keys) {
+    function omit3(obj, ...keys) {
       const ret = {};
       let key;
       for (key in obj) {
@@ -33880,11 +33880,11 @@ var require_validators = __commonJS({
         throw new ERR_INVALID_ARG_VALUE("encoding", encoding, `is invalid for data of length ${length}`);
       }
     }
-    function validatePort(port2, name2 = "Port", allowZero = true) {
-      if (typeof port2 !== "number" && typeof port2 !== "string" || typeof port2 === "string" && StringPrototypeTrim(port2).length === 0 || +port2 !== +port2 >>> 0 || port2 > 65535 || port2 === 0 && !allowZero) {
-        throw new ERR_SOCKET_BAD_PORT(name2, port2, allowZero);
+    function validatePort(port, name2 = "Port", allowZero = true) {
+      if (typeof port !== "number" && typeof port !== "string" || typeof port === "string" && StringPrototypeTrim(port).length === 0 || +port !== +port >>> 0 || port > 65535 || port === 0 && !allowZero) {
+        throw new ERR_SOCKET_BAD_PORT(name2, port, allowZero);
       }
-      return port2 | 0;
+      return port | 0;
     }
     var validateAbortSignal = hideStackFrames((signal, name2) => {
       if (signal !== void 0 && (signal === null || typeof signal !== "object" || !("aborted" in signal))) {
@@ -38536,7 +38536,7 @@ var require_operators = __commonJS({
       }
       return initialValue;
     }
-    async function toArray2(options) {
+    async function toArray(options) {
       if (options != null) {
         validateObject(options, "options");
       }
@@ -38637,7 +38637,7 @@ var require_operators = __commonJS({
       every,
       forEach,
       reduce,
-      toArray: toArray2,
+      toArray,
       some,
       find
     };
@@ -57907,7 +57907,7 @@ var require_traverse = __commonJS({
     }
     function walk(root, cb) {
       var path6 = [];
-      var parents2 = [];
+      var parents = [];
       var alive = true;
       var options = arguments.length > 2 ? arguments[2] : emptyNull;
       var iteratorFunction = options.includeSymbols ? ownEnumerableKeys : objectKeys;
@@ -57920,8 +57920,8 @@ var require_traverse = __commonJS({
           node,
           node_,
           path: [].concat(path6),
-          parent: parents2[parents2.length - 1],
-          parents: parents2,
+          parent: parents[parents.length - 1],
+          parents,
           key: path6[path6.length - 1],
           removedKeys: { __proto__: null },
           isRoot: path6.length === 0,
@@ -57995,9 +57995,9 @@ var require_traverse = __commonJS({
               state3.keys = nodeKeys;
             }
             state3.isLeaf = nodeKeys.length === 0;
-            for (var i2 = 0; i2 < parents2.length; i2++) {
-              if (parents2[i2].node_ === node_) {
-                state3.circular = parents2[i2];
+            for (var i2 = 0; i2 < parents.length; i2++) {
+              if (parents[i2].node_ === node_) {
+                state3.circular = parents[i2];
                 break;
               }
             }
@@ -58021,7 +58021,7 @@ var require_traverse = __commonJS({
         }
         if (typeof state3.node === "object" && state3.node !== null && !state3.circular) {
           updateState();
-          parents2[parents2.length] = state3;
+          parents[parents.length] = state3;
           var splicedChildren = [];
           forEach(state3.keys, function(listedKey, i2) {
             if (wasSpliced(listedKey, splicedChildren)) {
@@ -58046,7 +58046,7 @@ var require_traverse = __commonJS({
             }
             path6.pop();
           });
-          parents2.pop();
+          parents.pop();
         }
         if (modifiers.after) {
           modifiers.after.call(state3, state3.node);
@@ -58205,21 +58205,21 @@ var require_traverse = __commonJS({
       return acc;
     };
     Traverse.prototype.clone = function() {
-      var parents2 = [];
+      var parents = [];
       var nodes = [];
       var options = this.options;
       if (whichTypedArray(this.value)) {
         return taSlice(this.value);
       }
       return (function clone(src) {
-        for (var i2 = 0; i2 < parents2.length; i2++) {
-          if (parents2[i2] === src) {
+        for (var i2 = 0; i2 < parents.length; i2++) {
+          if (parents[i2] === src) {
             return nodes[i2];
           }
         }
         if (typeof src === "object" && src !== null) {
           var dst = copy(src, options);
-          parents2[parents2.length] = src;
+          parents[parents.length] = src;
           nodes[nodes.length] = dst;
           var iteratorFunction = options.includeSymbols ? ownEnumerableKeys : objectKeys;
           forEach(iteratorFunction(src), function(key) {
@@ -58227,7 +58227,7 @@ var require_traverse = __commonJS({
               setProperty(dst, key, clone(src[key]));
             }
           });
-          parents2.pop();
+          parents.pop();
           nodes.pop();
           return dst;
         }
@@ -70425,7 +70425,7 @@ var init_dist = __esm({
   }
 });
 
-// src/index.js
+// src/index.ts
 import path5 from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -71642,7 +71642,7 @@ function info2(message) {
   process.stdout.write(message + os4.EOL);
 }
 
-// src/main.js
+// src/run.ts
 import { mkdir as mkdir2, writeFile as writeFile2 } from "node:fs/promises";
 import path4 from "node:path";
 
@@ -108338,7 +108338,7 @@ var SASQueryParameters = class {
     }
     return void 0;
   }
-  constructor(version3, signature, permissionsOrOptions, services, resourceTypes, protocol, startsOn, expiresOn2, ipRange, identifier2, resource, cacheControl, contentDisposition, contentEncoding, contentLanguage, contentType2, userDelegationKey, preauthorizedAgentObjectId, correlationId, encryptionScope2, delegatedUserObjectId, requestHeaderKeys, requestQueryParameterKeys, directoryDepth) {
+  constructor(version3, signature, permissionsOrOptions, services, resourceTypes, protocol, startsOn, expiresOn2, ipRange, identifier, resource, cacheControl, contentDisposition, contentEncoding, contentLanguage, contentType2, userDelegationKey, preauthorizedAgentObjectId, correlationId, encryptionScope2, delegatedUserObjectId, requestHeaderKeys, requestQueryParameterKeys, directoryDepth) {
     this.version = version3;
     this.signature = signature;
     if (permissionsOrOptions !== void 0 && typeof permissionsOrOptions !== "string") {
@@ -108382,7 +108382,7 @@ var SASQueryParameters = class {
       this.ipRangeInner = ipRange;
       this.delegatedUserObjectId = delegatedUserObjectId;
       this.encryptionScope = encryptionScope2;
-      this.identifier = identifier2;
+      this.identifier = identifier;
       this.resource = resource;
       this.cacheControl = cacheControl;
       this.contentDisposition = contentDisposition;
@@ -115579,1412 +115579,1579 @@ If the error persists, please check whether Actions and API requests are operati
 // node_modules/.pnpm/@actions+artifact@6.3.1_bare-buffer@3.7.4/node_modules/@actions/artifact/lib/artifact.js
 var client = new DefaultArtifactClient();
 
-// src/artifacts.js
-async function uploadImage({ path: path6, retentionDays, rootDir, repoUrl, runId }) {
+// src/action/artifact.ts
+var uploadImage = async ({
+  path: path6,
+  retentionDays,
+  rootDir,
+  repoUrl,
+  runId
+}) => {
   const client2 = new DefaultArtifactClient();
   const { id } = await client2.uploadArtifact("ignored-with-skipArchive", [path6], rootDir, {
     retentionDays,
     skipArchive: true
   });
-  if (id == null) throw new Error(`Artifact upload of ${path6} returned no id`);
+  if (id == null) {
+    throw new Error(`Artifact upload of ${path6} returned no id`);
+  }
   return `${repoUrl}/actions/runs/${runId}/artifacts/${id}`;
-}
+};
 
-// src/comment.js
+// src/action/const.ts
+var INPUT_DEFAULT = {
+  ID: "default",
+  MAX_TABLES: "40",
+  MAX_PIXELS: "40000000",
+  RETENTION_DAYS: "7"
+};
+var BOOLEAN_INPUT = {
+  TRUE: "true",
+  FALSE: "false"
+};
+var COMMENT_PAGE_SIZE = 100;
+var USER_TYPE = {
+  BOT: "Bot"
+};
+var HTTP_STATUS = {
+  FORBIDDEN: 403
+};
+var OUTPUT = {
+  COMMENT_URL: "comment-url"
+};
+
+// src/action/comment.ts
+var findComment = async (octokit, { owner, repo, issueNumber }, hasMarker) => {
+  for (let page = 1; ; page++) {
+    const { data } = await octokit.rest.issues.listComments({
+      owner,
+      repo,
+      issue_number: issueNumber,
+      per_page: COMMENT_PAGE_SIZE,
+      page
+    });
+    const found = data.find(
+      (comment) => comment.user?.type === USER_TYPE.BOT && hasMarker(comment.body ?? "")
+    );
+    if (found) {
+      return found;
+    }
+    if (data.length < COMMENT_PAGE_SIZE) {
+      return null;
+    }
+  }
+};
+var writeComment = async (octokit, { owner, repo, issueNumber }, existing, body3) => {
+  try {
+    const { data } = existing ? await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: body3 }) : await octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body: body3 });
+    setOutput(OUTPUT.COMMENT_URL, data.html_url);
+    return data.html_url;
+  } catch (err2) {
+    if (!isForbidden(err2)) {
+      throw err2;
+    }
+    warning(
+      "Could not write the pull request comment (403). Pull requests from forks get a read-only token; the result is in the job summary instead."
+    );
+    return null;
+  }
+};
+var isForbidden = (err2) => typeof err2 === "object" && err2 !== null && "status" in err2 && err2.status === HTTP_STATUS.FORBIDDEN;
+
+// src/comment/const.ts
+var STATE = {
+  OK: "ok",
+  NO_CHANGE: "nochange",
+  OVERSIZE: "oversize",
+  ERROR: "error",
+  CONFLICT: "conflict"
+};
+var SIDE = {
+  BASE: "base",
+  PULL_REQUEST: "pull request"
+};
+var FORMAT = 10;
+var LEGACY_FORMAT = 1;
+var MARKER_PREFIX = "er-diff-action";
+var MARKER_ID = /^[A-Za-z0-9._-]{1,64}$/;
+var MARKER_KEY = /^[0-9a-f]{64}$/;
+var MARKER_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+var MARKER_COMMENT = /<!-- er-diff-action ((?:[a-z-]+=[^\s=]+ ?){1,8})-->/g;
+var MILLISECONDS = /\.\d{3}Z$/;
+var MILLISECONDS_PER_DAY = 864e5;
 var MAX_BODY = 6e4;
 var HEADING = "### ER diagram of schema changes";
-function escapeMarkdown(text) {
-  return String(text).replace(/([\\`*_[\]#|~])/g, "\\$1").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/@/g, "&#64;").replace(/[\r\n]+/g, " ");
-}
-function fitList(items, budget) {
-  const lines = [];
-  let used = 0;
-  for (let i2 = 0; i2 < items.length; i2++) {
-    const line = `- ${items[i2]}`;
-    const rest = items.length - i2 - 1;
-    const reserve = rest > 0 ? `- and ${items.length} more`.length + 1 : 0;
-    if (used + line.length + 1 + reserve > budget) {
-      const more = `- and ${items.length - i2} more`;
-      lines.push(more);
-      used += more.length + 1;
-      return { lines, used };
-    }
-    lines.push(line);
-    used += line.length + 1;
-  }
-  return { lines, used };
-}
-function buildChangesBody({ marker: marker2, dialect, patterns, diff, risks, imageUrl, omittedReason, expires, baseSha, headSha, runUrl, maxLength = MAX_BODY }) {
-  const counts = { added: 0, removed: 0, changed: 0 };
-  for (const t2 of diff.tables.values()) counts[t2.status] += 1;
-  const others = diff.others.added.length + diff.others.removed.length + diff.others.changed.length;
-  const head = [];
-  head.push(marker2, HEADING, "");
-  head.push(
-    `${dialect} migrations ${patterns.map((p5) => `\`${escapeCode(p5)}\``).join(", ")}, base \`${baseSha.slice(0, 7)}\` \u2192 merge \`${headSha.slice(0, 7)}\`: ${counts.added} table(s) added, ${counts.removed} removed, ${counts.changed} changed` + (others ? `, ${others} other object(s) changed.` : ".")
-  );
-  head.push("");
-  const image = [];
-  if (imageUrl) {
-    image.push(
-      `**[ER diagram](${imageUrl})**: removed in red, added in green, changed columns in yellow. A relationship that now points at another table is drawn twice (old: dashed red, new: green); one that changed between the same two tables is one yellow line. What changed is written under the referencing table.`
-    );
-    if (expires) {
-      image.push("");
-      image.push(`Image available until ${expires.slice(0, 10)} (UTC). After that, push again or re-run the workflow to regenerate it.`);
-    }
-  } else if (omittedReason) {
-    image.push(`The diagram was left out: ${escapeMarkdown(omittedReason)}`);
-  }
-  image.push("");
-  const tail = [
-    `<sub>Made by er-diff-action in [this workflow run](${runUrl}). The image is a workflow artifact, visible to people who can read this repository.</sub>`
-  ];
-  const changes = [];
-  for (const t2 of diff.tables.values()) {
-    for (const note of t2.notes) changes.push(`${escapeMarkdown(t2.name)}: ${escapeMarkdown(note)}`);
-  }
-  for (const [what, list] of [["added", diff.others.added], ["removed", diff.others.removed], ["changed", diff.others.changed]]) {
-    for (const o5 of list) changes.push(escapeMarkdown(`${o5.kind} ${o5.name} ${what}`));
-  }
-  const fixed = [...head, ...image, ...tail].join("\n").length + 200;
-  let budget = maxLength - fixed;
-  const riskLines = [];
-  if (risks.length > 0) {
-    const fitted = fitList(
-      risks.map((r3) => escapeMarkdown(r3.text)),
-      Math.max(0, Math.floor(budget * 0.6))
-    );
-    riskLines.push("**Changes to review**", "", ...fitted.lines, "");
-    budget -= fitted.used + 30;
-  }
-  const changeLines = [];
-  if (changes.length > 0) {
-    const fitted = fitList(changes, Math.max(0, budget));
-    changeLines.push(`<details><summary>All changes (${changes.length})</summary>`, "", ...fitted.lines, "", "</details>", "");
-  }
-  return [...head, ...riskLines, ...image, ...changeLines, ...tail].join("\n") + "\n";
-}
-function buildNoChangesBody(marker2) {
-  return `${marker2}
-${HEADING}
+var BODY_SLACK = 200;
+var RISK_SHARE = 0.6;
+var RISK_OVERHEAD = 30;
+var SHORT_SHA_LENGTH = 7;
+var DATE_LENGTH = 10;
+var MAX_ERROR_DETAIL = 4e3;
+var MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g;
+var AMPERSAND = /&/g;
+var LESS_THAN = /</g;
+var GREATER_THAN = />/g;
+var DOUBLE_QUOTE = /"/g;
+var AT_SIGN = /@/g;
+var BACKTICK = /`/g;
+var LINE_BREAKS = /[\r\n]+/g;
 
-No schema changes.
-`;
-}
-function buildConflictBody(marker2) {
-  return `${marker2}
-${HEADING}
-
-Resolve conflicts to see the schema diff.
-`;
-}
-function buildErrorBody({ marker: marker2, side, sha, file, error: error2 }) {
-  const detail = error2.length > 4e3 ? `${error2.slice(0, 4e3)}...` : error2;
-  return `${marker2}
-${HEADING}
-
-The migrations of the ${side} (\`${sha.slice(0, 7)}\`) could not be applied. \`${escapeCode(file)}\` failed:
-
-<pre>${escapeHtml(detail)}</pre>
-
-Fix the migration and push again.
-`;
-}
-function escapeHtml(text) {
-  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/@/g, "&#64;");
-}
-function escapeCode(text) {
-  return String(text).replace(/`/g, "'").replace(/[\r\n]+/g, " ");
-}
-async function findComment(octokit, { owner, repo, issueNumber }, hasMarker) {
-  for (let page = 1; ; page++) {
-    const { data } = await octokit.rest.issues.listComments({ owner, repo, issue_number: issueNumber, per_page: 100, page });
-    const found = data.find((c4) => c4.user?.type === "Bot" && hasMarker(c4.body ?? ""));
-    if (found) return found;
-    if (data.length < 100) return null;
-  }
-}
-
-// src/model.js
-var ACTIONS = ["NO ACTION", "RESTRICT", "CASCADE", "SET NULL", "SET DEFAULT"];
-var MigrationError = class extends Error {
-  /**
-   * @param {string} file
-   * @param {string} message
-   */
-  constructor(file, message) {
-    super(`Failed to apply migration ${file}: ${message}`);
-    this.name = "MigrationError";
-    this.file = file;
-    this.detail = message;
-  }
+// src/diff/const.ts
+var STATUS = {
+  ADDED: "added",
+  REMOVED: "removed",
+  CHANGED: "changed"
 };
-function buildSchema(dialect, tables, others) {
-  useDialect(dialect);
-  const sorted = [...tables].sort((a3, b4) => compareNames(a3.name, b4.name));
-  const map = /* @__PURE__ */ new Map();
-  for (const t2 of sorted) {
-    const pk = t2.columns.filter((c4) => c4.pk > 0).sort((a3, b4) => a3.pk - b4.pk).map((c4) => c4.name);
-    const indexes = [...t2.indexes].sort((a3, b4) => compareNames(indexSortKey(a3), indexSortKey(b4)));
-    const uniques = pk.length > 0 ? [pk] : [];
-    for (const idx of indexes) {
-      if (!idx.unique || idx.partial || !idx.columns) continue;
-      if (!uniques.some((u3) => sameSet(u3, idx.columns))) uniques.push(idx.columns);
-    }
-    const foreignKeys = [...t2.foreignKeys].sort(
-      (a3, b4) => compareNames(nameKey(`${a3.columns.join(",")}|${a3.refTable}`), nameKey(`${b4.columns.join(",")}|${b4.refTable}`))
-    );
-    map.set(t2.name, { ...t2, foreignKeys, indexes, uniques });
-  }
-  const sortedOthers = [...others].sort(
-    (a3, b4) => compareNames(`${a3.kind}|${a3.table ?? ""}|${a3.name}`, `${b4.kind}|${b4.table ?? ""}|${b4.name}`)
-  );
-  return { dialect, tables: map, others: sortedOthers };
-}
-function indexSortKey(idx) {
-  return `${idx.unique ? 0 : 1}|${idx.columns ? nameKey(idx.columns.join(",")) : `~${idx.definition}`}`;
-}
-function normalizeType(type) {
-  return String(type ?? "").trim();
-}
-var caseSensitive = false;
-function useDialect(dialect) {
-  caseSensitive = dialect === "postgres";
-}
-function nameKey(name2) {
-  return caseSensitive ? name2 : name2.toLowerCase();
-}
-function compareNames(a3, b4) {
-  return a3 < b4 ? -1 : a3 > b4 ? 1 : 0;
-}
-function eqName(a3, b4) {
-  return nameKey(a3) === nameKey(b4);
-}
-function findTable(tables, name2) {
-  return tables.get(name2) ?? [...tables.values()].find((t2) => eqName(t2.name, name2));
-}
-function sameSet(a3, b4) {
-  if (a3.length !== b4.length) return false;
-  const keys = new Set(a3.map(nameKey));
-  return b4.every((x8) => keys.has(nameKey(x8)));
-}
-function normalizeAction(value) {
-  const v5 = String(value ?? "").trim().toUpperCase();
-  return (
-    /** @type {Action} */
-    ACTIONS.includes(v5) ? v5 : "NO ACTION"
-  );
-}
-
-// src/dialects/postgres.js
-var ACTION_CODES = { a: "NO ACTION", r: "RESTRICT", c: "CASCADE", n: "SET NULL", d: "SET DEFAULT" };
-var SYSTEM_SCHEMAS = "('pg_catalog', 'information_schema', 'pg_toast')";
-var QUOTED = String.raw`(?:"(?:[^"]|"")*"|[^\s."]+)`;
-var INDEX_NAMES = new RegExp(String.raw`^CREATE (UNIQUE )?INDEX ${QUOTED} ON (?:ONLY )?${QUOTED}(?:\.${QUOTED})? `);
-async function loadPostgres(files) {
-  const { PGlite } = await Promise.resolve().then(() => (init_dist(), dist_exports));
-  const db = new PGlite();
-  try {
-    await db.waitReady;
-    for (const file of files) {
-      try {
-        await db.exec(file.sql);
-      } catch (err2) {
-        throw new MigrationError(file.name, err2.message);
-      }
-    }
-    return await readPostgres(db);
-  } finally {
-    await db.close();
-  }
-}
-async function readPostgres(db) {
-  const q5 = async (sql) => (await db.query(sql)).rows;
-  const relations = await q5(`
-    SELECT t.table_schema AS schema, t.table_name AS name, t.table_type AS type,
-           format('%I.%I', t.table_schema, t.table_name)::regclass::oid AS oid
-    FROM information_schema.tables t
-    WHERE t.table_schema NOT IN ${SYSTEM_SCHEMAS} AND t.table_schema NOT LIKE 'pg\\_temp%'
-      AND t.table_type IN ('BASE TABLE', 'VIEW')`);
-  const display = (schema, name2) => schema === "public" ? name2 : `${schema}.${name2}`;
-  const tables = /* @__PURE__ */ new Map();
-  const others = [];
-  for (const r3 of relations) {
-    if (r3.type === "BASE TABLE") {
-      tables.set(Number(r3.oid), { name: display(r3.schema, r3.name), columns: [], foreignKeys: [], indexes: [], attnames: /* @__PURE__ */ new Map() });
-    }
-  }
-  for (const r3 of await q5(`
-    SELECT n.nspname AS schema, c.relname AS name, c.relkind AS kind, pg_get_viewdef(c.oid) AS def
-    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relkind IN ('v', 'm') AND n.nspname NOT IN ${SYSTEM_SCHEMAS}`)) {
-    others.push({
-      kind: r3.kind === "m" ? "materialized view" : "view",
-      name: display(r3.schema, r3.name),
-      table: null,
-      definition: String(r3.def ?? "").replace(/\s+/g, " ").trim()
-    });
-  }
-  if (tables.size === 0) return buildSchema("postgres", [], others);
-  const oids = `(${[...tables.keys()].join(",")})`;
-  for (const r3 of await q5(`
-    SELECT a.attrelid AS oid, a.attnum AS num, a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
-           a.attnotnull AS notnull, a.attgenerated AS generated, pg_get_expr(d.adbin, d.adrelid) AS def
-    FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-    WHERE a.attrelid IN ${oids} AND a.attnum > 0 AND NOT a.attisdropped
-    ORDER BY a.attrelid, a.attnum`)) {
-    const t2 = tables.get(Number(r3.oid));
-    t2.attnames.set(Number(r3.num), String(r3.name));
-    if (r3.generated) {
-      others.push({ kind: "generated column", name: `${t2.name}.${r3.name}`, table: t2.name, definition: String(r3.def ?? "") });
-      continue;
-    }
-    t2.columns.push({
-      name: String(r3.name),
-      type: normalizeType(r3.type),
-      notNull: Boolean(r3.notnull),
-      pk: 0,
-      default: r3.def == null ? null : String(r3.def)
-    });
-  }
-  const constraints = await q5(`
-    SELECT c.conrelid AS oid, c.conname AS name, c.contype AS type, c.conkey AS key,
-           c.confrelid AS ref, c.confkey AS refkey, c.confdeltype AS ondelete, c.confupdtype AS onupdate,
-           pg_get_constraintdef(c.oid) AS def
-    FROM pg_constraint c
-    WHERE c.conrelid IN ${oids}
-    ORDER BY c.conrelid, c.conname`);
-  const allTables = new Map(tables);
-  const refOids = [...new Set(constraints.filter((c4) => c4.type === "f").map((c4) => Number(c4.ref)))].filter((o5) => !allTables.has(o5));
-  const extra = /* @__PURE__ */ new Map();
-  if (refOids.length > 0) {
-    for (const r3 of await q5(`
-      SELECT c.oid, n.nspname AS schema, c.relname AS name, a.attnum AS num, a.attname AS att
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
-      WHERE c.oid IN (${refOids.join(",")})`)) {
-      const e = extra.get(Number(r3.oid)) ?? { name: display(r3.schema, r3.name), attnames: /* @__PURE__ */ new Map() };
-      e.attnames.set(Number(r3.num), String(r3.att));
-      extra.set(Number(r3.oid), e);
-    }
-  }
-  const lookup = (oid) => allTables.get(oid) ?? extra.get(oid);
-  for (const c4 of constraints) {
-    const t2 = tables.get(Number(c4.oid));
-    const cols = toArray(c4.key).map((n3) => t2.attnames.get(n3));
-    if (c4.type === "p") {
-      cols.forEach((name2, i2) => {
-        const col = t2.columns.find((x8) => x8.name === name2);
-        if (col) col.pk = i2 + 1;
-      });
-    } else if (c4.type === "f") {
-      const parent = lookup(Number(c4.ref));
-      t2.foreignKeys.push({
-        name: String(c4.name),
-        columns: cols,
-        refTable: parent?.name ?? String(c4.ref),
-        refColumns: toArray(c4.refkey).map((n3) => parent?.attnames.get(n3) ?? String(n3)),
-        onDelete: ACTION_CODES[c4.ondelete] ?? "NO ACTION",
-        onUpdate: ACTION_CODES[c4.onupdate] ?? "NO ACTION"
-      });
-    } else if (c4.type === "c") {
-      others.push({ kind: "check constraint", name: `${t2.name}: ${c4.name}`, table: t2.name, definition: String(c4.def) });
-    }
-  }
-  for (const r3 of await q5(`
-    SELECT i.indrelid AS oid, ic.relname AS name, i.indkey::int2[] AS key, i.indisunique AS uniq,
-           i.indpred IS NOT NULL AS partial, pg_get_indexdef(i.indexrelid) AS def
-    FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
-    WHERE i.indrelid IN ${oids} AND NOT i.indisprimary
-    ORDER BY ic.relname`)) {
-    const t2 = tables.get(Number(r3.oid));
-    const key = toArray(r3.key);
-    const expression = key.some((n3) => n3 === 0);
-    const def = String(r3.def);
-    const parts = indexParts(def);
-    t2.indexes.push({
-      name: String(r3.name),
-      columns: expression ? null : key.map((n3) => t2.attnames.get(n3)),
-      unique: Boolean(r3.uniq),
-      partial: Boolean(r3.partial),
-      definition: def,
-      keys: parts.keys,
-      where: parts.where,
-      // pg_get_indexdef without the index and table names: the method, key
-      // order, collation, INCLUDE and WHERE all count; the names do not.
-      signature: def.replace(INDEX_NAMES, "CREATE $1INDEX ON ")
-    });
-  }
-  for (const r3 of await q5(`
-    SELECT t.tgrelid AS oid, t.tgname AS name, pg_get_triggerdef(t.oid) AS def
-    FROM pg_trigger t WHERE t.tgrelid IN ${oids} AND NOT t.tgisinternal`)) {
-    const t2 = tables.get(Number(r3.oid));
-    others.push({ kind: "trigger", name: `${t2.name}: ${r3.name}`, table: t2.name, definition: String(r3.def) });
-  }
-  return buildSchema(
-    "postgres",
-    [...tables.values()].map(({ attnames, ...t2 }) => t2),
-    others
-  );
-}
-function toArray(value) {
-  if (value == null) return [];
-  if (Array.isArray(value)) return value.map(Number);
-  return String(value).replace(/[{}]/g, "").split(/[,\s]+/).filter(Boolean).map(Number);
-}
-function indexParts(def) {
-  const using = def.search(/ USING \w+ \(/);
-  const open2 = def.indexOf("(", using < 0 ? 0 : using);
-  let depth = 0;
-  let close = open2;
-  for (let i2 = open2; i2 < def.length; i2++) {
-    if (def[i2] === "(") depth++;
-    if (def[i2] === ")" && --depth === 0) {
-      close = i2;
-      break;
-    }
-  }
-  const where2 = def.slice(close + 1).match(/ WHERE \(?([\s\S]*?)\)?$/);
-  return { keys: def.slice(open2 + 1, close), where: where2 ? where2[1] : null };
-}
-
-// src/dialects/sqlite.js
-import { DatabaseSync } from "node:sqlite";
-async function loadSqlite(files) {
-  const db = new DatabaseSync(":memory:", {
-    // Match the defaults of the sqlite3 command line shell, which migrations
-    // are usually written against.
-    enableForeignKeyConstraints: false,
-    enableDoubleQuotedStringLiterals: true
-  });
-  try {
-    for (const file of files) {
-      try {
-        db.exec(file.sql);
-      } catch (err2) {
-        throw new MigrationError(file.name, err2.message);
-      }
-    }
-    return readSqlite(db);
-  } finally {
-    db.close();
-  }
-}
-function readSqlite(db) {
-  useDialect("sqlite");
-  const list = db.prepare("SELECT name, type, wr FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'").all().map((r3) => ({ name: String(r3.name), type: String(r3.type), withoutRowid: Number(r3.wr) === 1 }));
-  const sqlOf = db.prepare("SELECT sql FROM sqlite_schema WHERE name = ?");
-  const tableInfo = db.prepare("SELECT * FROM pragma_table_xinfo(?)");
-  const fkList = db.prepare("SELECT * FROM pragma_foreign_key_list(?)");
-  const indexList = db.prepare("SELECT * FROM pragma_index_list(?)");
-  const indexInfo = db.prepare("SELECT * FROM pragma_index_info(?) ORDER BY seqno");
-  const others = [];
-  const raw = [];
-  for (const { name: name2, type, withoutRowid } of list) {
-    if (type === "virtual") {
-      others.push({ kind: "virtual table", name: name2, table: null, definition: String(sqlOf.get(name2)?.sql ?? "") });
-      continue;
-    }
-    if (type !== "table") continue;
-    const info3 = tableInfo.all(name2);
-    const pkCount = info3.filter((r3) => Number(r3.pk) > 0).length;
-    const columns = [];
-    for (const r3 of info3) {
-      const hidden = Number(r3.hidden);
-      if (hidden === 2 || hidden === 3) {
-        others.push({ kind: "generated column", name: `${name2}.${r3.name}`, table: name2, definition: normalizeType(r3.type) });
-        continue;
-      }
-      if (hidden !== 0) continue;
-      columns.push({
-        name: String(r3.name),
-        type: normalizeType(r3.type),
-        // SQLite reports these as nullable, but they can never hold NULL: an
-        // INTEGER PRIMARY KEY is the rowid, and WITHOUT ROWID tables enforce
-        // NOT NULL on their primary key. Other primary key columns of ordinary
-        // tables really accept NULL in SQLite, so they stay nullable.
-        notNull: Number(r3.notnull) === 1 || Number(r3.pk) > 0 && (withoutRowid || pkCount === 1 && String(r3.type).trim().toUpperCase() === "INTEGER"),
-        pk: Number(r3.pk),
-        default: r3.dflt_value == null ? null : String(r3.dflt_value)
-      });
-    }
-    const indexes = [];
-    for (const idx of indexList.all(name2)) {
-      if (idx.origin === "pk") continue;
-      const cols = indexInfo.all(idx.name).map((r3) => r3.name == null ? null : String(r3.name));
-      const expression = cols.some((c4) => c4 == null);
-      const sql = sqlOf.get(idx.name)?.sql;
-      const parts = sql ? indexParts2(String(sql)) : { keys: cols.join(", "), where: null };
-      const unique = Number(idx.unique) === 1;
-      indexes.push({
-        name: String(idx.name),
-        columns: expression ? null : (
-          /** @type {string[]} */
-          cols
-        ),
-        unique,
-        partial: Number(idx.partial) === 1,
-        definition: String(sql ?? `UNIQUE (${cols.join(", ")})`),
-        keys: parts.keys,
-        where: parts.where,
-        // What the index does, without its name: an index renamed, or a
-        // UNIQUE constraint replaced by a unique index on the same columns,
-        // is the same index.
-        signature: `${unique ? "unique" : "index"} (${sqlKey(parts.keys)})${parts.where ? ` where ${sqlKey(parts.where)}` : ""}`
-      });
-    }
-    const fkById = /* @__PURE__ */ new Map();
-    for (const r3 of fkList.all(name2)) {
-      const id = Number(r3.id);
-      let fk = fkById.get(id);
-      if (!fk) {
-        fk = { columns: [], refTable: String(r3.table), to: [], onDelete: normalizeAction(r3.on_delete), onUpdate: normalizeAction(r3.on_update) };
-        fkById.set(id, fk);
-      }
-      fk.columns[Number(r3.seq)] = String(r3.from);
-      fk.to[Number(r3.seq)] = r3.to == null ? null : String(r3.to);
-    }
-    const tableSql = String(sqlOf.get(name2)?.sql ?? "");
-    for (const check of findChecks(tableSql)) {
-      others.push({ kind: "check constraint", name: `${name2}: CHECK (${check})`, table: name2, definition: check });
-    }
-    raw.push({ name: name2, columns, indexes, fks: [...fkById.values()] });
-  }
-  const byName = new Map(raw.map((t2) => [t2.name, t2]));
-  const tables = raw.map((t2) => ({
-    name: t2.name,
-    columns: t2.columns,
-    indexes: t2.indexes,
-    foreignKeys: t2.fks.map((fk) => {
-      const parent = findTable(byName, fk.refTable);
-      let refColumns;
-      if (fk.to.every((c4) => c4 == null)) {
-        refColumns = (parent?.columns ?? []).filter((c4) => c4.pk > 0).sort((a3, b4) => a3.pk - b4.pk).map((c4) => c4.name);
-      } else {
-        refColumns = fk.to.map((c4, i2) => {
-          if (c4 == null) return fk.columns[i2];
-          return parent?.columns.find((pc) => eqName(pc.name, c4))?.name ?? c4;
-        });
-      }
-      return {
-        name: null,
-        columns: fk.columns,
-        refTable: parent ? parent.name : fk.refTable,
-        refColumns,
-        onDelete: fk.onDelete,
-        onUpdate: fk.onUpdate
-      };
-    })
-  }));
-  for (const r3 of db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE type IN ('view', 'trigger')").all()) {
-    others.push({
-      kind: r3.type === "view" ? "view" : "trigger",
-      name: String(r3.name),
-      table: r3.type === "trigger" ? String(r3.tbl_name) : null,
-      definition: String(r3.sql ?? "")
-    });
-  }
-  return buildSchema("sqlite", tables, others);
-}
-function findChecks(sql) {
-  const found = [];
-  let i2 = 0;
-  const n3 = sql.length;
-  while (i2 < n3) {
-    const ch = sql[i2];
-    if (ch === "'" || ch === '"' || ch === "`") {
-      i2 = skipQuoted(sql, i2, ch);
-    } else if (ch === "[") {
-      const end = sql.indexOf("]", i2 + 1);
-      i2 = end < 0 ? n3 : end + 1;
-    } else if (ch === "-" && sql[i2 + 1] === "-") {
-      const end = sql.indexOf("\n", i2);
-      i2 = end < 0 ? n3 : end + 1;
-    } else if (ch === "/" && sql[i2 + 1] === "*") {
-      const end = sql.indexOf("*/", i2 + 2);
-      i2 = end < 0 ? n3 : end + 2;
-    } else if (/[A-Za-z_]/.test(ch)) {
-      let j5 = i2;
-      while (j5 < n3 && /[A-Za-z0-9_$]/.test(sql[j5])) j5++;
-      const word = sql.slice(i2, j5);
-      i2 = j5;
-      if (word.toUpperCase() !== "CHECK") continue;
-      while (i2 < n3 && /\s/.test(sql[i2])) i2++;
-      if (sql[i2] !== "(") continue;
-      const end = matchParen(sql, i2);
-      found.push(sql.slice(i2 + 1, end).replace(/\s+/g, " ").trim());
-      i2 = end + 1;
-    } else {
-      i2++;
-    }
-  }
-  return found;
-}
-function skipQuoted(sql, start2, quote) {
-  let i2 = start2 + 1;
-  while (i2 < sql.length) {
-    if (sql[i2] === quote) {
-      if (sql[i2 + 1] === quote) i2 += 2;
-      else return i2 + 1;
-    } else {
-      i2++;
-    }
-  }
-  return sql.length;
-}
-function matchParen(sql, open2) {
-  let depth = 0;
-  let i2 = open2;
-  while (i2 < sql.length) {
-    const ch = sql[i2];
-    if (ch === "'" || ch === '"' || ch === "`") {
-      i2 = skipQuoted(sql, i2, ch);
-      continue;
-    }
-    if (ch === "(") depth++;
-    if (ch === ")") {
-      depth--;
-      if (depth === 0) return i2;
-    }
-    i2++;
-  }
-  return sql.length;
-}
-function indexParts2(sql) {
-  const open2 = sql.indexOf("(");
-  if (open2 < 0) return { keys: "", where: null };
-  const close = matchParen(sql, open2);
-  const keys = sql.slice(open2 + 1, close).replace(/\s+/g, " ").trim();
-  const rest = sql.slice(close + 1);
-  const m7 = rest.match(/\bWHERE\b([\s\S]*)$/i);
-  return { keys, where: m7 ? m7[1].replace(/\s+/g, " ").trim().replace(/;$/, "") : null };
-}
-function sqlKey(text) {
-  return text.replace(/\s+/g, " ").split(/('(?:[^']|'')*')/).map((part, i2) => i2 % 2 === 1 ? part : part.toLowerCase().replace(/\s*([(),])\s*/g, "$1")).join("").trim();
-}
-
-// src/dialects/index.js
-var DIALECTS = {
-  sqlite: loadSqlite,
-  postgres: loadPostgres
+var CARDINALITY = {
+  ONE: "one",
+  ZERO_OR_ONE: "zeroOrOne",
+  ONE_OR_MORE: "oneOrMore",
+  ZERO_OR_MORE: "zeroOrMore"
 };
-async function loadSchema(dialect, files) {
-  const load = DIALECTS[dialect];
-  if (!load) throw new Error(`Unsupported dialect "${dialect}". Use one of: ${Object.keys(DIALECTS).join(", ")}.`);
-  return load(files);
-}
+var SYMBOL = {
+  [CARDINALITY.ONE]: "teetee",
+  [CARDINALITY.ZERO_OR_ONE]: "teeodot",
+  [CARDINALITY.ONE_OR_MORE]: "crowtee",
+  [CARDINALITY.ZERO_OR_MORE]: "crowodot"
+};
+var MULTIPLICITY = {
+  [CARDINALITY.ONE]: "1",
+  [CARDINALITY.ZERO_OR_ONE]: "0..1",
+  [CARDINALITY.ONE_OR_MORE]: "1..*",
+  [CARDINALITY.ZERO_OR_MORE]: "0..*"
+};
+var RISK_KIND = {
+  TABLE_REMOVED: "table removed",
+  TABLE_RENAMED: "table renamed",
+  COLUMN_REMOVED: "column removed",
+  NOT_NULL: "not null",
+  TYPE_CHANGED: "type changed",
+  PRIMARY_KEY_CHANGED: "primary key changed",
+  UNIQUE_ADDED: "unique added",
+  FOREIGN_KEY_ADDED: "foreign key added",
+  ON_DELETE_CASCADE: "on delete cascade",
+  INDEX_REMOVED: "index removed",
+  OTHER_ADDED: "other added",
+  OTHER_REMOVED: "other removed",
+  OTHER_CHANGED: "other changed"
+};
+var KEY_LABEL = {
+  PRIMARY_KEY: "PK",
+  FOREIGN_KEY: "FK",
+  UNIQUE: "UQ",
+  INDEX: "IX"
+};
+var PARTIAL_MARK = "*";
+var EMPTY_MARK = "\u2014";
 
-// src/cardinality.js
-var SYMBOLS = Object.freeze({
-  one: "teetee",
-  // exactly one
-  zeroOrOne: "teeodot",
-  // zero or one
-  oneOrMore: "crowtee",
-  // one or more
-  zeroOrMore: "crowodot"
-  // zero or more
-});
-var MULTIPLICITY = Object.freeze({
-  one: "1",
-  zeroOrOne: "0..1",
-  oneOrMore: "1..*",
-  zeroOrMore: "0..*"
-});
-var SYMBOL_LABELS = Object.freeze({
-  one: "exactly one",
-  zeroOrOne: "zero or one",
-  oneOrMore: "one or more",
-  zeroOrMore: "zero or more"
-});
-function relationEnds(table, fk) {
-  const required = fk.columns.every((name2) => {
-    const col = table.columns.find((c4) => eqName(c4.name, name2));
-    return col ? col.notNull || col.pk > 0 : false;
-  });
-  const unique = table.uniques.some((u3) => isSubset(u3, fk.columns));
-  return {
-    parent: required ? "one" : "zeroOrOne",
-    child: unique ? "zeroOrOne" : "zeroOrMore"
-  };
-}
-function isSubset(subset, set) {
-  if (subset.length === 0) return false;
-  if (sameSet(subset, set)) return true;
-  const keys = new Set(set.map(nameKey));
-  return subset.every((x8) => keys.has(nameKey(x8)));
-}
-
-// src/keys.js
-function keyLabels(table) {
-  const columns = new Map(table.columns.map((c4) => [nameKey(c4.name), []]));
-  const add = (col, label) => {
-    const list = columns.get(nameKey(col));
-    if (list && !list.includes(label)) list.push(label);
-  };
-  for (const c4 of table.columns) if (c4.pk > 0) add(c4.name, "PK");
-  const number = (prefix2, groups) => {
-    const numbered = groups.length > 1 || groups.some((g7) => (g7 ?? []).length > 1);
-    return groups.map((_4, i2) => numbered ? `${prefix2}${i2 + 1}` : prefix2);
-  };
-  const fkLabels = number("FK", table.foreignKeys.map((fk) => fk.columns));
-  table.foreignKeys.forEach((fk, i2) => fk.columns.forEach((c4) => add(c4, fkLabels[i2])));
-  const uq = table.indexes.filter((i2) => i2.unique);
-  const ix = table.indexes.filter((i2) => !i2.unique);
-  const groupCols = (i2) => i2.columns ?? ["(expression)"];
-  const star = (idx, label) => idx.partial ? `${label}*` : label;
-  const uqLabels = number("UQ", uq.map(groupCols)).map((l2, i2) => star(uq[i2], l2));
-  const ixLabels = number("IX", ix.map(groupCols)).map((l2, i2) => star(ix[i2], l2));
-  uq.forEach((idx, i2) => (idx.columns ?? []).forEach((c4) => add(c4, uqLabels[i2])));
-  ix.forEach((idx, i2) => (idx.columns ?? []).forEach((c4) => add(c4, ixLabels[i2])));
-  const indexes = table.indexes.map((idx) => idx.unique ? uqLabels[uq.indexOf(idx)] : ixLabels[ix.indexOf(idx)]);
-  return { columns, foreignKeys: fkLabels, indexes };
-}
-function keySignature(table, col) {
-  const parts = [];
-  if (col.pk > 0) parts.push("PK");
-  const set = (cols) => cols.map(nameKey).sort().join(",");
-  for (const fk of table.foreignKeys) {
-    if (fk.columns.some((c4) => eqName(c4, col.name))) parts.push(`FK(${set(fk.columns)})`);
-  }
-  for (const idx of table.indexes) {
-    if (idx.unique && idx.columns && idx.columns.some((c4) => eqName(c4, col.name))) {
-      parts.push(`UQ${idx.partial ? "*" : ""}(${set(idx.columns)})`);
-    }
-  }
-  return parts.sort().join(" ");
-}
-
-// src/diff.js
-function lineSignature(table, fk) {
-  const ends = relationEnds(table, fk);
-  return nameKey([fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join("|"));
-}
-function columnsSignature(fk) {
-  return nameKey(`${fk.columns.join(",")}>${fk.refColumns.join(",")}`);
-}
-function diffSchemas(before, after) {
-  useDialect(after.dialect);
-  const tables = /* @__PURE__ */ new Map();
-  const names = /* @__PURE__ */ new Map();
-  for (const t2 of before.tables.values()) names.set(nameKey(t2.name), t2.name);
-  for (const t2 of after.tables.values()) names.set(nameKey(t2.name), t2.name);
-  for (const [key, displayName] of [...names.entries()].sort((a3, b4) => compareNames(a3[0], b4[0]))) {
-    const b4 = findTable(before.tables, displayName);
-    const a3 = findTable(after.tables, displayName);
-    const td = {
-      name: a3?.name ?? displayName,
-      status: "changed",
-      columns: /* @__PURE__ */ new Map(),
-      relations: { removed: [], added: [], changed: [] },
-      indexes: { removed: [], added: [] },
-      notes: []
-    };
-    if (b4 && !a3) {
-      td.status = "removed";
-      for (const c4 of b4.columns) td.columns.set(nameKey(c4.name), { status: "removed", changed: {} });
-      td.relations.removed.push(...b4.foreignKeys);
-      td.indexes.removed.push(...b4.indexes);
-      td.notes.push("table removed");
-    } else if (a3 && !b4) {
-      td.status = "added";
-      for (const c4 of a3.columns) td.columns.set(nameKey(c4.name), { status: "added", changed: {} });
-      td.relations.added.push(...a3.foreignKeys);
-      td.indexes.added.push(...a3.indexes);
-      td.notes.push("table added");
-    } else if (a3 && b4) {
-      if (b4.renamedFrom) {
-        td.renamedFrom = b4.renamedFrom;
-        td.notes.push(`table renamed from ${b4.renamedFrom}`);
-      }
-      diffColumns(b4, a3, td);
-      diffRelations(b4, a3, td);
-      diffIndexes(b4, a3, td);
-      if (td.notes.length === 0) continue;
-    }
-    tables.set(key, td);
-  }
-  const others = diffOthers(before.others, after.others);
-  return {
-    tables,
-    others,
-    hasChanges: tables.size > 0 || others.added.length + others.removed.length + others.changed.length > 0
-  };
-}
-function diffColumns(b4, a3, td) {
-  const removed = [];
-  const added = [];
-  for (const bc of b4.columns) {
-    const ac = a3.columns.find((c4) => eqName(c4.name, bc.name));
-    if (!ac) {
-      td.columns.set(nameKey(bc.name), { status: "removed", changed: {} });
-      removed.push(bc);
-      continue;
-    }
-    const changed = {};
-    const what = [];
-    if (bc.type !== ac.type) {
-      changed.type = true;
-      what.push(`type ${bc.type || "\u2014"} \u2192 ${ac.type || "\u2014"}`);
-    }
-    if (bc.notNull !== ac.notNull) {
-      changed.notNull = true;
-      what.push(ac.notNull ? "NULL \u2192 NOT NULL" : "NOT NULL \u2192 NULL");
-    }
-    if (bc.default !== ac.default) {
-      changed.default = true;
-      what.push(`default ${bc.default ?? "\u2014"} \u2192 ${ac.default ?? "\u2014"}`);
-    }
-    const bk = keySignature(b4, bc);
-    const ak = keySignature(a3, ac);
-    if (bk !== ak) {
-      changed.keys = true;
-      what.push(`keys ${bk || "\u2014"} \u2192 ${ak || "\u2014"}`);
-    }
-    if (what.length > 0) {
-      td.columns.set(nameKey(bc.name), { status: "changed", changed });
-      td.notes.push(`column ${ac.name}: ${what.join("; ")}`);
-    }
-  }
-  for (const ac of a3.columns) {
-    if (!b4.columns.some((c4) => eqName(c4.name, ac.name))) {
-      td.columns.set(nameKey(ac.name), { status: "added", changed: {} });
-      added.push(ac);
-    }
-  }
-  for (const r3 of removed) td.notes.push(`column ${r3.name} removed`);
-  for (const c4 of added) td.notes.push(`column ${c4.name} added`);
-}
-function diffRelations(b4, a3, td) {
-  const full = (t2, fk) => `${lineSignature(t2, fk)}#${columnsSignature(fk)}`;
-  const removed = [...b4.foreignKeys];
-  const added = [...a3.foreignKeys];
-  const take = (match) => {
-    const pairs = [];
-    for (let i2 = 0; i2 < removed.length; i2++) {
-      const j5 = added.findIndex((n3) => match(removed[i2], n3));
-      if (j5 < 0) continue;
-      pairs.push({ before: removed[i2], after: added[j5] });
-      removed.splice(i2, 1);
-      added.splice(j5, 1);
-      i2 -= 1;
-    }
-    return pairs;
-  };
-  const cols = (fk) => fk.columns.map(nameKey).join(",");
-  const sameTable = (o5, n3) => eqName(o5.refTable, n3.refTable);
-  take((o5, n3) => full(b4, o5) === full(a3, n3));
-  const changed = take((o5, n3) => {
-    if (!sameTable(o5, n3)) return false;
-    if (o5.name && n3.name) return o5.name === n3.name;
-    return !o5.name && !n3.name && cols(o5) === cols(n3);
-  });
-  td.relations.removed = removed;
-  td.relations.added = added;
-  td.relations.changed = changed.map(({ before, after }) => ({ before, after, what: relationChanges(b4, before, a3, after) }));
-  const desc = (fk) => `(${fk.columns.join(", ")}) \u2192 ${fk.refTable}`;
-  for (const c4 of td.relations.changed) td.notes.push(`foreign key ${desc(c4.after)}: ${c4.what.join("; ")}`);
-  for (const old of removed) {
-    const repl = added.find((n3) => cols(n3) === cols(old));
-    td.notes.push(repl ? `foreign key (${old.columns.join(", ")}): now references ${repl.refTable}` : `foreign key ${desc(old)} removed`);
-  }
-  for (const fk of added) {
-    if (!removed.some((o5) => cols(o5) === cols(fk))) td.notes.push(`foreign key ${desc(fk)} added`);
-  }
-}
-function relationChanges(b4, o5, a3, n3) {
-  const what = [];
-  const list = (x8) => x8.join(", ");
-  const columnsChanged = nameKey(list(o5.columns)) !== nameKey(list(n3.columns));
-  if (columnsChanged) what.push(`(${list(o5.columns)}) \u2192 (${list(n3.columns)})`);
-  if (!columnsChanged && nameKey(list(o5.refColumns)) !== nameKey(list(n3.refColumns))) {
-    what.push(`${n3.refTable}(${list(o5.refColumns)}) \u2192 ${n3.refTable}(${list(n3.refColumns)})`);
-  }
-  if (o5.onDelete !== n3.onDelete) what.push(`ON DELETE ${o5.onDelete} \u2192 ${n3.onDelete}`);
-  if (o5.onUpdate !== n3.onUpdate) what.push(`ON UPDATE ${o5.onUpdate} \u2192 ${n3.onUpdate}`);
-  const be4 = relationEnds(b4, o5);
-  const ae4 = relationEnds(a3, n3);
-  if (be4.parent !== ae4.parent) what.push(`to ${n3.refTable} ${MULTIPLICITY[be4.parent]} \u2192 ${MULTIPLICITY[ae4.parent]}`);
-  if (be4.child !== ae4.child) what.push(`from ${a3.name} ${MULTIPLICITY[be4.child]} \u2192 ${MULTIPLICITY[ae4.child]}`);
-  return what;
-}
-function indexSignature(idx) {
-  return idx.signature;
-}
-function describeIndex(idx) {
-  const kind = idx.unique ? "unique index" : "index";
-  return `${idx.partial ? "partial " : ""}${kind} (${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ""}`;
-}
-function diffIndexes(b4, a3, td) {
-  const bs = new Set(b4.indexes.map(indexSignature));
-  const as = new Set(a3.indexes.map(indexSignature));
-  td.indexes.removed = b4.indexes.filter((i2) => !as.has(indexSignature(i2)));
-  td.indexes.added = a3.indexes.filter((i2) => !bs.has(indexSignature(i2)));
-  for (const i2 of td.indexes.removed) td.notes.push(`${describeIndex(i2)} removed`);
-  for (const i2 of td.indexes.added) td.notes.push(`${describeIndex(i2)} added`);
-}
-function applyRenames(before, renames) {
-  useDialect(before.dialect);
-  if (renames.length === 0) return before;
-  const rename2 = (name2) => renames.find((r3) => eqName(r3.from, name2))?.to ?? name2;
-  const tables = /* @__PURE__ */ new Map();
-  for (const t2 of before.tables.values()) {
-    const name2 = rename2(t2.name);
-    tables.set(name2, {
-      ...t2,
-      name: name2,
-      renamedFrom: name2 === t2.name ? void 0 : t2.name,
-      foreignKeys: t2.foreignKeys.map((fk) => ({ ...fk, refTable: rename2(fk.refTable) }))
-    });
-  }
-  const sorted = new Map([...tables.entries()].sort((a3, b4) => compareNames(a3[0], b4[0])));
-  return { ...before, tables: sorted, others: before.others.map((o5) => ({ ...o5, table: o5.table && rename2(o5.table) })) };
-}
-function diffOthers(before, after) {
-  const key = (o5) => nameKey(`${o5.kind}|${o5.table ?? ""}|${o5.name}`);
-  const bm = new Map(before.map((o5) => [key(o5), o5]));
-  const am = new Map(after.map((o5) => [key(o5), o5]));
-  return {
-    added: after.filter((o5) => !bm.has(key(o5))),
-    removed: before.filter((o5) => !am.has(key(o5))),
-    changed: after.filter((o5) => bm.has(key(o5)) && bm.get(key(o5)).definition !== o5.definition)
-  };
-}
-
-// src/dot.js
-var COLORS = Object.freeze({
-  removed: { fill: "#ffd7d5", line: "#cf222e", mark: "-" },
-  added: { fill: "#d2f4d9", line: "#1a7f37", mark: "+" },
-  changed: { fill: "#fff0a8", line: "#bf8700", mark: "~" }
-});
-var MUTED = Object.freeze({ text: "#8c959f", line: "#c3cad2", border: "#d0d7de", header: "#f6f8fa" });
+// src/diagram/const.ts
+var SCOPE = {
+  /** Changed tables and the tables directly linked to them by foreign keys. */
+  RELATED: "related",
+  ALL: "all"
+};
+var EDGE_STYLE = {
+  ORTHO: "ortho",
+  CURVED: "curved"
+};
+var DIRECTION = {
+  VERTICAL: "vertical",
+  HORIZONTAL: "horizontal"
+};
+var RANKDIR = {
+  [DIRECTION.VERTICAL]: "TB",
+  [DIRECTION.HORIZONTAL]: "LR"
+};
+var SPLINES = {
+  [EDGE_STYLE.ORTHO]: "ortho",
+  [EDGE_STYLE.CURVED]: "spline"
+};
+var PORT_SIDE = {
+  EAST: "e",
+  WEST: "w"
+};
+var COLORS = {
+  [STATUS.REMOVED]: { fill: "#ffd7d5", line: "#cf222e", mark: "-" },
+  [STATUS.ADDED]: { fill: "#d2f4d9", line: "#1a7f37", mark: "+" },
+  [STATUS.CHANGED]: { fill: "#fff0a8", line: "#bf8700", mark: "~" }
+};
+var MUTED = {
+  text: "#8c959f",
+  line: "#c3cad2",
+  border: "#d0d7de",
+  header: "#f6f8fa"
+};
 var TEXT = "#1f2328";
 var BORDER = "#57606a";
 var HEADER = "#dde3ea";
 var FONT = "Helvetica";
-var MAX_TEXT = 40;
+var MAX_TEXT_LENGTH = 80;
+var ELLIPSIS = "...";
 var COLLAPSE_ABOVE = 8;
-var NONE = "\u2014";
-function escapeHtml2(text) {
-  const s4 = String(text);
-  const wide = (s4.match(/[^\x00-\x7f]/g) ?? []).length;
-  return s4.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/[\u0000-\u001f\u007f]/g, " ") + " ".repeat(wide);
-}
-function escapeDotString(text) {
-  return String(text).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\u0000-\u001f\u007f]/g, " ");
-}
-function mergeColumns(b4, a3, td) {
-  const get = (name2) => td?.columns.get(nameKey(name2));
-  const rows = (a3 ?? b4).columns.map((c4) => ({
-    name: c4.name,
-    diff: get(c4.name),
-    before: b4?.columns.find((x8) => eqName(x8.name, c4.name)) ?? null,
-    after: a3?.columns.find((x8) => eqName(x8.name, c4.name)) ?? null
-  }));
-  if (a3 && b4) {
-    let prev = -1;
-    for (const c4 of b4.columns) {
-      const i2 = rows.findIndex((r3) => eqName(r3.name, c4.name));
-      if (i2 >= 0) {
-        prev = i2;
-        continue;
-      }
-      rows.splice(prev + 1, 0, { name: c4.name, diff: get(c4.name), before: c4, after: null });
-      prev += 1;
-    }
-  }
-  return rows;
-}
-function buildDot({ before, after, diff, selected, title, edgeStyle = "ortho", collapse = true, lineLabels = false, direction = "vertical" }) {
-  useDialect(after.dialect);
-  const nodes = /* @__PURE__ */ new Map();
-  const names = /* @__PURE__ */ new Map();
-  for (const s4 of [before, after]) {
-    for (const t2 of s4.tables.values()) {
-      if (selected.has(nameKey(t2.name))) names.set(nameKey(t2.name), t2.name);
-    }
-  }
-  [...names.keys()].sort().forEach((key, i2) => {
-    const b4 = findTable(before.tables, names.get(key));
-    const a3 = findTable(after.tables, names.get(key));
-    const td = diff.tables.get(key);
-    const lb = b4 ? keyLabels(b4) : null;
-    const la = a3 ? keyLabels(a3) : null;
-    const rows = mergeColumns(b4, a3, td);
-    nodes.set(key, { b: b4, a: a3, td, rows, lb, la, visible: visibleRows(rows, lb, la, collapse), id: `t${i2}`, labels: 0 });
-  });
-  const ortho = edgeStyle === "ortho";
-  const lines = [];
-  lines.push("digraph er {");
-  lines.push(
-    `  graph [rankdir=${direction === "vertical" ? "TB" : "LR"}, splines=${ortho ? "ortho" : "spline"}, outputorder=edgesfirst, forcelabels=true, nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, label="${escapeDotString(title)}"];`
-  );
-  lines.push(`  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`);
-  lines.push(`  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2, fontname="${FONT}"];`);
-  for (const n3 of nodes.values()) lines.push(`  ${n3.id} [label=<${tableLabel(n3)}>];`);
-  if (nodes.size === 0) {
-    lines.push(`  empty [shape=box, style="rounded,dashed", color="${MUTED.border}", label="(no tables)"];`);
-  }
-  const unchanged = [];
-  const changed = [];
-  for (const n3 of nodes.values()) {
-    const removed = n3.td?.relations.removed ?? [];
-    const added = n3.td?.relations.added ?? [];
-    const modified = n3.td?.relations.changed ?? [];
-    const opts = { ortho, lineLabels, vertical: direction === "vertical" };
-    for (const fk of removed) changed.push(edge(nodes, before, n3, n3.b, fk, "removed", opts));
-    for (const fk of n3.a?.foreignKeys ?? []) {
-      const change = modified.find((c4) => c4.after === fk);
-      if (change) changed.push(edge(nodes, after, n3, n3.a, fk, "changed", opts, change.what));
-      else if (added.includes(fk)) changed.push(edge(nodes, after, n3, n3.a, fk, "added", opts));
-      else unchanged.push(edge(nodes, after, n3, n3.a, fk, void 0, opts));
-    }
-  }
-  lines.push(...unchanged.filter(Boolean), ...changed.filter(Boolean));
-  lines.push("}");
-  return lines.join("\n") + "\n";
-}
-function visibleRows(rows, lb, la, collapse) {
-  const all = new Set(rows.map((_4, i2) => i2));
-  if (!collapse || rows.length <= COLLAPSE_ABOVE) return all;
-  const isKey = (labels) => (labels ?? []).some((l2) => !l2.startsWith("IX"));
-  const keep = new Set(
-    rows.map((r3, i2) => [r3, i2]).filter(([r3]) => r3.diff || isKey(lb?.columns.get(nameKey(r3.name))) || isKey(la?.columns.get(nameKey(r3.name)))).map(([, i2]) => i2)
-  );
-  return rows.length - keep.size >= 2 ? keep : all;
-}
-function edge(nodes, schema, child, table, fk, status, { ortho, lineLabels, vertical }, what = []) {
-  const parentTable = findTable(schema.tables, fk.refTable);
-  const parent = parentTable && nodes.get(nameKey(parentTable.name));
-  if (!parent) return null;
-  const ends = relationEnds(table, fk);
-  let from = child.id;
-  let to = parent.id;
-  if (!ortho && !vertical) {
-    from += port(child, fk.columns[0], "e");
-    to += port(parent, fk.refColumns[0], "w");
-  }
-  if (!status) {
-    return `  ${from} -> ${to} [arrowtail=${SYMBOLS[ends.child]}, arrowhead=${SYMBOLS[ends.parent]}];`;
-  }
-  const color = COLORS[status].line;
-  const style = [`color="${color}"`, "penwidth=2.2", ...status === "removed" ? ["style=dashed"] : []].join(", ");
-  if (!lineLabels) {
-    return `  ${from} -> ${to} [arrowtail=${SYMBOLS[ends.child]}, arrowhead=${SYMBOLS[ends.parent]}, ${style}];`;
-  }
-  const label = `${child.id}_${status[0]}${child.labels++}`;
-  return [
-    `  ${label} [shape=plain, label=<${edgeLabel(fk, color, status === "changed" ? what : actions(fk))}>];`,
-    `  ${from} -> ${label} [arrowtail=${SYMBOLS[ends.child]}, arrowhead=none, ${style}];`,
-    `  ${label} -> ${to} [arrowtail=none, arrowhead=${SYMBOLS[ends.parent]}, ${style}];`
-  ].join("\n");
-}
-function edgeLabel(fk, color, details) {
-  const lines = [`${fk.columns.join(", ")} \u2192 ${fk.refTable}`, ...details];
-  const text = lines.map((l2) => escapeHtml2(truncate(l2))).join("<BR/>");
-  return `<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white"><TR><TD><FONT POINT-SIZE="9" COLOR="${color}">${text}</FONT></TD></TR></TABLE>`;
-}
-function actions(fk) {
-  const out2 = [];
-  if (fk.onDelete !== "NO ACTION") out2.push(`ON DELETE ${fk.onDelete}`);
-  if (fk.onUpdate !== "NO ACTION") out2.push(`ON UPDATE ${fk.onUpdate}`);
-  return out2;
-}
-function port(node, column, side) {
-  const i2 = node.rows.findIndex((r3) => eqName(r3.name, column ?? ""));
-  return i2 >= 0 && node.visible.has(i2) ? `:"c${i2}${side}":${side}` : "";
-}
-function tableLabel(n3) {
-  const { b: b4, a: a3, td, rows, lb, la, visible } = n3;
-  const t2 = a3 ?? b4;
-  const tableStatus = td?.status === "added" || td?.status === "removed" ? td.status : void 0;
-  const headStatus = tableStatus ?? (td?.renamedFrom ? "changed" : void 0);
-  const header = headStatus ? COLORS[headStatus].fill : td ? HEADER : MUTED.header;
-  const border = tableStatus ? COLORS[tableStatus].line : td ? BORDER : MUTED.border;
-  const mark = headStatus ? `${COLORS[headStatus].mark} ` : "";
-  const title = td?.renamedFrom ? `${td.renamedFrom} \u2192 ${t2.name}` : t2.name;
-  const out2 = [];
-  out2.push(
-    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">` + font(`<B>${escapeHtml2(mark + title)}</B>`, td ? TEXT : void 0) + "</TD></TR>"
-  );
-  rows.forEach((r3, i2) => {
-    if (!visible.has(i2)) return;
-    const status = r3.diff?.status;
-    const color = status ? TEXT : void 0;
-    const bg = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
-    const labelsOf = (labels) => (labels?.columns.get(nameKey(r3.name)) ?? []).join(" ");
-    const bk = r3.before ? labelsOf(lb) : "";
-    const ak = r3.after ? labelsOf(la) : "";
-    const keys = r3.diff?.changed.keys && bk !== ak ? `${bk || NONE} \u2192 ${ak || NONE}` : r3.after ? ak : bk;
-    const col = r3.after ?? r3.before;
-    const name2 = col.pk > 0 ? `<B>${escapeHtml2(col.name)}</B>` : escapeHtml2(col.name);
-    out2.push(
-      `<TR><TD${bg} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${font(escapeHtml2(status ? COLORS[status].mark : ""), color)}</TD><TD${bg} ALIGN="LEFT">${font(escapeHtml2(keys), color)}</TD><TD${bg} ALIGN="LEFT">${font(name2, color)}</TD><TD${bg} ALIGN="LEFT" PORT="c${i2}e">${font(attributes(r3), color)}</TD></TR>`
-    );
-  });
-  const hidden = rows.length - visible.size;
-  if (hidden > 0) {
-    out2.push(
-      `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="9"><I>+${hidden} unchanged column${hidden === 1 ? "" : "s"}</I></FONT></TD></TR>`
-    );
-  }
-  out2.push(...footer(n3));
-  return `<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="white" COLOR="${border}">` + out2.join("") + "</TABLE>";
-}
-function footer({ b: b4, a: a3, td, lb, la }) {
-  const out2 = [];
-  const row = (text, status) => {
-    const bg = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
-    const mark = status ? `${COLORS[status].mark} ` : "";
-    return `<TR><TD COLSPAN="4"${bg} ALIGN="LEFT">${font(`<FONT POINT-SIZE="9">${escapeHtml2(truncate(mark + text))}</FONT>`, status ? TEXT : void 0)}</TD></TR>`;
-  };
-  const removedFks = td?.relations.removed ?? [];
-  const addedFks = td?.relations.added ?? [];
-  const tableStatus = td?.status;
-  for (const fk of removedFks) {
-    if (tableStatus === "removed" && !actions(fk).length) continue;
-    out2.push(row([`${lb.foreignKeys[b4.foreignKeys.indexOf(fk)]} \u2192 ${fk.refTable}`, ...actions(fk)].join(" "), "removed"));
-  }
-  (a3?.foreignKeys ?? []).forEach((fk, i2) => {
-    const name2 = `${la.foreignKeys[i2]} \u2192 ${fk.refTable}`;
-    const change = td?.relations.changed.find((c4) => c4.after === fk);
-    if (change) {
-      out2.push(row(`${name2}: ${change.what.join("; ")}`, "changed"));
-    } else if (addedFks.includes(fk)) {
-      if (tableStatus !== "added" || actions(fk).length) out2.push(row([name2, ...actions(fk)].join(" "), "added"));
-    } else if (actions(fk).length) {
-      out2.push(row([name2, ...actions(fk)].join(" ")));
-    }
-  });
-  for (const idx of td?.indexes.removed ?? []) {
-    if (td.status === "removed") break;
-    out2.push(row(`${lb.indexes[b4.indexes.indexOf(idx)]} ${indexText(idx)}`, "removed"));
-  }
-  (a3?.indexes ?? []).forEach((idx, i2) => {
-    const added = td?.indexes.added.includes(idx);
-    if (added && td.status !== "added") out2.push(row(`${la.indexes[i2]} ${indexText(idx)}`, "added"));
-    else if (!added && (idx.partial || !idx.columns)) out2.push(row(`${la.indexes[i2]} ${indexText(idx)}`));
-  });
-  return out2;
-}
-function indexText(idx) {
-  return `(${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ""}`;
-}
-function attributes(r3) {
-  const typeOf = (c4) => `${c4.type}${c4.notNull ? "" : "?"}`;
-  const small = (text) => `<FONT POINT-SIZE="9">${escapeHtml2(truncate(text))}</FONT>`;
-  const parts = [];
-  if (r3.diff?.status === "changed" && r3.before && r3.after) {
-    const { before: o5, after: n3 } = r3;
-    const { changed } = r3.diff;
-    if (changed.type || changed.notNull) parts.push(escapeHtml2(`${typeOf(o5) || NONE} \u2192 ${typeOf(n3) || NONE}`));
-    else if (typeOf(n3)) parts.push(escapeHtml2(typeOf(n3)));
-    if (changed.default) parts.push(small(`DEFAULT ${o5.default ?? NONE} \u2192 ${n3.default ?? NONE}`));
-    else if (n3.default != null) parts.push(small(`DEFAULT ${n3.default}`));
-  } else {
-    const c4 = r3.after ?? r3.before;
-    if (typeOf(c4)) parts.push(escapeHtml2(typeOf(c4)));
-    if (c4.default != null) parts.push(small(`DEFAULT ${c4.default}`));
-  }
-  return parts.join(" ");
-}
-function truncate(text) {
-  return text.length > MAX_TEXT * 2 ? `${text.slice(0, MAX_TEXT * 2 - 3)}...` : text;
-}
-function font(html, color) {
-  if (!html || !color) return html;
-  return `<FONT COLOR="${color}">${html}</FONT>`;
-}
+var MIN_COLLAPSED = 2;
+var SCALE = 1.5;
+var PX_PER_PT = 4 / 3 * SCALE;
+var TEXT_SHRINK = 0.92;
+var FONT_FAMILY = "Liberation Sans";
+var GRAPHVIZ_LEVEL = {
+  ERROR: "error"
+};
+var GRAPHVIZ_STATUS = {
+  SUCCESS: "success"
+};
+var SVG_SIZE = /<svg[^>]*\swidth="([\d.]+)pt"[^>]*\sheight="([\d.]+)pt"/;
+var SVG_FONT_SIZE = /font-size="([\d.]+)"/g;
+var NON_ASCII2 = /[\u0080-\uffff]/g;
+var CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+var HTML_SPECIAL_CHAR = /[&<>"']/g;
+var HTML_ESCAPE = /* @__PURE__ */ new Map([
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&#39;"]
+]);
+var DOT_SPECIAL_CHAR = /[\\"]/g;
+var DOT_ESCAPE = /* @__PURE__ */ new Map([
+  ["\\", "\\\\"],
+  ['"', '\\"']
+]);
 
-// src/files.js
-import { createHash as createHash4 } from "node:crypto";
-
-// src/git.js
-import { execFile } from "node:child_process";
+// src/git/const.ts
 var OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
-function git(cwd, args2) {
-  return new Promise((resolve3, reject) => {
-    execFile("git", args2, { cwd, maxBuffer: 256 * 1024 * 1024, encoding: "utf8" }, (err2, stdout, stderr) => {
-      if (err2) {
-        err2.message = `git ${args2[0]} failed: ${String(stderr || err2.message).trim()}`;
-        reject(err2);
-      } else {
-        resolve3(stdout);
-      }
-    });
-  });
-}
-function assertObjectId(sha) {
-  if (!OBJECT_ID.test(sha)) throw new Error(`Not a commit SHA: ${sha}`);
-  return sha;
-}
-async function parents(cwd, commit) {
-  assertObjectId(commit);
-  const read = async () => {
-    try {
-      const line = (await git(cwd, ["rev-list", "--parents", "-n", "1", commit])).trim().split(/\s+/);
-      const list2 = line.slice(1).filter(Boolean);
-      for (const p5 of list2) await git(cwd, ["cat-file", "-e", `${p5}^{commit}`]);
-      return list2.length > 0 ? list2 : null;
-    } catch {
-      return null;
-    }
-  };
-  let list = await read();
-  if (!list) {
-    try {
-      await git(cwd, ["fetch", "--no-tags", "--no-recurse-submodules", "--depth=2", "origin", commit]);
-    } catch {
-    }
-    list = await read();
-  }
-  return (list ?? []).map(assertObjectId);
-}
+var MAX_BUFFER = 256 * 1024 * 1024;
+var GIT_OBJECT_TYPE = {
+  BLOB: "blob"
+};
+var GIT_FILE_MODE = {
+  SYMLINK: "120000"
+};
+var ORDER = {
+  NUMERIC: "numeric",
+  LEXICAL: "lexical"
+};
+var PATH_SEPARATOR = "/";
+var GLOB_CHAR = {
+  STAR: "*",
+  QUESTION: "?",
+  OPEN_BRACKET: "[",
+  CLOSE_BRACKET: "]",
+  OPEN_BRACE: "{",
+  CLOSE_BRACE: "}",
+  COMMA: ",",
+  SLASH: PATH_SEPARATOR
+};
+var BACKSLASH = /\\/g;
+var LEADING_DOT_SLASH = /^\.\//;
+var LEADING_SLASH = /^\//;
+var REGEXP_SPECIAL_CHAR = /[.+^$()|\\/]/g;
+var NEGATED_CLASS = /^!/;
+var DIGIT_OR_NON_DIGIT_RUN = /(\d+)|(\D+)/g;
+var STARTS_WITH_DIGIT = /^\d/;
 
-// src/files.js
-function globToRegExp(pattern) {
-  const p5 = pattern.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\//, "");
-  let re3 = "";
-  let i2 = 0;
-  let braces = 0;
-  while (i2 < p5.length) {
-    const ch = p5[i2];
-    if (ch === "*") {
-      if (p5[i2 + 1] === "*") {
-        const slash = p5[i2 + 2] === "/";
-        re3 += slash ? "(?:.*/)?" : ".*";
-        i2 += slash ? 3 : 2;
-      } else {
-        re3 += "[^/]*";
-        i2 += 1;
-      }
-    } else if (ch === "?") {
-      re3 += "[^/]";
-      i2 += 1;
-    } else if (ch === "[") {
-      const end = p5.indexOf("]", i2 + 1);
-      if (end < 0) {
-        re3 += "\\[";
-        i2 += 1;
-      } else {
-        const body3 = p5.slice(i2 + 1, end).replace(/^!/, "^").replace(/\\/g, "\\\\");
-        re3 += `[${body3}]`;
-        i2 = end + 1;
-      }
-    } else if (ch === "{") {
-      re3 += "(?:";
-      braces += 1;
-      i2 += 1;
-    } else if (ch === "}" && braces > 0) {
-      re3 += ")";
-      braces -= 1;
-      i2 += 1;
-    } else if (ch === "," && braces > 0) {
-      re3 += "|";
-      i2 += 1;
-    } else {
-      re3 += ch.replace(/[.+^$()|\\/]/g, "\\$&");
-      i2 += 1;
-    }
-  }
-  if (braces > 0) throw new Error(`Unbalanced "{" in pattern: ${pattern}`);
-  return new RegExp(`^${re3}$`);
-}
-function compareNumeric(a3, b4) {
-  const re3 = /(\d+)|(\D+)/g;
-  const pa = a3.match(re3) ?? [];
-  const pb = b4.match(re3) ?? [];
-  for (let i2 = 0; i2 < Math.min(pa.length, pb.length); i2++) {
-    const x8 = pa[i2];
-    const y6 = pb[i2];
-    if (x8 === y6) continue;
-    const dx = /^\d/.test(x8);
-    const dy = /^\d/.test(y6);
-    if (dx && dy) {
-      const nx = BigInt(x8);
-      const ny = BigInt(y6);
-      if (nx !== ny) return nx < ny ? -1 : 1;
-      if (x8.length !== y6.length) return x8.length < y6.length ? 1 : -1;
-      continue;
-    }
-    return x8 < y6 ? -1 : 1;
-  }
-  return pa.length - pb.length;
-}
-function orderFiles(files, order) {
-  const base = (p5) => p5.slice(p5.lastIndexOf("/") + 1);
-  const lexical = (a3, b4) => a3 < b4 ? -1 : a3 > b4 ? 1 : 0;
-  const cmp = order === "numeric" ? compareNumeric : lexical;
-  return [...files].sort((a3, b4) => cmp(base(a3.path), base(b4.path)) || lexical(a3.path, b4.path));
-}
-function selectFiles(all, { include: include2, exclude, order }) {
-  const inc = include2.map(globToRegExp);
-  const exc = exclude.map(globToRegExp);
-  const base = (p5) => p5.slice(p5.lastIndexOf("/") + 1);
-  const excluded = (p5) => exc.some((re3, i2) => re3.test(p5) || !exclude[i2].includes("/") && re3.test(base(p5)));
-  return orderFiles(
-    all.filter((f5) => inc.some((re3) => re3.test(f5.path)) && !excluded(f5.path)),
-    order
-  );
-}
-async function listFiles(cwd, commit) {
-  const out2 = await git(cwd, ["ls-tree", "-r", "-z", "--full-tree", assertObjectId(commit)]);
-  return out2.split("\0").filter(Boolean).map((line) => {
-    const tab = line.indexOf("	");
-    const [mode, type, sha] = line.slice(0, tab).split(" ");
-    return { mode, type, sha, path: line.slice(tab + 1) };
-  }).filter((e) => e.type === "blob" && e.mode !== "120000").map(({ path: path6, sha }) => ({ path: path6, sha }));
-}
-async function readFiles(cwd, files) {
-  const out2 = [];
-  for (const f5 of files) out2.push({ name: f5.path, sql: await git(cwd, ["cat-file", "blob", assertObjectId(f5.sha)]) });
-  return out2;
-}
-function fingerprint(parts) {
-  return createHash4("sha256").update(JSON.stringify(parts)).digest("hex");
-}
-function sameFiles(a3, b4) {
-  return a3.length === b4.length && a3.every((f5, i2) => f5.path === b4[i2].path && f5.sha === b4[i2].sha);
-}
-
-// src/marker.js
-var PREFIX = "er-diff-action";
-var ID = /^[A-Za-z0-9._-]{1,64}$/;
-var KEY = /^[0-9a-f]{64}$/;
-var DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-var STATES = ["ok", "nochange", "oversize", "error", "conflict"];
-var FORMAT = 9;
-function formatMarker({ id, key, state: state3, expires = null }) {
-  if (!ID.test(id)) throw new Error(`Invalid marker id: ${id}`);
-  if (key != null && !KEY.test(key)) throw new Error("Invalid key in marker");
-  if (!STATES.includes(state3)) throw new Error(`Invalid state in marker: ${state3}`);
-  if (expires != null && !DATE.test(expires)) throw new Error("Invalid expiry in marker");
-  const parts = [`id=${id}`, `format=${FORMAT}`];
-  if (key) parts.push(`key=${key}`);
-  parts.push(`state=${state3}`);
-  if (expires) parts.push(`expires=${expires}`);
-  return `<!-- ${PREFIX} ${parts.join(" ")} -->`;
-}
-function parseMarker(body3, id) {
-  if (!body3) return null;
-  for (const m7 of body3.matchAll(/<!-- er-diff-action ((?:[a-z-]+=[^\s=]+ ?){1,8})-->/g)) {
-    const fields = Object.fromEntries(
-      m7[1].trim().split(" ").map((kv) => kv.split("="))
-    );
-    if (fields.id !== id) continue;
-    const format = fields.format === void 0 ? 1 : Number(fields.format);
-    if (!Number.isInteger(format)) continue;
-    if (fields.key !== void 0 && !KEY.test(fields.key)) continue;
-    if (fields.expires !== void 0 && !DATE.test(fields.expires)) continue;
-    return {
-      id,
-      format,
-      key: fields.key ?? null,
-      state: STATES.includes(fields.state) ? fields.state : "ok",
-      expires: fields.expires ?? null
-    };
-  }
-  return null;
-}
-function isUpToDate(previous, key, now = /* @__PURE__ */ new Date()) {
-  if (previous == null || previous.format !== FORMAT || previous.key !== key) return false;
-  if (previous.state === "error" || previous.state === "conflict") return false;
-  return previous.expires == null || Date.parse(previous.expires) > now.getTime();
-}
-function expiryFrom(retentionDays, now = /* @__PURE__ */ new Date()) {
-  return new Date(now.getTime() + retentionDays * 864e5).toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-
-// src/renames.js
-function statements(sql) {
-  const out2 = [];
-  let cur = "";
-  let i2 = 0;
-  const n3 = sql.length;
-  while (i2 < n3) {
-    const ch = sql[i2];
-    if (ch === "-" && sql[i2 + 1] === "-") {
-      const end = sql.indexOf("\n", i2);
-      i2 = end < 0 ? n3 : end + 1;
-      cur += " ";
-    } else if (ch === "/" && sql[i2 + 1] === "*") {
-      const end = sql.indexOf("*/", i2 + 2);
-      i2 = end < 0 ? n3 : end + 2;
-      cur += " ";
-    } else if (ch === "'" || ch === '"' || ch === "`") {
-      const start2 = i2;
-      i2 += 1;
-      while (i2 < n3) {
-        if (sql[i2] === ch && sql[i2 + 1] === ch) i2 += 2;
-        else if (sql[i2] === ch) {
-          i2 += 1;
-          break;
-        } else i2 += 1;
-      }
-      cur += sql.slice(start2, i2);
-    } else if (ch === "[") {
-      const end = sql.indexOf("]", i2);
-      const stop2 = end < 0 ? n3 : end + 1;
-      cur += sql.slice(i2, stop2);
-      i2 = stop2;
-    } else if (ch === "$" && /^\$[A-Za-z_]*\$/.test(sql.slice(i2))) {
-      const tag = sql.slice(i2).match(/^\$[A-Za-z_]*\$/)[0];
-      const end = sql.indexOf(tag, i2 + tag.length);
-      i2 = end < 0 ? n3 : end + tag.length;
-      cur += " ";
-    } else if (ch === ";") {
-      if (cur.trim()) out2.push(cur.trim());
-      cur = "";
-      i2 += 1;
-    } else {
-      cur += ch;
-      i2 += 1;
-    }
-  }
-  if (cur.trim()) out2.push(cur.trim());
-  return out2;
-}
+// src/schema/const.ts
+var DIALECT = {
+  SQLITE: "sqlite",
+  POSTGRES: "postgres"
+};
+var ACTION = {
+  NO_ACTION: "NO ACTION",
+  RESTRICT: "RESTRICT",
+  CASCADE: "CASCADE",
+  SET_NULL: "SET NULL",
+  SET_DEFAULT: "SET DEFAULT"
+};
+var OTHER_KIND = {
+  VIEW: "view",
+  MATERIALIZED_VIEW: "materialized view",
+  TRIGGER: "trigger",
+  CHECK: "check constraint",
+  GENERATED_COLUMN: "generated column",
+  VIRTUAL_TABLE: "virtual table"
+};
+var SQL_CHAR = {
+  SINGLE_QUOTE: "'",
+  DOUBLE_QUOTE: '"',
+  BACKTICK: "`",
+  OPEN_BRACKET: "[",
+  CLOSE_BRACKET: "]",
+  OPEN_PAREN: "(",
+  CLOSE_PAREN: ")",
+  SEMICOLON: ";",
+  DASH: "-",
+  SLASH: "/",
+  STAR: "*",
+  DOLLAR: "$"
+};
+var IDENTIFIER_START = /[A-Za-z_]/;
+var IDENTIFIER_PART = /[A-Za-z0-9_$]/;
+var DOLLAR_TAG = /^\$[A-Za-z_]*\$/;
+var WHITESPACE = /\s/;
 var IDENT = String.raw`(?:"(?:[^"]|"")+"|\x60(?:[^\x60]|\x60\x60)+\x60|\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_$]*)`;
 var NAME = String.raw`(${IDENT}(?:\s*\.\s*${IDENT})?)`;
 var RENAME_TABLE = new RegExp(
   String.raw`^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${NAME}\s+RENAME\s+TO\s+${NAME}\s*$`,
   "i"
 );
-function identifier(raw, dialect) {
-  const parts = raw.split(/\s*\.\s*(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((p5) => {
-    if (/^".*"$/.test(p5)) return p5.slice(1, -1).replace(/""/g, '"');
-    if (/^`.*`$/.test(p5)) return p5.slice(1, -1).replace(/``/g, "`");
-    if (/^\[.*\]$/.test(p5)) return p5.slice(1, -1);
-    return dialect === "postgres" ? p5.toLowerCase() : p5;
+var QUALIFIED_NAME_SEPARATOR = /\s*\.\s*(?=(?:[^"]*"[^"]*")*[^"]*$)/;
+var DEFAULT_SCHEMAS = ["public", "main"];
+var SQL_TOKEN = {
+  LINE_COMMENT: "--",
+  BLOCK_COMMENT_START: "/*",
+  BLOCK_COMMENT_END: "*/"
+};
+var SQL_KEYWORD = {
+  CHECK: "CHECK"
+};
+var QUOTE_CHARS = /* @__PURE__ */ new Set([
+  SQL_CHAR.SINGLE_QUOTE,
+  SQL_CHAR.DOUBLE_QUOTE,
+  SQL_CHAR.BACKTICK
+]);
+var BALANCED_DEPTH = 0;
+var WHITESPACE_RUN = /\s+/g;
+var QUALIFIED_SEPARATOR = ".";
+var DOUBLE_QUOTED_NAME = /^".*"$/;
+var BACKTICK_QUOTED_NAME = /^`.*`$/;
+var BRACKET_QUOTED_NAME = /^\[.*\]$/;
+var SQLITE_INDEX_WHERE = /\bWHERE\b([\s\S]*)$/i;
+var TRAILING_SEMICOLON = /;$/;
+var STRING_LITERAL = /('(?:[^']|'')*')/;
+var PAREN_PADDING = /\s*([(),])\s*/g;
+var SQLITE_TABLE_TYPE = {
+  TABLE: "table",
+  VIRTUAL: "virtual"
+};
+var SQLITE_OBJECT_TYPE = {
+  VIEW: "view",
+  TRIGGER: "trigger"
+};
+var SQLITE_HIDDEN = {
+  NORMAL: 0,
+  VIRTUAL_GENERATED: 2,
+  STORED_GENERATED: 3
+};
+var SQLITE_INDEX_ORIGIN = {
+  PRIMARY_KEY: "pk"
+};
+var SQLITE_FLAG_ON = 1;
+var SQLITE_ROWID_TYPE = "INTEGER";
+var SINGLE_COLUMN_KEY = 1;
+var FIRST_SEQUENCE = 0;
+var PG_SYSTEM_SCHEMAS = "('pg_catalog', 'information_schema', 'pg_toast')";
+var PG_SCHEMA = {
+  PUBLIC: "public"
+};
+var PG_RELATION_TYPE = {
+  BASE_TABLE: "BASE TABLE",
+  VIEW: "VIEW"
+};
+var PG_RELKIND = {
+  MATERIALIZED_VIEW: "m"
+};
+var PG_CONSTRAINT_TYPE = {
+  PRIMARY_KEY: "p",
+  FOREIGN_KEY: "f",
+  CHECK: "c"
+};
+var PG_ACTION_CODE = {
+  a: ACTION.NO_ACTION,
+  r: ACTION.RESTRICT,
+  c: ACTION.CASCADE,
+  n: ACTION.SET_NULL,
+  d: ACTION.SET_DEFAULT
+};
+var PG_EXPRESSION_ATTNUM = 0;
+var PG_QUOTED = String.raw`(?:"(?:[^"]|"")*"|[^\s."]+)`;
+var PG_INDEX_NAMES = new RegExp(
+  String.raw`^CREATE (UNIQUE )?INDEX ${PG_QUOTED} ON (?:ONLY )?${PG_QUOTED}(?:\.${PG_QUOTED})? `
+);
+var PG_INDEX_USING = / USING \w+ \(/;
+var PG_INDEX_WHERE = / WHERE \(?([\s\S]*?)\)?$/;
+
+// src/action/inputs.ts
+var readInputs = () => {
+  const include2 = readList("migrations");
+  if (include2.length === 0) {
+    throw new Error("migrations must list at least one file pattern, e.g. db/migrations/*.sql");
+  }
+  const id = getInput("id") || INPUT_DEFAULT.ID;
+  if (!MARKER_ID.test(id)) {
+    throw new Error('id may only contain letters, digits, ".", "_" and "-".');
+  }
+  return {
+    dialect: readChoice("dialect", DIALECT, DIALECT.SQLITE),
+    include: include2,
+    exclude: readList("exclude"),
+    order: readChoice("order", ORDER, ORDER.NUMERIC),
+    scope: readChoice("scope", SCOPE, SCOPE.RELATED),
+    maxTables: readPositive("max-tables", INPUT_DEFAULT.MAX_TABLES),
+    maxPixels: readPositive("max-pixels", INPUT_DEFAULT.MAX_PIXELS),
+    retentionDays: readPositive("retention-days", INPUT_DEFAULT.RETENTION_DAYS),
+    edgeStyle: readChoice("edge-style", EDGE_STYLE, EDGE_STYLE.ORTHO),
+    direction: readChoice("direction", DIRECTION, DIRECTION.VERTICAL),
+    collapse: readChoice("collapse-columns", BOOLEAN_INPUT, BOOLEAN_INPUT.TRUE) === BOOLEAN_INPUT.TRUE,
+    id,
+    token: getInput("github-token", { required: true })
+  };
+};
+var readChoice = (name2, choices, fallback) => {
+  const value = getInput(name2) || fallback;
+  const choice = Object.values(choices).find((candidate) => candidate === value);
+  if (choice === void 0) {
+    throw new Error(`${name2} must be one of ${Object.values(choices).join(", ")} (got "${value}").`);
+  }
+  return choice;
+};
+var readPositive = (name2, fallback) => {
+  const value = getInput(name2) || fallback;
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < 1) {
+    throw new Error(`${name2} must be a positive integer (got "${value}").`);
+  }
+  return number;
+};
+var readList = (name2) => getMultilineInput(name2).flatMap((line) => line.split(",")).map((item) => item.trim()).filter(Boolean);
+
+// src/comment/body.ts
+var buildChangesBody = ({
+  marker: marker2,
+  dialect,
+  patterns,
+  diff,
+  risks,
+  imageUrl,
+  omittedReason,
+  expires,
+  baseSha,
+  headSha,
+  runUrl,
+  maxLength = MAX_BODY
+}) => {
+  const tables = [...diff.tables.values()];
+  const countOf = (status) => tables.filter((table) => table.status === status).length;
+  const others = diff.others.added.length + diff.others.removed.length + diff.others.changed.length;
+  const head = [
+    marker2,
+    HEADING,
+    "",
+    `${dialect} migrations ${patterns.map((p5) => `\`${escapeCode(p5)}\``).join(", ")}, base \`${baseSha.slice(0, SHORT_SHA_LENGTH)}\` \u2192 merge \`${headSha.slice(0, SHORT_SHA_LENGTH)}\`: ${countOf(STATUS.ADDED)} table(s) added, ${countOf(STATUS.REMOVED)} removed, ${countOf(STATUS.CHANGED)} changed` + (others > 0 ? `, ${others} other object(s) changed.` : "."),
+    ""
+  ];
+  const image = [...describeImage(imageUrl, omittedReason, expires), ""];
+  const tail = [
+    `<sub>Made by er-diff-action in [this workflow run](${runUrl}). The image is a workflow artifact, visible to people who can read this repository.</sub>`
+  ];
+  const changes = [
+    ...tables.flatMap(
+      (table) => table.notes.map((note) => `${escapeMarkdown(table.name)}: ${escapeMarkdown(note)}`)
+    ),
+    ...describeOthers(diff.others.added, STATUS.ADDED),
+    ...describeOthers(diff.others.removed, STATUS.REMOVED),
+    ...describeOthers(diff.others.changed, STATUS.CHANGED)
+  ];
+  const fixed = [...head, ...image, ...tail].join("\n").length + BODY_SLACK;
+  let budget = maxLength - fixed;
+  const riskLines = [];
+  if (risks.length > 0) {
+    const fitted = fitList(
+      risks.map((risk) => escapeMarkdown(risk.text)),
+      Math.max(0, Math.floor(budget * RISK_SHARE))
+    );
+    riskLines.push("**Changes to review**", "", ...fitted.lines, "");
+    budget -= fitted.used + RISK_OVERHEAD;
+  }
+  const changeLines = [];
+  if (changes.length > 0) {
+    const fitted = fitList(changes, Math.max(0, budget));
+    changeLines.push(
+      `<details><summary>All changes (${changes.length})</summary>`,
+      "",
+      ...fitted.lines,
+      "",
+      "</details>",
+      ""
+    );
+  }
+  return `${[...head, ...riskLines, ...image, ...changeLines, ...tail].join("\n")}
+`;
+};
+var buildNoChangesBody = (marker2) => `${marker2}
+${HEADING}
+
+No schema changes.
+`;
+var buildConflictBody = (marker2) => `${marker2}
+${HEADING}
+
+Resolve conflicts to see the schema diff.
+`;
+var buildErrorBody = ({ marker: marker2, side, sha, file, error: error2 }) => {
+  const detail = error2.length > MAX_ERROR_DETAIL ? `${error2.slice(0, MAX_ERROR_DETAIL)}...` : error2;
+  return `${marker2}
+${HEADING}
+
+The migrations of the ${side} (\`${sha.slice(0, SHORT_SHA_LENGTH)}\`) could not be applied. \`${escapeCode(file)}\` failed:
+
+<pre>${escapeHtml(detail)}</pre>
+
+Fix the migration and push again.
+`;
+};
+var describeImage = (imageUrl, omittedReason, expires) => {
+  if (imageUrl) {
+    return [
+      `**[ER diagram](${imageUrl})**: removed in red, added in green, changed columns in yellow. A relationship that now points at another table is drawn twice (old: dashed red, new: green); one that changed between the same two tables is one yellow line. What changed is written under the referencing table.`,
+      ...expires ? [
+        "",
+        `Image available until ${expires.slice(0, DATE_LENGTH)} (UTC). After that, push again or re-run the workflow to regenerate it.`
+      ] : []
+    ];
+  }
+  return omittedReason ? [`The diagram was left out: ${escapeMarkdown(omittedReason)}`] : [];
+};
+var describeOthers = (objects, verb) => objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`));
+var fitList = (items, budget) => {
+  const lines = [];
+  let used = 0;
+  for (const [i2, item] of items.entries()) {
+    const line = `- ${item}`;
+    const rest = items.length - i2 - 1;
+    const reserve = rest > 0 ? `- and ${items.length} more`.length + 1 : 0;
+    if (used + line.length + 1 + reserve > budget) {
+      const more = `- and ${items.length - i2} more`;
+      lines.push(more);
+      return { lines, used: used + more.length + 1 };
+    }
+    lines.push(line);
+    used += line.length + 1;
+  }
+  return { lines, used };
+};
+var escapeMarkdown = (text) => text.replace(MARKDOWN_SPECIAL_CHAR, "\\$1").replace(AMPERSAND, "&amp;").replace(LESS_THAN, "&lt;").replace(GREATER_THAN, "&gt;").replace(DOUBLE_QUOTE, "&quot;").replace(AT_SIGN, "&#64;").replace(LINE_BREAKS, " ");
+var escapeHtml = (text) => text.replace(AMPERSAND, "&amp;").replace(LESS_THAN, "&lt;").replace(GREATER_THAN, "&gt;").replace(AT_SIGN, "&#64;");
+var escapeCode = (text) => text.replace(BACKTICK, "'").replace(LINE_BREAKS, " ");
+
+// src/comment/marker.ts
+var formatMarker = ({ id, key, state: state3, expires = null }) => {
+  if (!MARKER_ID.test(id)) {
+    throw new Error(`Invalid marker id: ${id}`);
+  }
+  if (key != null && !MARKER_KEY.test(key)) {
+    throw new Error("Invalid key in marker");
+  }
+  if (!isState(state3)) {
+    throw new Error(`Invalid state in marker: ${state3}`);
+  }
+  if (expires != null && !MARKER_DATE.test(expires)) {
+    throw new Error("Invalid expiry in marker");
+  }
+  const fields = [
+    `id=${id}`,
+    `format=${FORMAT}`,
+    ...key ? [`key=${key}`] : [],
+    `state=${state3}`,
+    ...expires ? [`expires=${expires}`] : []
+  ];
+  return `<!-- ${MARKER_PREFIX} ${fields.join(" ")} -->`;
+};
+var parseMarker = (body3, id) => {
+  if (!body3) {
+    return null;
+  }
+  for (const match of body3.matchAll(MARKER_COMMENT)) {
+    const fields = Object.fromEntries(
+      (match[1] ?? "").trim().split(" ").map((pair) => {
+        const [name2, value] = pair.split("=");
+        return [name2, value];
+      })
+    );
+    if (fields.id !== id) {
+      continue;
+    }
+    const format = fields.format === void 0 ? LEGACY_FORMAT : Number(fields.format);
+    if (!Number.isInteger(format)) {
+      continue;
+    }
+    if (fields.key !== void 0 && !MARKER_KEY.test(fields.key)) {
+      continue;
+    }
+    if (fields.expires !== void 0 && !MARKER_DATE.test(fields.expires)) {
+      continue;
+    }
+    return {
+      id,
+      format,
+      key: fields.key ?? null,
+      state: isState(fields.state) ? fields.state : STATE.OK,
+      expires: fields.expires ?? null
+    };
+  }
+  return null;
+};
+var isUpToDate = (previous, key, now = /* @__PURE__ */ new Date()) => {
+  if (previous == null || previous.format !== FORMAT || previous.key !== key) {
+    return false;
+  }
+  if (previous.state === STATE.ERROR || previous.state === STATE.CONFLICT) {
+    return false;
+  }
+  return previous.expires == null || Date.parse(previous.expires) > now.getTime();
+};
+var buildExpiry = (retentionDays, now = /* @__PURE__ */ new Date()) => new Date(now.getTime() + retentionDays * MILLISECONDS_PER_DAY).toISOString().replace(MILLISECONDS, "Z");
+var isState = (value) => Object.values(STATE).some((state3) => state3 === value);
+
+// src/schema/name.ts
+var isCaseSensitive = false;
+var useDialect = (dialect) => {
+  isCaseSensitive = dialect === DIALECT.POSTGRES;
+};
+var nameKey = (name2) => isCaseSensitive ? name2 : name2.toLowerCase();
+var isSameName = (a3, b4) => nameKey(a3) === nameKey(b4);
+var findTable = (tables, name2) => tables.get(name2) ?? [...tables.values()].find((t2) => isSameName(t2.name, name2));
+var isSameSet = (a3, b4) => {
+  if (a3.length !== b4.length) {
+    return false;
+  }
+  const keys = new Set(a3.map(nameKey));
+  return b4.every((x8) => keys.has(nameKey(x8)));
+};
+var compareNames = (a3, b4) => {
+  if (a3 < b4) {
+    return -1;
+  }
+  return a3 > b4 ? 1 : 0;
+};
+
+// src/diff/cardinality.ts
+var deriveRelationEnds = (table, fk) => {
+  const isRequired = fk.columns.every((name2) => {
+    const column = table.columns.find((c4) => isSameName(c4.name, name2));
+    return column ? column.notNull || column.pk > 0 : false;
   });
-  if (parts.length === 2 && (parts[0] === "public" || parts[0] === "main")) return parts[1];
-  return parts.join(".");
+  const referencing = new Set(fk.columns.map(nameKey));
+  const isUnique = table.uniques.some(
+    (set) => set.length > 0 && set.every((name2) => referencing.has(nameKey(name2)))
+  );
+  return {
+    parent: isRequired ? CARDINALITY.ONE : CARDINALITY.ZERO_OR_ONE,
+    child: isUnique ? CARDINALITY.ZERO_OR_ONE : CARDINALITY.ZERO_OR_MORE
+  };
+};
+
+// src/diff/keys.ts
+var buildKeyLabels = (table) => {
+  const primaryKeyMarks = table.columns.filter((c4) => c4.pk > 0).map((c4) => ({ column: c4.name, label: KEY_LABEL.PRIMARY_KEY }));
+  const foreignKeys = labelGroups(KEY_LABEL.FOREIGN_KEY, table.foreignKeys, (fk) => fk.columns);
+  const uniques = labelGroups(
+    KEY_LABEL.UNIQUE,
+    table.indexes.filter((i2) => i2.unique),
+    (idx) => idx.columns ?? []
+  );
+  const ordinaries = labelGroups(
+    KEY_LABEL.INDEX,
+    table.indexes.filter((i2) => !i2.unique),
+    (idx) => idx.columns ?? []
+  );
+  const indexGroups = [...uniques, ...ordinaries].map((group) => ({
+    ...group,
+    label: group.item.partial ? `${group.label}${PARTIAL_MARK}` : group.label
+  }));
+  const marks = [...primaryKeyMarks, ...[...foreignKeys, ...indexGroups].flatMap(listMarks)];
+  const labelByIndex = new Map(indexGroups.map((group) => [group.item, group.label]));
+  return {
+    columns: new Map(
+      table.columns.map((c4) => [
+        nameKey(c4.name),
+        [...new Set(marks.filter((m7) => isSameName(m7.column, c4.name)).map((m7) => m7.label))]
+      ])
+    ),
+    foreignKeys: foreignKeys.map((group) => group.label),
+    indexes: table.indexes.flatMap((idx) => labelByIndex.get(idx) ?? [])
+  };
+};
+var buildKeySignature = (table, column) => {
+  const toSet = (names) => names.map(nameKey).sort().join(",");
+  const parts = [
+    ...column.pk > 0 ? [KEY_LABEL.PRIMARY_KEY] : [],
+    ...table.foreignKeys.filter((fk) => fk.columns.some((c4) => isSameName(c4, column.name))).map((fk) => `${KEY_LABEL.FOREIGN_KEY}(${toSet(fk.columns)})`),
+    ...table.indexes.flatMap(
+      (idx) => idx.unique && idx.columns?.some((c4) => isSameName(c4, column.name)) ? [`${KEY_LABEL.UNIQUE}${idx.partial ? PARTIAL_MARK : ""}(${toSet(idx.columns)})`] : []
+    )
+  ];
+  return parts.sort().join(" ");
+};
+var labelGroups = (prefix2, items, listColumns) => {
+  const isNumbered = items.length > 1 || items.some((item) => listColumns(item).length > 1);
+  return items.map((item, i2) => ({
+    item,
+    columns: listColumns(item),
+    label: isNumbered ? `${prefix2}${i2 + 1}` : prefix2
+  }));
+};
+var listMarks = (group) => group.columns.map((column) => ({ column, label: group.label }));
+
+// src/diagram/dot.ts
+var buildDot = ({
+  before,
+  after,
+  diff,
+  selected,
+  title,
+  edgeStyle,
+  direction,
+  collapse,
+  lineLabels = false
+}) => {
+  useDialect(after.dialect);
+  const nodes = buildNodes(before, after, diff.tables, selected, collapse);
+  const nodeList = [...nodes.values()];
+  const options = {
+    isOrtho: edgeStyle === EDGE_STYLE.ORTHO,
+    isVertical: direction === DIRECTION.VERTICAL,
+    hasLineLabels: lineLabels
+  };
+  const plans = nodeList.flatMap((node) => planEdges(node, before, after));
+  const unchanged = plans.filter((plan) => plan.status === void 0);
+  const changed = plans.filter((plan) => plan.status !== void 0);
+  const lines = [
+    "digraph er {",
+    `  graph [rankdir=${RANKDIR[direction]}, splines=${SPLINES[edgeStyle]}, outputorder=edgesfirst, forcelabels=true, nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, label="${escapeDotString(title)}"];`,
+    `  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`,
+    `  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2, fontname="${FONT}"];`,
+    ...nodeList.map((node) => `  ${node.id} [label=<${drawTable(node)}>];`),
+    ...nodes.size === 0 ? [
+      `  empty [shape=box, style="rounded,dashed", color="${MUTED.border}", label="(no tables)"];`
+    ] : [],
+    ...[...unchanged, ...changed].flatMap((plan) => drawEdge(plan, nodes, options) ?? []),
+    "}"
+  ];
+  return `${lines.join("\n")}
+`;
+};
+var escapeDotString = (text) => text.replace(DOT_SPECIAL_CHAR, (char) => DOT_ESCAPE.get(char) ?? char).replace(CONTROL_CHARS, " ");
+var buildNodes = (before, after, tableDiffs, selected, collapse) => {
+  const nameByKey = new Map(
+    [before, after].flatMap((schema) => [...schema.tables.values()]).filter((table) => selected.has(nameKey(table.name))).map((table) => [nameKey(table.name), table.name])
+  );
+  const sorted = [...nameByKey].sort(([a3], [b4]) => compareNames(a3, b4));
+  return new Map(
+    sorted.flatMap(([key, name2], i2) => {
+      const tableBefore = findTable(before.tables, name2);
+      const tableAfter = findTable(after.tables, name2);
+      const table = tableAfter ?? tableBefore;
+      if (!table) {
+        return [];
+      }
+      const diff = tableDiffs.get(key);
+      const labelsBefore = tableBefore ? buildKeyLabels(tableBefore) : null;
+      const labelsAfter = tableAfter ? buildKeyLabels(tableAfter) : null;
+      const rows = mergeColumns(tableBefore, tableAfter, table, diff);
+      return [
+        [
+          key,
+          {
+            table,
+            before: tableBefore,
+            after: tableAfter,
+            diff,
+            rows,
+            visible: listVisibleRows(rows, labelsBefore, labelsAfter, collapse),
+            labelsBefore,
+            labelsAfter,
+            id: `t${i2}`,
+            lineLabelCount: 0
+          }
+        ]
+      ];
+    })
+  );
+};
+var mergeColumns = (before, after, table, tableDiff) => {
+  const findColumn = (version3, name2) => version3?.columns.find((column) => isSameName(column.name, name2)) ?? null;
+  const diffOf = (name2) => tableDiff?.columns.get(nameKey(name2));
+  const rows = table.columns.map(
+    (column) => ({
+      name: column.name,
+      current: column,
+      diff: diffOf(column.name),
+      before: findColumn(before, column.name),
+      after: findColumn(after, column.name)
+    })
+  );
+  if (!before || !after) {
+    return rows;
+  }
+  return before.columns.reduce(
+    (merged, column) => {
+      const index = merged.rows.findIndex((row) => isSameName(row.name, column.name));
+      if (index >= 0) {
+        return { rows: merged.rows, previous: index };
+      }
+      const removed = {
+        name: column.name,
+        current: column,
+        diff: diffOf(column.name),
+        before: column,
+        after: null
+      };
+      return {
+        rows: merged.rows.toSpliced(merged.previous + 1, 0, removed),
+        previous: merged.previous + 1
+      };
+    },
+    { rows, previous: -1 }
+  ).rows;
+};
+var listVisibleRows = (rows, labelsBefore, labelsAfter, collapse) => {
+  const all = new Set(rows.map((_4, i2) => i2));
+  if (!collapse || rows.length <= COLLAPSE_ABOVE) {
+    return all;
+  }
+  const isKey = (labels) => (labels ?? []).some((label) => !label.startsWith(KEY_LABEL.INDEX));
+  const keep = new Set(
+    rows.flatMap((row, i2) => {
+      const key = nameKey(row.name);
+      const isShown = row.diff || isKey(labelsBefore?.columns.get(key)) || isKey(labelsAfter?.columns.get(key));
+      return isShown ? [i2] : [];
+    })
+  );
+  return rows.length - keep.size >= MIN_COLLAPSED ? keep : all;
+};
+var planEdges = (child, before, after) => [
+  ...child.before ? planRemovedEdges(child, child.before, before) : [],
+  ...child.after ? planCurrentEdges(child, child.after, after) : []
+];
+var planRemovedEdges = (child, table, schema) => (child.diff?.relations.removed ?? []).map(
+  (fk) => ({ child, schema, table, fk, status: STATUS.REMOVED, what: [] })
+);
+var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
+  const change = child.diff?.relations.changed.find((relation) => relation.after === fk);
+  if (change) {
+    return { child, schema, table, fk, status: STATUS.CHANGED, what: change.what };
+  }
+  const isAdded = child.diff?.relations.added.includes(fk);
+  return { child, schema, table, fk, status: isAdded ? STATUS.ADDED : void 0, what: [] };
+});
+var drawEdge = ({ child, schema, table, fk, status, what }, nodes, { isOrtho, isVertical, hasLineLabels }) => {
+  const parentTable = findTable(schema.tables, fk.refTable);
+  const parent = parentTable && nodes.get(nameKey(parentTable.name));
+  if (!parent) {
+    return null;
+  }
+  const ends = deriveRelationEnds(table, fk);
+  const isRowToRow = !isOrtho && !isVertical;
+  const from = isRowToRow ? `${child.id}${drawPort(child, fk.columns[0], PORT_SIDE.EAST)}` : child.id;
+  const to = isRowToRow ? `${parent.id}${drawPort(parent, fk.refColumns[0], PORT_SIDE.WEST)}` : parent.id;
+  const tail = `arrowtail=${SYMBOL[ends.child]}`;
+  const head = `arrowhead=${SYMBOL[ends.parent]}`;
+  if (!status) {
+    return `  ${from} -> ${to} [${tail}, ${head}];`;
+  }
+  const color = COLORS[status].line;
+  const style = [
+    `color="${color}"`,
+    "penwidth=2.2",
+    ...status === STATUS.REMOVED ? ["style=dashed"] : []
+  ].join(", ");
+  if (!hasLineLabels) {
+    return `  ${from} -> ${to} [${tail}, ${head}, ${style}];`;
+  }
+  const label = `${child.id}_${status.charAt(0)}${child.lineLabelCount}`;
+  child.lineLabelCount += 1;
+  const details = status === STATUS.CHANGED ? what : listActions(fk);
+  return [
+    `  ${label} [shape=plain, label=<${drawEdgeLabel(fk, color, details)}>];`,
+    `  ${from} -> ${label} [${tail}, arrowhead=none, ${style}];`,
+    `  ${label} -> ${to} [arrowtail=none, ${head}, ${style}];`
+  ].join("\n");
+};
+var drawPort = (node, column, side) => {
+  const index = node.rows.findIndex((row) => isSameName(row.name, column ?? ""));
+  return index >= 0 && node.visible.has(index) ? `:"c${index}${side}":${side}` : "";
+};
+var drawEdgeLabel = (fk, color, details) => {
+  const text = [`${fk.columns.join(", ")} \u2192 ${fk.refTable}`, ...details].map((line) => escapeHtml2(truncate(line))).join("<BR/>");
+  return `<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white"><TR><TD><FONT POINT-SIZE="9" COLOR="${color}">${text}</FONT></TD></TR></TABLE>`;
+};
+var escapeHtml2 = (text) => {
+  const wide = (text.match(NON_ASCII2) ?? []).length;
+  return text.replace(HTML_SPECIAL_CHAR, (char) => HTML_ESCAPE.get(char) ?? char).replace(CONTROL_CHARS, " ") + " ".repeat(wide);
+};
+var truncate = (text) => text.length > MAX_TEXT_LENGTH ? `${text.slice(0, MAX_TEXT_LENGTH - ELLIPSIS.length)}${ELLIPSIS}` : text;
+var listActions = (fk) => [
+  ...fk.onDelete === ACTION.NO_ACTION ? [] : [`ON DELETE ${fk.onDelete}`],
+  ...fk.onUpdate === ACTION.NO_ACTION ? [] : [`ON UPDATE ${fk.onUpdate}`]
+];
+var drawTable = (node) => {
+  const { table, diff, rows, visible } = node;
+  const tableStatus = diff?.status === STATUS.ADDED || diff?.status === STATUS.REMOVED ? diff.status : void 0;
+  const headStatus = tableStatus ?? (diff?.renamedFrom ? STATUS.CHANGED : void 0);
+  const header = headStatus ? COLORS[headStatus].fill : diff ? HEADER : MUTED.header;
+  const border = tableStatus ? COLORS[tableStatus].line : diff ? BORDER : MUTED.border;
+  const mark = headStatus ? `${COLORS[headStatus].mark} ` : "";
+  const title = diff?.renamedFrom ? `${diff.renamedFrom} \u2192 ${table.name}` : table.name;
+  const hidden = rows.length - visible.size;
+  const lines = [
+    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeHtml2(mark + title)}</B>`, diff ? TEXT : void 0)}</TD></TR>`,
+    ...rows.flatMap((row, i2) => visible.has(i2) ? [drawRow(node, row, i2)] : []),
+    ...hidden > 0 ? [
+      `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="9"><I>+${hidden} unchanged column${hidden > 1 ? "s" : ""}</I></FONT></TD></TR>`
+    ] : [],
+    ...drawFooter(node)
+  ];
+  return `<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="white" COLOR="${border}">` + lines.join("") + "</TABLE>";
+};
+var drawRow = ({ labelsBefore, labelsAfter }, row, i2) => {
+  const status = row.diff?.status;
+  const color = status ? TEXT : void 0;
+  const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
+  const joinLabels = (labels) => (labels?.columns.get(nameKey(row.name)) ?? []).join(" ");
+  const keysBefore = row.before ? joinLabels(labelsBefore) : "";
+  const keysAfter = row.after ? joinLabels(labelsAfter) : "";
+  const keys = row.diff?.changed.keys && keysBefore !== keysAfter ? `${keysBefore || EMPTY_MARK} \u2192 ${keysAfter || EMPTY_MARK}` : row.after ? keysAfter : keysBefore;
+  const name2 = row.current.pk > 0 ? `<B>${escapeHtml2(row.name)}</B>` : escapeHtml2(row.name);
+  return `<TR><TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${drawFont(escapeHtml2(status ? COLORS[status].mark : ""), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(escapeHtml2(keys), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(name2, color)}</TD><TD${background} ALIGN="LEFT" PORT="c${i2}e">${drawFont(describeAttributes(row), color)}</TD></TR>`;
+};
+var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
+  const tableStatus = diff?.status;
+  const removedForeignKeys = (diff?.relations.removed ?? []).flatMap((fk) => {
+    if (tableStatus === STATUS.REMOVED && listActions(fk).length === 0) {
+      return [];
+    }
+    const name2 = pickLabel(labelsBefore?.foreignKeys, before?.foreignKeys, fk);
+    return [
+      drawFooterRow([`${name2} \u2192 ${fk.refTable}`, ...listActions(fk)].join(" "), STATUS.REMOVED)
+    ];
+  });
+  const currentForeignKeys = (after?.foreignKeys ?? []).flatMap((fk) => {
+    const name2 = `${pickLabel(labelsAfter?.foreignKeys, after?.foreignKeys, fk)} \u2192 ${fk.refTable}`;
+    const change = diff?.relations.changed.find((relation) => relation.after === fk);
+    if (change) {
+      return [drawFooterRow(`${name2}: ${change.what.join("; ")}`, STATUS.CHANGED)];
+    }
+    const hasActions = listActions(fk).length > 0;
+    if (diff?.relations.added.includes(fk)) {
+      return tableStatus !== STATUS.ADDED || hasActions ? [drawFooterRow([name2, ...listActions(fk)].join(" "), STATUS.ADDED)] : [];
+    }
+    return hasActions ? [drawFooterRow([name2, ...listActions(fk)].join(" "), void 0)] : [];
+  });
+  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).map((index) => {
+    const name2 = pickLabel(labelsBefore?.indexes, before?.indexes, index);
+    return drawFooterRow(`${name2} ${describeKeys(index)}`, STATUS.REMOVED);
+  });
+  const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
+    const text = `${pickLabel(labelsAfter?.indexes, after?.indexes, index)} ${describeKeys(index)}`;
+    if (diff?.indexes.added.includes(index)) {
+      return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(text, STATUS.ADDED)];
+    }
+    return index.partial || !index.columns ? [drawFooterRow(text, void 0)] : [];
+  });
+  return [...removedForeignKeys, ...currentForeignKeys, ...removedIndexes, ...currentIndexes];
+};
+var pickLabel = (labels, items, item) => labels?.[items?.indexOf(item) ?? -1] ?? "";
+var drawFooterRow = (text, status) => {
+  const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
+  const mark = status ? `${COLORS[status].mark} ` : "";
+  return `<TR><TD COLSPAN="4"${background} ALIGN="LEFT">${drawFont(drawSmall(mark + text), status ? TEXT : void 0)}</TD></TR>`;
+};
+var describeKeys = (index) => `(${index.keys})${index.where ? ` WHERE ${index.where}` : ""}`;
+var describeAttributes = ({ diff, before, after, current }) => {
+  if (diff?.status !== STATUS.CHANGED || !before || !after) {
+    return [...describeType(current), ...describeDefault(current)].join(" ");
+  }
+  const { changed } = diff;
+  const typePart = changed.type || changed.notNull ? [escapeHtml2(`${toTypeText(before) || EMPTY_MARK} \u2192 ${toTypeText(after) || EMPTY_MARK}`)] : describeType(after);
+  const defaultPart = changed.default ? [drawSmall(`DEFAULT ${before.default ?? EMPTY_MARK} \u2192 ${after.default ?? EMPTY_MARK}`)] : describeDefault(after);
+  return [...typePart, ...defaultPart].join(" ");
+};
+var toTypeText = (column) => `${column.type}${column.notNull ? "" : "?"}`;
+var describeType = (column) => toTypeText(column) ? [escapeHtml2(toTypeText(column))] : [];
+var describeDefault = (column) => column.default === null ? [] : [drawSmall(`DEFAULT ${column.default}`)];
+var drawSmall = (text) => `<FONT POINT-SIZE="9">${escapeHtml2(truncate(text))}</FONT>`;
+var drawFont = (html, color) => !html || !color ? html : `<FONT COLOR="${color}">${html}</FONT>`;
+
+// src/diagram/render.ts
+import { readFile } from "node:fs/promises";
+
+// node_modules/.pnpm/@resvg+resvg-wasm@2.6.2/node_modules/@resvg/resvg-wasm/index.mjs
+var wasm;
+var heap = new Array(128).fill(void 0);
+heap.push(void 0, null, true, false);
+var heap_next = heap.length;
+function addHeapObject(obj) {
+  if (heap_next === heap.length)
+    heap.push(heap.length + 1);
+  const idx = heap_next;
+  heap_next = heap[idx];
+  heap[idx] = obj;
+  return idx;
 }
-function findRenames(files, dialect) {
-  useDialect(dialect);
-  const chains = [];
-  for (const file of files) {
-    for (const stmt of statements(file.sql)) {
-      const m7 = stmt.replace(/\s+/g, " ").match(RENAME_TABLE);
-      if (!m7) continue;
-      const from = identifier(m7[1], dialect);
-      let to = identifier(m7[2], dialect);
-      if (dialect === "postgres" && from.includes(".") && !to.includes(".")) to = `${from.split(".")[0]}.${to}`;
-      const chain = chains.find((c4) => eqName(c4.to, from));
-      if (chain) chain.to = to;
-      else chains.push({ from, to });
+function getObject(idx) {
+  return heap[idx];
+}
+function dropObject(idx) {
+  if (idx < 132)
+    return;
+  heap[idx] = heap_next;
+  heap_next = idx;
+}
+function takeObject(idx) {
+  const ret = getObject(idx);
+  dropObject(idx);
+  return ret;
+}
+var WASM_VECTOR_LEN = 0;
+var cachedUint8Memory0 = null;
+function getUint8Memory0() {
+  if (cachedUint8Memory0 === null || cachedUint8Memory0.byteLength === 0) {
+    cachedUint8Memory0 = new Uint8Array(wasm.memory.buffer);
+  }
+  return cachedUint8Memory0;
+}
+var cachedTextEncoder = typeof TextEncoder !== "undefined" ? new TextEncoder("utf-8") : { encode: () => {
+  throw Error("TextEncoder not available");
+} };
+var encodeString = typeof cachedTextEncoder.encodeInto === "function" ? function(arg2, view) {
+  return cachedTextEncoder.encodeInto(arg2, view);
+} : function(arg2, view) {
+  const buf = cachedTextEncoder.encode(arg2);
+  view.set(buf);
+  return {
+    read: arg2.length,
+    written: buf.length
+  };
+};
+function passStringToWasm0(arg2, malloc, realloc) {
+  if (realloc === void 0) {
+    const buf = cachedTextEncoder.encode(arg2);
+    const ptr2 = malloc(buf.length, 1) >>> 0;
+    getUint8Memory0().subarray(ptr2, ptr2 + buf.length).set(buf);
+    WASM_VECTOR_LEN = buf.length;
+    return ptr2;
+  }
+  let len = arg2.length;
+  let ptr = malloc(len, 1) >>> 0;
+  const mem = getUint8Memory0();
+  let offset = 0;
+  for (; offset < len; offset++) {
+    const code = arg2.charCodeAt(offset);
+    if (code > 127)
+      break;
+    mem[ptr + offset] = code;
+  }
+  if (offset !== len) {
+    if (offset !== 0) {
+      arg2 = arg2.slice(offset);
+    }
+    ptr = realloc(ptr, len, len = offset + arg2.length * 3, 1) >>> 0;
+    const view = getUint8Memory0().subarray(ptr + offset, ptr + len);
+    const ret = encodeString(arg2, view);
+    offset += ret.written;
+    ptr = realloc(ptr, len, offset, 1) >>> 0;
+  }
+  WASM_VECTOR_LEN = offset;
+  return ptr;
+}
+function isLikeNone(x8) {
+  return x8 === void 0 || x8 === null;
+}
+var cachedInt32Memory0 = null;
+function getInt32Memory0() {
+  if (cachedInt32Memory0 === null || cachedInt32Memory0.byteLength === 0) {
+    cachedInt32Memory0 = new Int32Array(wasm.memory.buffer);
+  }
+  return cachedInt32Memory0;
+}
+var cachedTextDecoder = typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8", { ignoreBOM: true, fatal: true }) : { decode: () => {
+  throw Error("TextDecoder not available");
+} };
+if (typeof TextDecoder !== "undefined") {
+  cachedTextDecoder.decode();
+}
+function getStringFromWasm0(ptr, len) {
+  ptr = ptr >>> 0;
+  return cachedTextDecoder.decode(getUint8Memory0().subarray(ptr, ptr + len));
+}
+function _assertClass(instance3, klass) {
+  if (!(instance3 instanceof klass)) {
+    throw new Error(`expected instance of ${klass.name}`);
+  }
+  return instance3.ptr;
+}
+function handleError(f5, args2) {
+  try {
+    return f5.apply(this, args2);
+  } catch (e) {
+    wasm.__wbindgen_exn_store(addHeapObject(e));
+  }
+}
+var BBoxFinalization = typeof FinalizationRegistry === "undefined" ? { register: () => {
+}, unregister: () => {
+} } : new FinalizationRegistry((ptr) => wasm.__wbg_bbox_free(ptr >>> 0));
+var BBox = class _BBox {
+  static __wrap(ptr) {
+    ptr = ptr >>> 0;
+    const obj = Object.create(_BBox.prototype);
+    obj.__wbg_ptr = ptr;
+    BBoxFinalization.register(obj, obj.__wbg_ptr, obj);
+    return obj;
+  }
+  __destroy_into_raw() {
+    const ptr = this.__wbg_ptr;
+    this.__wbg_ptr = 0;
+    BBoxFinalization.unregister(this);
+    return ptr;
+  }
+  free() {
+    const ptr = this.__destroy_into_raw();
+    wasm.__wbg_bbox_free(ptr);
+  }
+  /**
+  * @returns {number}
+  */
+  get x() {
+    const ret = wasm.__wbg_get_bbox_x(this.__wbg_ptr);
+    return ret;
+  }
+  /**
+  * @param {number} arg0
+  */
+  set x(arg0) {
+    wasm.__wbg_set_bbox_x(this.__wbg_ptr, arg0);
+  }
+  /**
+  * @returns {number}
+  */
+  get y() {
+    const ret = wasm.__wbg_get_bbox_y(this.__wbg_ptr);
+    return ret;
+  }
+  /**
+  * @param {number} arg0
+  */
+  set y(arg0) {
+    wasm.__wbg_set_bbox_y(this.__wbg_ptr, arg0);
+  }
+  /**
+  * @returns {number}
+  */
+  get width() {
+    const ret = wasm.__wbg_get_bbox_width(this.__wbg_ptr);
+    return ret;
+  }
+  /**
+  * @param {number} arg0
+  */
+  set width(arg0) {
+    wasm.__wbg_set_bbox_width(this.__wbg_ptr, arg0);
+  }
+  /**
+  * @returns {number}
+  */
+  get height() {
+    const ret = wasm.__wbg_get_bbox_height(this.__wbg_ptr);
+    return ret;
+  }
+  /**
+  * @param {number} arg0
+  */
+  set height(arg0) {
+    wasm.__wbg_set_bbox_height(this.__wbg_ptr, arg0);
+  }
+};
+var RenderedImageFinalization = typeof FinalizationRegistry === "undefined" ? { register: () => {
+}, unregister: () => {
+} } : new FinalizationRegistry((ptr) => wasm.__wbg_renderedimage_free(ptr >>> 0));
+var RenderedImage = class _RenderedImage {
+  static __wrap(ptr) {
+    ptr = ptr >>> 0;
+    const obj = Object.create(_RenderedImage.prototype);
+    obj.__wbg_ptr = ptr;
+    RenderedImageFinalization.register(obj, obj.__wbg_ptr, obj);
+    return obj;
+  }
+  __destroy_into_raw() {
+    const ptr = this.__wbg_ptr;
+    this.__wbg_ptr = 0;
+    RenderedImageFinalization.unregister(this);
+    return ptr;
+  }
+  free() {
+    const ptr = this.__destroy_into_raw();
+    wasm.__wbg_renderedimage_free(ptr);
+  }
+  /**
+  * Get the PNG width
+  * @returns {number}
+  */
+  get width() {
+    const ret = wasm.renderedimage_width(this.__wbg_ptr);
+    return ret >>> 0;
+  }
+  /**
+  * Get the PNG height
+  * @returns {number}
+  */
+  get height() {
+    const ret = wasm.renderedimage_height(this.__wbg_ptr);
+    return ret >>> 0;
+  }
+  /**
+  * Write the image data to Uint8Array
+  * @returns {Uint8Array}
+  */
+  asPng() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.renderedimage_asPng(retptr, this.__wbg_ptr);
+      var r0 = getInt32Memory0()[retptr / 4 + 0];
+      var r1 = getInt32Memory0()[retptr / 4 + 1];
+      var r22 = getInt32Memory0()[retptr / 4 + 2];
+      if (r22) {
+        throw takeObject(r1);
+      }
+      return takeObject(r0);
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
     }
   }
-  return chains.filter((c4) => !eqName(c4.from, c4.to));
+  /**
+  * Get the RGBA pixels of the image
+  * @returns {Uint8Array}
+  */
+  get pixels() {
+    const ret = wasm.renderedimage_pixels(this.__wbg_ptr);
+    return takeObject(ret);
+  }
+};
+var ResvgFinalization = typeof FinalizationRegistry === "undefined" ? { register: () => {
+}, unregister: () => {
+} } : new FinalizationRegistry((ptr) => wasm.__wbg_resvg_free(ptr >>> 0));
+var Resvg = class {
+  __destroy_into_raw() {
+    const ptr = this.__wbg_ptr;
+    this.__wbg_ptr = 0;
+    ResvgFinalization.unregister(this);
+    return ptr;
+  }
+  free() {
+    const ptr = this.__destroy_into_raw();
+    wasm.__wbg_resvg_free(ptr);
+  }
+  /**
+  * @param {Uint8Array | string} svg
+  * @param {string | undefined} [options]
+  * @param {Array<any> | undefined} [custom_font_buffers]
+  */
+  constructor(svg, options, custom_font_buffers) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      var ptr0 = isLikeNone(options) ? 0 : passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+      var len0 = WASM_VECTOR_LEN;
+      wasm.resvg_new(retptr, addHeapObject(svg), ptr0, len0, isLikeNone(custom_font_buffers) ? 0 : addHeapObject(custom_font_buffers));
+      var r0 = getInt32Memory0()[retptr / 4 + 0];
+      var r1 = getInt32Memory0()[retptr / 4 + 1];
+      var r22 = getInt32Memory0()[retptr / 4 + 2];
+      if (r22) {
+        throw takeObject(r1);
+      }
+      this.__wbg_ptr = r0 >>> 0;
+      return this;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+  * Get the SVG width
+  * @returns {number}
+  */
+  get width() {
+    const ret = wasm.resvg_width(this.__wbg_ptr);
+    return ret;
+  }
+  /**
+  * Get the SVG height
+  * @returns {number}
+  */
+  get height() {
+    const ret = wasm.resvg_height(this.__wbg_ptr);
+    return ret;
+  }
+  /**
+  * Renders an SVG in Wasm
+  * @returns {RenderedImage}
+  */
+  render() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.resvg_render(retptr, this.__wbg_ptr);
+      var r0 = getInt32Memory0()[retptr / 4 + 0];
+      var r1 = getInt32Memory0()[retptr / 4 + 1];
+      var r22 = getInt32Memory0()[retptr / 4 + 2];
+      if (r22) {
+        throw takeObject(r1);
+      }
+      return RenderedImage.__wrap(r0);
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+  * Output usvg-simplified SVG string
+  * @returns {string}
+  */
+  toString() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.resvg_toString(retptr, this.__wbg_ptr);
+      var r0 = getInt32Memory0()[retptr / 4 + 0];
+      var r1 = getInt32Memory0()[retptr / 4 + 1];
+      deferred1_0 = r0;
+      deferred1_1 = r1;
+      return getStringFromWasm0(r0, r1);
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+      wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+  }
+  /**
+  * Calculate a maximum bounding box of all visible elements in this SVG.
+  *
+  * Note: path bounding box are approx values.
+  * @returns {BBox | undefined}
+  */
+  innerBBox() {
+    const ret = wasm.resvg_innerBBox(this.__wbg_ptr);
+    return ret === 0 ? void 0 : BBox.__wrap(ret);
+  }
+  /**
+  * Calculate a maximum bounding box of all visible elements in this SVG.
+  * This will first apply transform.
+  * Similar to `SVGGraphicsElement.getBBox()` DOM API.
+  * @returns {BBox | undefined}
+  */
+  getBBox() {
+    const ret = wasm.resvg_getBBox(this.__wbg_ptr);
+    return ret === 0 ? void 0 : BBox.__wrap(ret);
+  }
+  /**
+  * Use a given `BBox` to crop the svg. Currently this method simply changes
+  * the viewbox/size of the svg and do not move the elements for simplicity
+  * @param {BBox} bbox
+  */
+  cropByBBox(bbox) {
+    _assertClass(bbox, BBox);
+    wasm.resvg_cropByBBox(this.__wbg_ptr, bbox.__wbg_ptr);
+  }
+  /**
+  * @returns {Array<any>}
+  */
+  imagesToResolve() {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.resvg_imagesToResolve(retptr, this.__wbg_ptr);
+      var r0 = getInt32Memory0()[retptr / 4 + 0];
+      var r1 = getInt32Memory0()[retptr / 4 + 1];
+      var r22 = getInt32Memory0()[retptr / 4 + 2];
+      if (r22) {
+        throw takeObject(r1);
+      }
+      return takeObject(r0);
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+  /**
+  * @param {string} href
+  * @param {Uint8Array} buffer
+  */
+  resolveImage(href, buffer2) {
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      const ptr0 = passStringToWasm0(href, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+      const len0 = WASM_VECTOR_LEN;
+      wasm.resvg_resolveImage(retptr, this.__wbg_ptr, ptr0, len0, addHeapObject(buffer2));
+      var r0 = getInt32Memory0()[retptr / 4 + 0];
+      var r1 = getInt32Memory0()[retptr / 4 + 1];
+      if (r1) {
+        throw takeObject(r0);
+      }
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+  }
+};
+async function __wbg_load(module2, imports) {
+  if (typeof Response === "function" && module2 instanceof Response) {
+    if (typeof WebAssembly.instantiateStreaming === "function") {
+      try {
+        return await WebAssembly.instantiateStreaming(module2, imports);
+      } catch (e) {
+        if (module2.headers.get("Content-Type") != "application/wasm") {
+          console.warn("`WebAssembly.instantiateStreaming` failed because your server does not serve wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower. Original error:\n", e);
+        } else {
+          throw e;
+        }
+      }
+    }
+    const bytes = await module2.arrayBuffer();
+    return await WebAssembly.instantiate(bytes, imports);
+  } else {
+    const instance3 = await WebAssembly.instantiate(module2, imports);
+    if (instance3 instanceof WebAssembly.Instance) {
+      return { instance: instance3, module: module2 };
+    } else {
+      return instance3;
+    }
+  }
 }
-function effectiveRenames(renames, before, after) {
-  useDialect(after.dialect);
-  return renames.map((r3) => ({ from: findTable(before.tables, r3.from)?.name, to: findTable(after.tables, r3.to)?.name })).filter((r3) => r3.from && r3.to && !findTable(after.tables, r3.from) && !findTable(before.tables, r3.to));
+function __wbg_get_imports() {
+  const imports = {};
+  imports.wbg = {};
+  imports.wbg.__wbg_new_28c511d9baebfa89 = function(arg0, arg1) {
+    const ret = new Error(getStringFromWasm0(arg0, arg1));
+    return addHeapObject(ret);
+  };
+  imports.wbg.__wbindgen_memory = function() {
+    const ret = wasm.memory;
+    return addHeapObject(ret);
+  };
+  imports.wbg.__wbg_buffer_12d079cc21e14bdb = function(arg0) {
+    const ret = getObject(arg0).buffer;
+    return addHeapObject(ret);
+  };
+  imports.wbg.__wbg_newwithbyteoffsetandlength_aa4a17c33a06e5cb = function(arg0, arg1, arg2) {
+    const ret = new Uint8Array(getObject(arg0), arg1 >>> 0, arg2 >>> 0);
+    return addHeapObject(ret);
+  };
+  imports.wbg.__wbindgen_object_drop_ref = function(arg0) {
+    takeObject(arg0);
+  };
+  imports.wbg.__wbg_new_63b92bc8671ed464 = function(arg0) {
+    const ret = new Uint8Array(getObject(arg0));
+    return addHeapObject(ret);
+  };
+  imports.wbg.__wbg_values_839f3396d5aac002 = function(arg0) {
+    const ret = getObject(arg0).values();
+    return addHeapObject(ret);
+  };
+  imports.wbg.__wbg_next_196c84450b364254 = function() {
+    return handleError(function(arg0) {
+      const ret = getObject(arg0).next();
+      return addHeapObject(ret);
+    }, arguments);
+  };
+  imports.wbg.__wbg_done_298b57d23c0fc80c = function(arg0) {
+    const ret = getObject(arg0).done;
+    return ret;
+  };
+  imports.wbg.__wbg_value_d93c65011f51a456 = function(arg0) {
+    const ret = getObject(arg0).value;
+    return addHeapObject(ret);
+  };
+  imports.wbg.__wbg_instanceof_Uint8Array_2b3bbecd033d19f6 = function(arg0) {
+    let result;
+    try {
+      result = getObject(arg0) instanceof Uint8Array;
+    } catch (_4) {
+      result = false;
+    }
+    const ret = result;
+    return ret;
+  };
+  imports.wbg.__wbindgen_string_get = function(arg0, arg1) {
+    const obj = getObject(arg1);
+    const ret = typeof obj === "string" ? obj : void 0;
+    var ptr1 = isLikeNone(ret) ? 0 : passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len1 = WASM_VECTOR_LEN;
+    getInt32Memory0()[arg0 / 4 + 1] = len1;
+    getInt32Memory0()[arg0 / 4 + 0] = ptr1;
+  };
+  imports.wbg.__wbg_new_16b304a2cfa7ff4a = function() {
+    const ret = new Array();
+    return addHeapObject(ret);
+  };
+  imports.wbg.__wbindgen_string_new = function(arg0, arg1) {
+    const ret = getStringFromWasm0(arg0, arg1);
+    return addHeapObject(ret);
+  };
+  imports.wbg.__wbg_push_a5b05aedc7234f9f = function(arg0, arg1) {
+    const ret = getObject(arg0).push(getObject(arg1));
+    return ret;
+  };
+  imports.wbg.__wbg_length_c20a40f15020d68a = function(arg0) {
+    const ret = getObject(arg0).length;
+    return ret;
+  };
+  imports.wbg.__wbg_set_a47bac70306a19a7 = function(arg0, arg1, arg2) {
+    getObject(arg0).set(getObject(arg1), arg2 >>> 0);
+  };
+  imports.wbg.__wbindgen_throw = function(arg0, arg1) {
+    throw new Error(getStringFromWasm0(arg0, arg1));
+  };
+  return imports;
 }
-
-// src/render.js
-import { readFile } from "node:fs/promises";
+function __wbg_init_memory(imports, maybe_memory) {
+}
+function __wbg_finalize_init(instance3, module2) {
+  wasm = instance3.exports;
+  __wbg_init.__wbindgen_wasm_module = module2;
+  cachedInt32Memory0 = null;
+  cachedUint8Memory0 = null;
+  return wasm;
+}
+async function __wbg_init(input) {
+  if (wasm !== void 0)
+    return wasm;
+  if (typeof input === "undefined") {
+    input = new URL("index_bg.wasm", void 0);
+  }
+  const imports = __wbg_get_imports();
+  if (typeof input === "string" || typeof Request === "function" && input instanceof Request || typeof URL === "function" && input instanceof URL) {
+    input = fetch(input);
+  }
+  __wbg_init_memory(imports);
+  const { instance: instance3, module: module2 } = await __wbg_load(await input, imports);
+  return __wbg_finalize_init(instance3, module2);
+}
+var dist_default = __wbg_init;
+var initialized = false;
+var initWasm = async (module_or_path) => {
+  if (initialized) {
+    throw new Error("Already initialized. The `initWasm()` function can be used only once.");
+  }
+  await dist_default(await module_or_path);
+  initialized = true;
+};
+var Resvg2 = class extends Resvg {
+  /**
+   * @param {Uint8Array | string} svg
+   * @param {ResvgRenderOptions | undefined} options
+   */
+  constructor(svg, options) {
+    if (!initialized)
+      throw new Error("Wasm has not been initialized. Call `initWasm()` function.");
+    const font = options?.font;
+    if (!!font && isCustomFontsOptions(font)) {
+      const serializableOptions = {
+        ...options,
+        font: {
+          ...font,
+          fontBuffers: void 0
+        }
+      };
+      super(svg, JSON.stringify(serializableOptions), font.fontBuffers);
+    } else {
+      super(svg, JSON.stringify(options));
+    }
+  }
+};
+function isCustomFontsOptions(value) {
+  return Object.prototype.hasOwnProperty.call(value, "fontBuffers");
+}
 
 // node_modules/.pnpm/@viz-js+viz@3.31.0/node_modules/@viz-js/viz/dist/viz.js
 async function Module2(moduleArg2 = {}) {
@@ -119887,8 +120054,8 @@ function setDefaultAttributes(module2, graphPointer, data) {
     }
   }
 }
-function setAttributes(module2, graphPointer, objectPointer, attributes2) {
-  for (const [key, value] of Object.entries(attributes2)) {
+function setAttributes(module2, graphPointer, objectPointer, attributes) {
+  for (const [key, value] of Object.entries(attributes)) {
     withStringPointer(module2, graphPointer, value, (stringPointer) => {
       module2.ccall("viz_set_attribute", "number", ["number", "string", "number"], [objectPointer, key, stringPointer]);
     });
@@ -119991,790 +120158,1382 @@ function instance2() {
   return Module2().then((m7) => new Viz(m7));
 }
 
-// node_modules/.pnpm/@resvg+resvg-wasm@2.6.2/node_modules/@resvg/resvg-wasm/index.mjs
-var wasm;
-var heap = new Array(128).fill(void 0);
-heap.push(void 0, null, true, false);
-var heap_next = heap.length;
-function addHeapObject(obj) {
-  if (heap_next === heap.length)
-    heap.push(heap.length + 1);
-  const idx = heap_next;
-  heap_next = heap[idx];
-  heap[idx] = obj;
-  return idx;
-}
-function getObject(idx) {
-  return heap[idx];
-}
-function dropObject(idx) {
-  if (idx < 132)
-    return;
-  heap[idx] = heap_next;
-  heap_next = idx;
-}
-function takeObject(idx) {
-  const ret = getObject(idx);
-  dropObject(idx);
-  return ret;
-}
-var WASM_VECTOR_LEN = 0;
-var cachedUint8Memory0 = null;
-function getUint8Memory0() {
-  if (cachedUint8Memory0 === null || cachedUint8Memory0.byteLength === 0) {
-    cachedUint8Memory0 = new Uint8Array(wasm.memory.buffer);
-  }
-  return cachedUint8Memory0;
-}
-var cachedTextEncoder = typeof TextEncoder !== "undefined" ? new TextEncoder("utf-8") : { encode: () => {
-  throw Error("TextEncoder not available");
-} };
-var encodeString = typeof cachedTextEncoder.encodeInto === "function" ? function(arg2, view) {
-  return cachedTextEncoder.encodeInto(arg2, view);
-} : function(arg2, view) {
-  const buf = cachedTextEncoder.encode(arg2);
-  view.set(buf);
-  return {
-    read: arg2.length,
-    written: buf.length
-  };
-};
-function passStringToWasm0(arg2, malloc, realloc) {
-  if (realloc === void 0) {
-    const buf = cachedTextEncoder.encode(arg2);
-    const ptr2 = malloc(buf.length, 1) >>> 0;
-    getUint8Memory0().subarray(ptr2, ptr2 + buf.length).set(buf);
-    WASM_VECTOR_LEN = buf.length;
-    return ptr2;
-  }
-  let len = arg2.length;
-  let ptr = malloc(len, 1) >>> 0;
-  const mem = getUint8Memory0();
-  let offset = 0;
-  for (; offset < len; offset++) {
-    const code = arg2.charCodeAt(offset);
-    if (code > 127)
-      break;
-    mem[ptr + offset] = code;
-  }
-  if (offset !== len) {
-    if (offset !== 0) {
-      arg2 = arg2.slice(offset);
-    }
-    ptr = realloc(ptr, len, len = offset + arg2.length * 3, 1) >>> 0;
-    const view = getUint8Memory0().subarray(ptr + offset, ptr + len);
-    const ret = encodeString(arg2, view);
-    offset += ret.written;
-    ptr = realloc(ptr, len, offset, 1) >>> 0;
-  }
-  WASM_VECTOR_LEN = offset;
-  return ptr;
-}
-function isLikeNone(x8) {
-  return x8 === void 0 || x8 === null;
-}
-var cachedInt32Memory0 = null;
-function getInt32Memory0() {
-  if (cachedInt32Memory0 === null || cachedInt32Memory0.byteLength === 0) {
-    cachedInt32Memory0 = new Int32Array(wasm.memory.buffer);
-  }
-  return cachedInt32Memory0;
-}
-var cachedTextDecoder = typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8", { ignoreBOM: true, fatal: true }) : { decode: () => {
-  throw Error("TextDecoder not available");
-} };
-if (typeof TextDecoder !== "undefined") {
-  cachedTextDecoder.decode();
-}
-function getStringFromWasm0(ptr, len) {
-  ptr = ptr >>> 0;
-  return cachedTextDecoder.decode(getUint8Memory0().subarray(ptr, ptr + len));
-}
-function _assertClass(instance3, klass) {
-  if (!(instance3 instanceof klass)) {
-    throw new Error(`expected instance of ${klass.name}`);
-  }
-  return instance3.ptr;
-}
-function handleError(f5, args2) {
-  try {
-    return f5.apply(this, args2);
-  } catch (e) {
-    wasm.__wbindgen_exn_store(addHeapObject(e));
-  }
-}
-var BBoxFinalization = typeof FinalizationRegistry === "undefined" ? { register: () => {
-}, unregister: () => {
-} } : new FinalizationRegistry((ptr) => wasm.__wbg_bbox_free(ptr >>> 0));
-var BBox = class _BBox {
-  static __wrap(ptr) {
-    ptr = ptr >>> 0;
-    const obj = Object.create(_BBox.prototype);
-    obj.__wbg_ptr = ptr;
-    BBoxFinalization.register(obj, obj.__wbg_ptr, obj);
-    return obj;
-  }
-  __destroy_into_raw() {
-    const ptr = this.__wbg_ptr;
-    this.__wbg_ptr = 0;
-    BBoxFinalization.unregister(this);
-    return ptr;
-  }
-  free() {
-    const ptr = this.__destroy_into_raw();
-    wasm.__wbg_bbox_free(ptr);
-  }
-  /**
-  * @returns {number}
-  */
-  get x() {
-    const ret = wasm.__wbg_get_bbox_x(this.__wbg_ptr);
-    return ret;
-  }
-  /**
-  * @param {number} arg0
-  */
-  set x(arg0) {
-    wasm.__wbg_set_bbox_x(this.__wbg_ptr, arg0);
-  }
-  /**
-  * @returns {number}
-  */
-  get y() {
-    const ret = wasm.__wbg_get_bbox_y(this.__wbg_ptr);
-    return ret;
-  }
-  /**
-  * @param {number} arg0
-  */
-  set y(arg0) {
-    wasm.__wbg_set_bbox_y(this.__wbg_ptr, arg0);
-  }
-  /**
-  * @returns {number}
-  */
-  get width() {
-    const ret = wasm.__wbg_get_bbox_width(this.__wbg_ptr);
-    return ret;
-  }
-  /**
-  * @param {number} arg0
-  */
-  set width(arg0) {
-    wasm.__wbg_set_bbox_width(this.__wbg_ptr, arg0);
-  }
-  /**
-  * @returns {number}
-  */
-  get height() {
-    const ret = wasm.__wbg_get_bbox_height(this.__wbg_ptr);
-    return ret;
-  }
-  /**
-  * @param {number} arg0
-  */
-  set height(arg0) {
-    wasm.__wbg_set_bbox_height(this.__wbg_ptr, arg0);
-  }
-};
-var RenderedImageFinalization = typeof FinalizationRegistry === "undefined" ? { register: () => {
-}, unregister: () => {
-} } : new FinalizationRegistry((ptr) => wasm.__wbg_renderedimage_free(ptr >>> 0));
-var RenderedImage = class _RenderedImage {
-  static __wrap(ptr) {
-    ptr = ptr >>> 0;
-    const obj = Object.create(_RenderedImage.prototype);
-    obj.__wbg_ptr = ptr;
-    RenderedImageFinalization.register(obj, obj.__wbg_ptr, obj);
-    return obj;
-  }
-  __destroy_into_raw() {
-    const ptr = this.__wbg_ptr;
-    this.__wbg_ptr = 0;
-    RenderedImageFinalization.unregister(this);
-    return ptr;
-  }
-  free() {
-    const ptr = this.__destroy_into_raw();
-    wasm.__wbg_renderedimage_free(ptr);
-  }
-  /**
-  * Get the PNG width
-  * @returns {number}
-  */
-  get width() {
-    const ret = wasm.renderedimage_width(this.__wbg_ptr);
-    return ret >>> 0;
-  }
-  /**
-  * Get the PNG height
-  * @returns {number}
-  */
-  get height() {
-    const ret = wasm.renderedimage_height(this.__wbg_ptr);
-    return ret >>> 0;
-  }
-  /**
-  * Write the image data to Uint8Array
-  * @returns {Uint8Array}
-  */
-  asPng() {
-    try {
-      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-      wasm.renderedimage_asPng(retptr, this.__wbg_ptr);
-      var r0 = getInt32Memory0()[retptr / 4 + 0];
-      var r1 = getInt32Memory0()[retptr / 4 + 1];
-      var r22 = getInt32Memory0()[retptr / 4 + 2];
-      if (r22) {
-        throw takeObject(r1);
-      }
-      return takeObject(r0);
-    } finally {
-      wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-  }
-  /**
-  * Get the RGBA pixels of the image
-  * @returns {Uint8Array}
-  */
-  get pixels() {
-    const ret = wasm.renderedimage_pixels(this.__wbg_ptr);
-    return takeObject(ret);
-  }
-};
-var ResvgFinalization = typeof FinalizationRegistry === "undefined" ? { register: () => {
-}, unregister: () => {
-} } : new FinalizationRegistry((ptr) => wasm.__wbg_resvg_free(ptr >>> 0));
-var Resvg = class {
-  __destroy_into_raw() {
-    const ptr = this.__wbg_ptr;
-    this.__wbg_ptr = 0;
-    ResvgFinalization.unregister(this);
-    return ptr;
-  }
-  free() {
-    const ptr = this.__destroy_into_raw();
-    wasm.__wbg_resvg_free(ptr);
-  }
-  /**
-  * @param {Uint8Array | string} svg
-  * @param {string | undefined} [options]
-  * @param {Array<any> | undefined} [custom_font_buffers]
-  */
-  constructor(svg, options, custom_font_buffers) {
-    try {
-      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-      var ptr0 = isLikeNone(options) ? 0 : passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-      var len0 = WASM_VECTOR_LEN;
-      wasm.resvg_new(retptr, addHeapObject(svg), ptr0, len0, isLikeNone(custom_font_buffers) ? 0 : addHeapObject(custom_font_buffers));
-      var r0 = getInt32Memory0()[retptr / 4 + 0];
-      var r1 = getInt32Memory0()[retptr / 4 + 1];
-      var r22 = getInt32Memory0()[retptr / 4 + 2];
-      if (r22) {
-        throw takeObject(r1);
-      }
-      this.__wbg_ptr = r0 >>> 0;
-      return this;
-    } finally {
-      wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-  }
-  /**
-  * Get the SVG width
-  * @returns {number}
-  */
-  get width() {
-    const ret = wasm.resvg_width(this.__wbg_ptr);
-    return ret;
-  }
-  /**
-  * Get the SVG height
-  * @returns {number}
-  */
-  get height() {
-    const ret = wasm.resvg_height(this.__wbg_ptr);
-    return ret;
-  }
-  /**
-  * Renders an SVG in Wasm
-  * @returns {RenderedImage}
-  */
-  render() {
-    try {
-      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-      wasm.resvg_render(retptr, this.__wbg_ptr);
-      var r0 = getInt32Memory0()[retptr / 4 + 0];
-      var r1 = getInt32Memory0()[retptr / 4 + 1];
-      var r22 = getInt32Memory0()[retptr / 4 + 2];
-      if (r22) {
-        throw takeObject(r1);
-      }
-      return RenderedImage.__wrap(r0);
-    } finally {
-      wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-  }
-  /**
-  * Output usvg-simplified SVG string
-  * @returns {string}
-  */
-  toString() {
-    let deferred1_0;
-    let deferred1_1;
-    try {
-      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-      wasm.resvg_toString(retptr, this.__wbg_ptr);
-      var r0 = getInt32Memory0()[retptr / 4 + 0];
-      var r1 = getInt32Memory0()[retptr / 4 + 1];
-      deferred1_0 = r0;
-      deferred1_1 = r1;
-      return getStringFromWasm0(r0, r1);
-    } finally {
-      wasm.__wbindgen_add_to_stack_pointer(16);
-      wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
-    }
-  }
-  /**
-  * Calculate a maximum bounding box of all visible elements in this SVG.
-  *
-  * Note: path bounding box are approx values.
-  * @returns {BBox | undefined}
-  */
-  innerBBox() {
-    const ret = wasm.resvg_innerBBox(this.__wbg_ptr);
-    return ret === 0 ? void 0 : BBox.__wrap(ret);
-  }
-  /**
-  * Calculate a maximum bounding box of all visible elements in this SVG.
-  * This will first apply transform.
-  * Similar to `SVGGraphicsElement.getBBox()` DOM API.
-  * @returns {BBox | undefined}
-  */
-  getBBox() {
-    const ret = wasm.resvg_getBBox(this.__wbg_ptr);
-    return ret === 0 ? void 0 : BBox.__wrap(ret);
-  }
-  /**
-  * Use a given `BBox` to crop the svg. Currently this method simply changes
-  * the viewbox/size of the svg and do not move the elements for simplicity
-  * @param {BBox} bbox
-  */
-  cropByBBox(bbox) {
-    _assertClass(bbox, BBox);
-    wasm.resvg_cropByBBox(this.__wbg_ptr, bbox.__wbg_ptr);
-  }
-  /**
-  * @returns {Array<any>}
-  */
-  imagesToResolve() {
-    try {
-      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-      wasm.resvg_imagesToResolve(retptr, this.__wbg_ptr);
-      var r0 = getInt32Memory0()[retptr / 4 + 0];
-      var r1 = getInt32Memory0()[retptr / 4 + 1];
-      var r22 = getInt32Memory0()[retptr / 4 + 2];
-      if (r22) {
-        throw takeObject(r1);
-      }
-      return takeObject(r0);
-    } finally {
-      wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-  }
-  /**
-  * @param {string} href
-  * @param {Uint8Array} buffer
-  */
-  resolveImage(href, buffer2) {
-    try {
-      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-      const ptr0 = passStringToWasm0(href, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-      const len0 = WASM_VECTOR_LEN;
-      wasm.resvg_resolveImage(retptr, this.__wbg_ptr, ptr0, len0, addHeapObject(buffer2));
-      var r0 = getInt32Memory0()[retptr / 4 + 0];
-      var r1 = getInt32Memory0()[retptr / 4 + 1];
-      if (r1) {
-        throw takeObject(r0);
-      }
-    } finally {
-      wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-  }
-};
-async function __wbg_load(module2, imports) {
-  if (typeof Response === "function" && module2 instanceof Response) {
-    if (typeof WebAssembly.instantiateStreaming === "function") {
-      try {
-        return await WebAssembly.instantiateStreaming(module2, imports);
-      } catch (e) {
-        if (module2.headers.get("Content-Type") != "application/wasm") {
-          console.warn("`WebAssembly.instantiateStreaming` failed because your server does not serve wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower. Original error:\n", e);
-        } else {
-          throw e;
-        }
-      }
-    }
-    const bytes = await module2.arrayBuffer();
-    return await WebAssembly.instantiate(bytes, imports);
-  } else {
-    const instance3 = await WebAssembly.instantiate(module2, imports);
-    if (instance3 instanceof WebAssembly.Instance) {
-      return { instance: instance3, module: module2 };
-    } else {
-      return instance3;
-    }
-  }
-}
-function __wbg_get_imports() {
-  const imports = {};
-  imports.wbg = {};
-  imports.wbg.__wbg_new_28c511d9baebfa89 = function(arg0, arg1) {
-    const ret = new Error(getStringFromWasm0(arg0, arg1));
-    return addHeapObject(ret);
-  };
-  imports.wbg.__wbindgen_memory = function() {
-    const ret = wasm.memory;
-    return addHeapObject(ret);
-  };
-  imports.wbg.__wbg_buffer_12d079cc21e14bdb = function(arg0) {
-    const ret = getObject(arg0).buffer;
-    return addHeapObject(ret);
-  };
-  imports.wbg.__wbg_newwithbyteoffsetandlength_aa4a17c33a06e5cb = function(arg0, arg1, arg2) {
-    const ret = new Uint8Array(getObject(arg0), arg1 >>> 0, arg2 >>> 0);
-    return addHeapObject(ret);
-  };
-  imports.wbg.__wbindgen_object_drop_ref = function(arg0) {
-    takeObject(arg0);
-  };
-  imports.wbg.__wbg_new_63b92bc8671ed464 = function(arg0) {
-    const ret = new Uint8Array(getObject(arg0));
-    return addHeapObject(ret);
-  };
-  imports.wbg.__wbg_values_839f3396d5aac002 = function(arg0) {
-    const ret = getObject(arg0).values();
-    return addHeapObject(ret);
-  };
-  imports.wbg.__wbg_next_196c84450b364254 = function() {
-    return handleError(function(arg0) {
-      const ret = getObject(arg0).next();
-      return addHeapObject(ret);
-    }, arguments);
-  };
-  imports.wbg.__wbg_done_298b57d23c0fc80c = function(arg0) {
-    const ret = getObject(arg0).done;
-    return ret;
-  };
-  imports.wbg.__wbg_value_d93c65011f51a456 = function(arg0) {
-    const ret = getObject(arg0).value;
-    return addHeapObject(ret);
-  };
-  imports.wbg.__wbg_instanceof_Uint8Array_2b3bbecd033d19f6 = function(arg0) {
-    let result;
-    try {
-      result = getObject(arg0) instanceof Uint8Array;
-    } catch (_4) {
-      result = false;
-    }
-    const ret = result;
-    return ret;
-  };
-  imports.wbg.__wbindgen_string_get = function(arg0, arg1) {
-    const obj = getObject(arg1);
-    const ret = typeof obj === "string" ? obj : void 0;
-    var ptr1 = isLikeNone(ret) ? 0 : passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-    var len1 = WASM_VECTOR_LEN;
-    getInt32Memory0()[arg0 / 4 + 1] = len1;
-    getInt32Memory0()[arg0 / 4 + 0] = ptr1;
-  };
-  imports.wbg.__wbg_new_16b304a2cfa7ff4a = function() {
-    const ret = new Array();
-    return addHeapObject(ret);
-  };
-  imports.wbg.__wbindgen_string_new = function(arg0, arg1) {
-    const ret = getStringFromWasm0(arg0, arg1);
-    return addHeapObject(ret);
-  };
-  imports.wbg.__wbg_push_a5b05aedc7234f9f = function(arg0, arg1) {
-    const ret = getObject(arg0).push(getObject(arg1));
-    return ret;
-  };
-  imports.wbg.__wbg_length_c20a40f15020d68a = function(arg0) {
-    const ret = getObject(arg0).length;
-    return ret;
-  };
-  imports.wbg.__wbg_set_a47bac70306a19a7 = function(arg0, arg1, arg2) {
-    getObject(arg0).set(getObject(arg1), arg2 >>> 0);
-  };
-  imports.wbg.__wbindgen_throw = function(arg0, arg1) {
-    throw new Error(getStringFromWasm0(arg0, arg1));
-  };
-  return imports;
-}
-function __wbg_init_memory(imports, maybe_memory) {
-}
-function __wbg_finalize_init(instance3, module2) {
-  wasm = instance3.exports;
-  __wbg_init.__wbindgen_wasm_module = module2;
-  cachedInt32Memory0 = null;
-  cachedUint8Memory0 = null;
-  return wasm;
-}
-async function __wbg_init(input) {
-  if (wasm !== void 0)
-    return wasm;
-  if (typeof input === "undefined") {
-    input = new URL("index_bg.wasm", void 0);
-  }
-  const imports = __wbg_get_imports();
-  if (typeof input === "string" || typeof Request === "function" && input instanceof Request || typeof URL === "function" && input instanceof URL) {
-    input = fetch(input);
-  }
-  __wbg_init_memory(imports);
-  const { instance: instance3, module: module2 } = await __wbg_load(await input, imports);
-  return __wbg_finalize_init(instance3, module2);
-}
-var dist_default = __wbg_init;
-var initialized = false;
-var initWasm = async (module_or_path) => {
-  if (initialized) {
-    throw new Error("Already initialized. The `initWasm()` function can be used only once.");
-  }
-  await dist_default(await module_or_path);
-  initialized = true;
-};
-var Resvg2 = class extends Resvg {
-  /**
-   * @param {Uint8Array | string} svg
-   * @param {ResvgRenderOptions | undefined} options
-   */
-  constructor(svg, options) {
-    if (!initialized)
-      throw new Error("Wasm has not been initialized. Call `initWasm()` function.");
-    const font2 = options?.font;
-    if (!!font2 && isCustomFontsOptions(font2)) {
-      const serializableOptions = {
-        ...options,
-        font: {
-          ...font2,
-          fontBuffers: void 0
-        }
-      };
-      super(svg, JSON.stringify(serializableOptions), font2.fontBuffers);
-    } else {
-      super(svg, JSON.stringify(options));
-    }
-  }
-};
-function isCustomFontsOptions(value) {
-  return Object.prototype.hasOwnProperty.call(value, "fontBuffers");
-}
-
-// src/render.js
-var SCALE = 1.5;
-var PX_PER_PT = 4 / 3 * SCALE;
-var TEXT_SHRINK = 0.92;
-async function createRenderer({ wasmPath, fontPaths }) {
+// src/diagram/render.ts
+var createRenderer = async ({
+  wasmPath,
+  fontPaths
+}) => {
   const [viz, wasm2, ...fonts] = await Promise.all([
     instance2(),
     readFile(wasmPath),
-    ...fontPaths.map((p5) => readFile(p5))
+    ...fontPaths.map((path6) => readFile(path6))
   ]);
   await initResvg(wasm2);
-  const font2 = {
-    fontBuffers: fonts.map((f5) => new Uint8Array(f5)),
-    defaultFontFamily: "Liberation Sans",
-    sansSerifFamily: "Liberation Sans",
-    serifFamily: "Liberation Sans",
-    monospaceFamily: "Liberation Sans"
+  const font = {
+    fontBuffers: fonts.map((buffer2) => new Uint8Array(buffer2)),
+    defaultFontFamily: FONT_FAMILY,
+    sansSerifFamily: FONT_FAMILY,
+    serifFamily: FONT_FAMILY,
+    monospaceFamily: FONT_FAMILY
   };
-  function dotToSvg(dot) {
-    const result = viz.render(dot, { format: "svg", engine: "dot" });
-    const errors = result.errors.filter((e) => e.level === "error").map((e) => e.message);
-    if (result.status !== "success" || errors.length > 0) {
-      throw new Error(`Graphviz failed: ${errors.join(" ") || "unknown error"}`);
+  return {
+    renderSvg: (dot) => {
+      const result = viz.render(dot, { format: "svg", engine: "dot" });
+      const errors = result.errors.filter((error2) => error2.level === GRAPHVIZ_LEVEL.ERROR).map((error2) => error2.message);
+      if (result.status !== GRAPHVIZ_STATUS.SUCCESS || errors.length > 0) {
+        throw new Error(`Graphviz failed: ${errors.join(" ") || "unknown error"}`);
+      }
+      return shrinkText(result.output);
+    },
+    measurePng: measureSvg,
+    renderPng: (svg) => {
+      const resvg = new Resvg2(svg, {
+        font,
+        fitTo: { mode: "zoom", value: SCALE },
+        background: "white"
+      });
+      try {
+        const image = resvg.render();
+        const png = image.asPng();
+        image.free();
+        return png;
+      } finally {
+        resvg.free();
+      }
     }
-    return shrinkText(result.output);
+  };
+};
+var shrinkText = (svg) => svg.replace(
+  SVG_FONT_SIZE,
+  (_4, size) => `font-size="${(Number(size) * TEXT_SHRINK).toFixed(2)}"`
+);
+var measureSvg = (svg) => {
+  const match = svg.match(SVG_SIZE);
+  if (!match) {
+    throw new Error("Graphviz returned an SVG without a size");
   }
-  function measure(svg) {
-    const m7 = svg.match(/<svg[^>]*\swidth="([\d.]+)pt"[^>]*\sheight="([\d.]+)pt"/);
-    if (!m7) throw new Error("Graphviz returned an SVG without a size");
-    return { width: Math.ceil(Number(m7[1]) * PX_PER_PT), height: Math.ceil(Number(m7[2]) * PX_PER_PT) };
-  }
-  function svgToPng(svg) {
-    const resvg = new Resvg2(svg, { font: font2, fitTo: { mode: "zoom", value: SCALE }, background: "white" });
-    try {
-      const image = resvg.render();
-      const png = image.asPng();
-      image.free();
-      return png;
-    } finally {
-      resvg.free();
-    }
-  }
-  return { dotToSvg, measure, svgToPng, dotToPng: (dot) => svgToPng(dotToSvg(dot)) };
-}
-function shrinkText(svg) {
-  return svg.replace(/font-size="([\d.]+)"/g, (_4, size) => `font-size="${(Number(size) * TEXT_SHRINK).toFixed(2)}"`);
-}
+  return {
+    width: Math.ceil(Number(match[1]) * PX_PER_PT),
+    height: Math.ceil(Number(match[2]) * PX_PER_PT)
+  };
+};
 var resvgReady;
-function initResvg(wasm2) {
+var initResvg = (wasm2) => {
   resvgReady ??= initWasm(wasm2);
   return resvgReady;
-}
+};
 
-// src/risk.js
-function findRisks(before, after, diff) {
-  useDialect(after.dialect);
-  const risks = [];
-  for (const td of diff.tables.values()) {
-    if (td.status === "removed") {
-      risks.push({ kind: "table removed", table: td.name, text: `Drops table ${td.name}` });
-      continue;
-    }
-    if (td.renamedFrom) {
-      risks.push({ kind: "table renamed", table: td.name, text: `Renames table ${td.renamedFrom} to ${td.name}` });
-    }
-    if (td.status === "added") continue;
-    const b4 = findTable(before.tables, td.name);
-    const a3 = findTable(after.tables, td.name);
-    for (const [key, cd] of td.columns) {
-      if (cd.status === "removed") {
-        const name2 = b4.columns.find((c4) => nameKey(c4.name) === key).name;
-        risks.push({ kind: "column removed", table: td.name, text: `Drops column ${td.name}.${name2}` });
-        continue;
-      }
-      const col = a3.columns.find((c4) => nameKey(c4.name) === key);
-      const old = b4.columns.find((c4) => nameKey(c4.name) === key);
-      const becameNotNull = col.notNull && (cd.status === "added" || cd.changed.notNull && !old.notNull);
-      if (becameNotNull && col.default == null) {
-        const what = cd.status === "added" ? "Adds NOT NULL column" : "Makes column NOT NULL";
-        risks.push({ kind: "not null without default", table: td.name, text: `${what} ${td.name}.${col.name} without a default` });
-      }
-      if (cd.status === "changed" && cd.changed.type) {
-        risks.push({ kind: "type changed", table: td.name, text: `Changes the type of ${td.name}.${col.name}: ${old.type || "\u2014"} \u2192 ${col.type || "\u2014"}` });
-      }
-    }
-    for (const idx of td.indexes.added) {
-      if (idx.unique) {
-        const where2 = idx.where ? ` WHERE ${idx.where}` : "";
-        risks.push({ kind: "unique added", table: td.name, text: `Adds a unique constraint on ${td.name} (${idx.keys})${where2}` });
-      }
-    }
-    for (const fk of a3.foreignKeys) {
-      const existed = b4.foreignKeys.some((o5) => sameColumns(o5, fk) && eqName(o5.refTable, fk.refTable));
-      if (!existed) {
-        risks.push({
-          kind: "foreign key added",
-          table: td.name,
-          text: `Adds a foreign key ${td.name}(${fk.columns.join(", ")}) \u2192 ${fk.refTable}(${fk.refColumns.join(", ")})`
-        });
-      }
-    }
-    for (const fk of a3.foreignKeys) {
-      if (fk.onDelete !== "CASCADE") continue;
-      const old = b4.foreignKeys.find((o5) => sameColumns(o5, fk));
-      if (old && old.onDelete !== "CASCADE") {
-        risks.push({
-          kind: "on delete cascade",
-          table: td.name,
-          text: `Changes ON DELETE of ${td.name}(${fk.columns.join(", ")}) \u2192 ${fk.refTable} to CASCADE (was ${old.onDelete})`
-        });
-      }
-    }
-    for (const idx of td.indexes.removed) {
-      risks.push({ kind: "index removed", table: td.name, text: `Drops ${describeIndex(idx)} on ${td.name}` });
-    }
-  }
-  for (const o5 of diff.others.removed) {
-    risks.push({ kind: "other removed", table: o5.table, text: `Drops ${o5.kind} ${o5.name}` });
-  }
-  for (const o5 of diff.others.added) {
-    risks.push({ kind: "other added", table: o5.table, text: `Adds ${o5.kind} ${o5.name}` });
-  }
-  return risks;
-}
-function sameColumns(x8, y6) {
-  return x8.columns.length === y6.columns.length && x8.columns.every((c4, i2) => eqName(c4, y6.columns[i2]));
-}
-
-// src/select.js
-function selectTables(before, after, diff, scope) {
+// src/diagram/select.ts
+var selectTables = (before, after, diff, scope) => {
   useDialect(after.dialect);
   const changed = new Set(diff.tables.keys());
-  const selected = new Set(changed);
-  for (const s4 of [before, after]) {
-    for (const t2 of s4.tables.values()) {
-      const child = nameKey(t2.name);
-      if (scope === "all") {
-        selected.add(child);
-        continue;
+  const neighbours = [before, after].flatMap(
+    (schema) => [...schema.tables.values()].flatMap((table) => {
+      const child = nameKey(table.name);
+      if (scope === SCOPE.ALL) {
+        return [child];
       }
-      for (const fk of t2.foreignKeys) {
-        const parentTable = findTable(s4.tables, fk.refTable);
-        if (!parentTable) continue;
+      return table.foreignKeys.flatMap((fk) => {
+        const parentTable = findTable(schema.tables, fk.refTable);
+        if (!parentTable) {
+          return [];
+        }
         const parent = nameKey(parentTable.name);
-        if (changed.has(child)) selected.add(parent);
-        if (changed.has(parent)) selected.add(child);
+        return [...changed.has(child) ? [parent] : [], ...changed.has(parent) ? [child] : []];
+      });
+    })
+  );
+  return new Set([...changed, ...neighbours].sort(compareNames));
+};
+
+// src/diff/diff.ts
+var diffSchemas = (before, after) => {
+  useDialect(after.dialect);
+  const displayNameByKey = new Map(
+    [...before.tables.values(), ...after.tables.values()].map((t2) => [nameKey(t2.name), t2.name])
+  );
+  const tables = new Map(
+    [...displayNameByKey.entries()].sort((a3, b4) => compareNames(a3[0], b4[0])).flatMap(([key, displayName]) => {
+      const diff = diffTable(
+        findTable(before.tables, displayName),
+        findTable(after.tables, displayName),
+        displayName
+      );
+      return diff ? [[key, diff]] : [];
+    })
+  );
+  const others = diffOthers(before.others, after.others);
+  return {
+    tables,
+    others,
+    hasChanges: tables.size > 0 || others.added.length + others.removed.length + others.changed.length > 0
+  };
+};
+var applyRenames = (before, renames) => {
+  useDialect(before.dialect);
+  if (renames.length === 0) {
+    return before;
+  }
+  const renameTable = (name2) => renames.find((r3) => isSameName(r3.from, name2))?.to ?? name2;
+  const entries = [...before.tables.values()].map((t2) => {
+    const name2 = renameTable(t2.name);
+    const { renamedFrom: _earlier, ...rest } = t2;
+    return [
+      name2,
+      {
+        ...rest,
+        name: name2,
+        ...name2 === t2.name ? {} : { renamedFrom: t2.name },
+        foreignKeys: t2.foreignKeys.map((fk) => ({ ...fk, refTable: renameTable(fk.refTable) }))
+      }
+    ];
+  });
+  return {
+    ...before,
+    tables: new Map(entries.sort((a3, b4) => compareNames(a3[0], b4[0]))),
+    others: before.others.map((o5) => ({
+      ...o5,
+      table: o5.table === null ? null : renameTable(o5.table)
+    }))
+  };
+};
+var describeIndex = (index) => {
+  const kind = index.unique ? "unique index" : "index";
+  const where2 = index.where ? ` WHERE ${index.where}` : "";
+  return `${index.partial ? "partial " : ""}${kind} (${index.keys})${where2}`;
+};
+var diffTable = (before, after, displayName) => {
+  if (before && !after) {
+    return {
+      name: displayName,
+      status: STATUS.REMOVED,
+      columns: new Map(
+        before.columns.map((c4) => [
+          nameKey(c4.name),
+          { status: STATUS.REMOVED, changed: {} }
+        ])
+      ),
+      relations: { removed: [...before.foreignKeys], added: [], changed: [] },
+      indexes: { removed: [...before.indexes], added: [] },
+      notes: ["table removed"]
+    };
+  }
+  if (after && !before) {
+    return {
+      name: after.name,
+      status: STATUS.ADDED,
+      columns: new Map(
+        after.columns.map((c4) => [
+          nameKey(c4.name),
+          { status: STATUS.ADDED, changed: {} }
+        ])
+      ),
+      relations: { removed: [], added: [...after.foreignKeys], changed: [] },
+      indexes: { removed: [], added: [...after.indexes] },
+      notes: ["table added"]
+    };
+  }
+  if (!before || !after) {
+    return void 0;
+  }
+  const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : [];
+  const columns = diffColumns(before, after);
+  const relations = diffRelations(before, after);
+  const indexes = diffIndexes(before, after);
+  const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes];
+  if (notes.length === 0) {
+    return void 0;
+  }
+  return {
+    name: after.name,
+    status: STATUS.CHANGED,
+    columns: columns.diffs,
+    relations: relations.diff,
+    indexes: indexes.diff,
+    ...before.renamedFrom ? { renamedFrom: before.renamedFrom } : {},
+    notes
+  };
+};
+var diffColumns = (before, after) => {
+  const results = before.columns.flatMap((bc) => {
+    const key = nameKey(bc.name);
+    const ac = after.columns.find((c4) => isSameName(c4.name, bc.name));
+    if (!ac) {
+      const diff2 = { status: STATUS.REMOVED, changed: {} };
+      return [{ key, diff: diff2, note: `column ${bc.name} removed`, isRemoved: true }];
+    }
+    const { diff, what } = compareColumn(before, bc, after, ac);
+    return what.length > 0 ? [{ key, diff, note: `column ${ac.name}: ${what.join("; ")}`, isRemoved: false }] : [];
+  });
+  const added = after.columns.filter(
+    (ac) => !before.columns.some((c4) => isSameName(c4.name, ac.name))
+  );
+  const addedDiff = { status: STATUS.ADDED, changed: {} };
+  return {
+    diffs: new Map([
+      ...results.map((r3) => [r3.key, r3.diff]),
+      ...added.map((c4) => [nameKey(c4.name), addedDiff])
+    ]),
+    notes: [
+      ...results.filter((r3) => !r3.isRemoved).map((r3) => r3.note),
+      ...results.filter((r3) => r3.isRemoved).map((r3) => r3.note),
+      ...added.map((c4) => `column ${c4.name} added`)
+    ]
+  };
+};
+var compareColumn = (before, bc, after, ac) => {
+  const isTypeChanged = bc.type !== ac.type;
+  const isNotNullChanged = bc.notNull !== ac.notNull;
+  const isDefaultChanged = bc.default !== ac.default;
+  const beforeKeys = buildKeySignature(before, bc);
+  const afterKeys = buildKeySignature(after, ac);
+  const areKeysChanged = beforeKeys !== afterKeys;
+  const what = [
+    ...isTypeChanged ? [`type ${bc.type || EMPTY_MARK} \u2192 ${ac.type || EMPTY_MARK}`] : [],
+    ...isNotNullChanged ? [ac.notNull ? "NULL \u2192 NOT NULL" : "NOT NULL \u2192 NULL"] : [],
+    ...isDefaultChanged ? [`default ${bc.default ?? EMPTY_MARK} \u2192 ${ac.default ?? EMPTY_MARK}`] : [],
+    ...areKeysChanged ? [`keys ${beforeKeys || EMPTY_MARK} \u2192 ${afterKeys || EMPTY_MARK}`] : []
+  ];
+  const diff = {
+    status: STATUS.CHANGED,
+    changed: {
+      ...isTypeChanged ? { type: true } : {},
+      ...isNotNullChanged ? { notNull: true } : {},
+      ...isDefaultChanged ? { default: true } : {},
+      ...areKeysChanged ? { keys: true } : {}
+    }
+  };
+  return { diff, what };
+};
+var diffRelations = (before, after) => {
+  const unchanged = pairForeignKeys(
+    before.foreignKeys,
+    after.foreignKeys,
+    (o5, n3) => describeLine(before, o5) === describeLine(after, n3)
+  );
+  const same = pairForeignKeys(unchanged.removed, unchanged.added, (o5, n3) => {
+    if (!isSameName(o5.refTable, n3.refTable)) {
+      return false;
+    }
+    if (o5.name && n3.name) {
+      return o5.name === n3.name;
+    }
+    return !o5.name && !n3.name && joinColumns(o5) === joinColumns(n3);
+  });
+  const changed = same.pairs.map(
+    (pair) => ({
+      ...pair,
+      what: describeRelationChanges(before, pair.before, after, pair.after)
+    })
+  );
+  const describeKey = (fk) => `(${fk.columns.join(", ")}) \u2192 ${fk.refTable}`;
+  const notes = [
+    ...changed.map((c4) => `foreign key ${describeKey(c4.after)}: ${c4.what.join("; ")}`),
+    ...same.removed.flatMap((old) => {
+      const replacement = same.added.find((n3) => joinColumns(n3) === joinColumns(old));
+      return replacement ? [`foreign key (${old.columns.join(", ")}): now references ${replacement.refTable}`] : [`foreign key ${describeKey(old)} removed`];
+    }),
+    ...same.added.filter((fk) => !same.removed.some((o5) => joinColumns(o5) === joinColumns(fk))).map((fk) => `foreign key ${describeKey(fk)} added`)
+  ];
+  return {
+    diff: { removed: same.removed, added: same.added, changed },
+    notes
+  };
+};
+var pairForeignKeys = (removed, added, isMatch) => {
+  const taken = /* @__PURE__ */ new Set();
+  const pairs = removed.flatMap((old) => {
+    const match = added.find((n3) => !taken.has(n3) && isMatch(old, n3));
+    if (!match) {
+      return [];
+    }
+    taken.add(match);
+    return [{ before: old, after: match }];
+  });
+  return {
+    pairs,
+    removed: removed.filter((old) => !pairs.some((p5) => p5.before === old)),
+    added: added.filter((n3) => !taken.has(n3))
+  };
+};
+var describeLine = (table, fk) => {
+  const ends = deriveRelationEnds(table, fk);
+  const line = [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join("|");
+  return `${nameKey(line)}#${nameKey(`${fk.columns.join(",")}>${fk.refColumns.join(",")}`)}`;
+};
+var joinColumns = (fk) => fk.columns.map(nameKey).join(",");
+var describeRelationChanges = (before, old, after, now) => {
+  const list = (names) => names.join(", ");
+  const areColumnsChanged = nameKey(list(old.columns)) !== nameKey(list(now.columns));
+  const areRefColumnsChanged = !areColumnsChanged && nameKey(list(old.refColumns)) !== nameKey(list(now.refColumns));
+  const oldEnds = deriveRelationEnds(before, old);
+  const nowEnds = deriveRelationEnds(after, now);
+  return [
+    ...areColumnsChanged ? [`(${list(old.columns)}) \u2192 (${list(now.columns)})`] : [],
+    ...areRefColumnsChanged ? [`${now.refTable}(${list(old.refColumns)}) \u2192 ${now.refTable}(${list(now.refColumns)})`] : [],
+    ...old.onDelete === now.onDelete ? [] : [`ON DELETE ${old.onDelete} \u2192 ${now.onDelete}`],
+    ...old.onUpdate === now.onUpdate ? [] : [`ON UPDATE ${old.onUpdate} \u2192 ${now.onUpdate}`],
+    ...oldEnds.parent === nowEnds.parent ? [] : [`to ${now.refTable} ${MULTIPLICITY[oldEnds.parent]} \u2192 ${MULTIPLICITY[nowEnds.parent]}`],
+    ...oldEnds.child === nowEnds.child ? [] : [`from ${after.name} ${MULTIPLICITY[oldEnds.child]} \u2192 ${MULTIPLICITY[nowEnds.child]}`]
+  ];
+};
+var diffIndexes = (before, after) => {
+  const beforeSignatures = new Set(before.indexes.map((i2) => i2.signature));
+  const afterSignatures = new Set(after.indexes.map((i2) => i2.signature));
+  const removed = before.indexes.filter((i2) => !afterSignatures.has(i2.signature));
+  const added = after.indexes.filter((i2) => !beforeSignatures.has(i2.signature));
+  return {
+    diff: { removed, added },
+    notes: [
+      ...removed.map((i2) => `${describeIndex(i2)} removed`),
+      ...added.map((i2) => `${describeIndex(i2)} added`)
+    ]
+  };
+};
+var diffOthers = (before, after) => {
+  const toKey = (o5) => nameKey(`${o5.kind}|${o5.table ?? ""}|${o5.name}`);
+  const beforeByKey = new Map(before.map((o5) => [toKey(o5), o5]));
+  const afterKeys = new Set(after.map(toKey));
+  return {
+    added: after.filter((o5) => !beforeByKey.has(toKey(o5))),
+    removed: before.filter((o5) => !afterKeys.has(toKey(o5))),
+    changed: after.filter((o5) => {
+      const old = beforeByKey.get(toKey(o5));
+      return old !== void 0 && old.definition !== o5.definition;
+    })
+  };
+};
+
+// src/diff/risk.ts
+var findRisks = (before, after, diff) => {
+  useDialect(after.dialect);
+  const tableRisks = [...diff.tables.values()].flatMap((td) => listTableRisks(before, after, td));
+  const removed = diff.others.removed.map(
+    (o5) => ({
+      kind: RISK_KIND.OTHER_REMOVED,
+      table: o5.table,
+      text: `Drops ${o5.kind} ${o5.name}`
+    })
+  );
+  const added = diff.others.added.map(
+    (o5) => ({
+      kind: RISK_KIND.OTHER_ADDED,
+      table: o5.table,
+      text: `Adds ${o5.kind} ${o5.name}`
+    })
+  );
+  const changed = diff.others.changed.map(
+    (o5) => ({
+      kind: RISK_KIND.OTHER_CHANGED,
+      table: o5.table,
+      text: `Changes ${o5.kind} ${o5.name}`
+    })
+  );
+  return [...tableRisks, ...removed, ...added, ...changed];
+};
+var listTableRisks = (before, after, td) => {
+  if (td.status === STATUS.REMOVED) {
+    return [{ kind: RISK_KIND.TABLE_REMOVED, table: td.name, text: `Drops table ${td.name}` }];
+  }
+  const renamed = td.renamedFrom ? [
+    {
+      kind: RISK_KIND.TABLE_RENAMED,
+      table: td.name,
+      text: `Renames table ${td.renamedFrom} to ${td.name}`
+    }
+  ] : [];
+  const b4 = findTable(before.tables, td.name);
+  const a3 = findTable(after.tables, td.name);
+  if (td.status === STATUS.ADDED || !b4 || !a3) {
+    return renamed;
+  }
+  return [
+    ...renamed,
+    ...listPrimaryKeyRisks(td, b4, a3),
+    ...listColumnRisks(td, b4, a3),
+    ...td.indexes.added.filter((idx) => idx.unique).map((idx) => ({
+      kind: RISK_KIND.UNIQUE_ADDED,
+      table: td.name,
+      text: `Adds a unique constraint on ${td.name} (${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ""}`
+    })),
+    ...listForeignKeyRisks(td, b4, a3),
+    ...td.indexes.removed.map((idx) => ({
+      kind: RISK_KIND.INDEX_REMOVED,
+      table: td.name,
+      text: `Drops ${describeIndex(idx)} on ${td.name}`
+    }))
+  ];
+};
+var listPrimaryKeyRisks = (td, b4, a3) => {
+  const old = listPrimaryKey(b4);
+  const now = listPrimaryKey(a3);
+  if (isSameSet(old, now)) {
+    return [];
+  }
+  return [
+    {
+      kind: RISK_KIND.PRIMARY_KEY_CHANGED,
+      table: td.name,
+      text: `Changes the primary key of ${td.name}: ${formatKey(old)} \u2192 ${formatKey(now)}`
+    }
+  ];
+};
+var listColumnRisks = (td, b4, a3) => [...td.columns.entries()].flatMap(([key, cd]) => {
+  const old = b4.columns.find((c4) => nameKey(c4.name) === key);
+  const col = a3.columns.find((c4) => nameKey(c4.name) === key);
+  if (cd.status === STATUS.REMOVED) {
+    return old ? [
+      {
+        kind: RISK_KIND.COLUMN_REMOVED,
+        table: td.name,
+        text: `Drops column ${td.name}.${old.name}`
+      }
+    ] : [];
+  }
+  if (!col) {
+    return [];
+  }
+  const notNull = describeNotNullRisks(td.name, cd, col).map(
+    (text) => ({ kind: RISK_KIND.NOT_NULL, table: td.name, text })
+  );
+  const typeChanged = cd.status === STATUS.CHANGED && cd.changed.type && old ? [
+    {
+      kind: RISK_KIND.TYPE_CHANGED,
+      table: td.name,
+      text: `Changes the type of ${td.name}.${col.name}: ${old.type || EMPTY_MARK} \u2192 ${col.type || EMPTY_MARK}`
+    }
+  ] : [];
+  return [...notNull, ...typeChanged];
+});
+var describeNotNullRisks = (tableName, cd, col) => {
+  const name2 = `${tableName}.${col.name}`;
+  if (!col.notNull) {
+    return [];
+  }
+  if (cd.status === STATUS.ADDED) {
+    return col.default === null ? [`Adds NOT NULL column ${name2} without a default`] : [];
+  }
+  if (!cd.changed.notNull) {
+    return [];
+  }
+  return col.default === null ? [`Makes column NOT NULL ${name2} without a default`] : [`Makes column NOT NULL ${name2}; its default does not fill existing NULLs`];
+};
+var listForeignKeyRisks = (td, b4, a3) => {
+  const added = a3.foreignKeys.filter(
+    (fk) => !b4.foreignKeys.some((o5) => hasSameColumns(o5, fk) && isSameName(o5.refTable, fk.refTable))
+  ).map((fk) => ({
+    kind: RISK_KIND.FOREIGN_KEY_ADDED,
+    table: td.name,
+    text: `Adds a foreign key ${td.name}(${fk.columns.join(", ")}) \u2192 ${fk.refTable}(${fk.refColumns.join(", ")})`
+  }));
+  const cascading = a3.foreignKeys.flatMap((fk) => {
+    const old = b4.foreignKeys.find((o5) => hasSameColumns(o5, fk));
+    return fk.onDelete === ACTION.CASCADE && old && old.onDelete !== ACTION.CASCADE ? [
+      {
+        kind: RISK_KIND.ON_DELETE_CASCADE,
+        table: td.name,
+        text: `Changes ON DELETE of ${td.name}(${fk.columns.join(", ")}) \u2192 ${fk.refTable} to CASCADE (was ${old.onDelete})`
+      }
+    ] : [];
+  });
+  return [...added, ...cascading];
+};
+var listPrimaryKey = (table) => table.columns.filter((c4) => c4.pk > 0).sort((x8, y6) => x8.pk - y6.pk).map((c4) => c4.name);
+var formatKey = (columns) => columns.length === 0 ? EMPTY_MARK : `(${columns.join(", ")})`;
+var hasSameColumns = (x8, y6) => x8.columns.length === y6.columns.length && x8.columns.every((c4, i2) => isSameName(c4, y6.columns[i2] ?? ""));
+
+// src/git/files.ts
+import { createHash as createHash4 } from "node:crypto";
+
+// src/git/git.ts
+import { execFile } from "node:child_process";
+var runGit = (cwd, args2) => new Promise((resolve3, reject) => {
+  execFile(
+    "git",
+    [...args2],
+    { cwd, maxBuffer: MAX_BUFFER, encoding: "utf8" },
+    (err2, stdout, stderr) => {
+      if (err2) {
+        err2.message = `git ${args2[0]} failed: ${String(stderr || err2.message).trim()}`;
+        reject(err2);
+      } else {
+        resolve3(stdout);
+      }
+    }
+  );
+});
+var assertObjectId = (sha) => {
+  if (!OBJECT_ID.test(sha)) {
+    throw new Error(`Not a commit SHA: ${sha}`);
+  }
+  return sha;
+};
+var listParents = async (cwd, commit) => {
+  assertObjectId(commit);
+  const found = await readParents(cwd, commit) ?? await fetchAndReadParents(cwd, commit);
+  return (found ?? []).map(assertObjectId);
+};
+var fetchAndReadParents = async (cwd, commit) => {
+  try {
+    await runGit(cwd, [
+      "fetch",
+      "--no-tags",
+      "--no-recurse-submodules",
+      "--depth=2",
+      "origin",
+      commit
+    ]);
+  } catch {
+  }
+  return readParents(cwd, commit);
+};
+var readParents = async (cwd, commit) => {
+  try {
+    const line = (await runGit(cwd, ["rev-list", "--parents", "-n", "1", commit])).trim().split(/\s+/);
+    const parents = line.slice(1).filter(Boolean);
+    await Promise.all(
+      parents.map((parent) => runGit(cwd, ["cat-file", "-e", `${parent}^{commit}`]))
+    );
+    return parents.length > 0 ? parents : null;
+  } catch {
+    return null;
+  }
+};
+
+// src/git/glob.ts
+var globToRegExp = (pattern) => {
+  const normalized = pattern.trim().replace(BACKSLASH, "/").replace(LEADING_DOT_SLASH, "").replace(LEADING_SLASH, "");
+  let source = "";
+  let position = 0;
+  let braces = 0;
+  while (position < normalized.length) {
+    const token = readToken(normalized, position, braces);
+    source += token.source;
+    position += token.width;
+    braces = token.braces;
+  }
+  if (braces > 0) {
+    throw new Error(`Unbalanced "{" in pattern: ${pattern}`);
+  }
+  return new RegExp(`^${source}$`);
+};
+var readToken = (pattern, position, braces) => {
+  const char = pattern.charAt(position);
+  if (char === GLOB_CHAR.STAR) {
+    return readStar(pattern, position, braces);
+  }
+  if (char === GLOB_CHAR.QUESTION) {
+    return { source: "[^/]", width: 1, braces };
+  }
+  if (char === GLOB_CHAR.OPEN_BRACKET) {
+    return readCharacterClass(pattern, position, braces);
+  }
+  if (char === GLOB_CHAR.OPEN_BRACE) {
+    return { source: "(?:", width: 1, braces: braces + 1 };
+  }
+  if (char === GLOB_CHAR.CLOSE_BRACE && braces > 0) {
+    return { source: ")", width: 1, braces: braces - 1 };
+  }
+  if (char === GLOB_CHAR.COMMA && braces > 0) {
+    return { source: "|", width: 1, braces };
+  }
+  return { source: char.replace(REGEXP_SPECIAL_CHAR, "\\$&"), width: 1, braces };
+};
+var readStar = (pattern, position, braces) => {
+  if (pattern.charAt(position + 1) !== GLOB_CHAR.STAR) {
+    return { source: "[^/]*", width: 1, braces };
+  }
+  const hasSlash = pattern.charAt(position + 2) === GLOB_CHAR.SLASH;
+  return { source: hasSlash ? "(?:.*/)?" : ".*", width: hasSlash ? 3 : 2, braces };
+};
+var readCharacterClass = (pattern, position, braces) => {
+  const end = pattern.indexOf(GLOB_CHAR.CLOSE_BRACKET, position + 1);
+  if (end < 0) {
+    return { source: "\\[", width: 1, braces };
+  }
+  const body3 = pattern.slice(position + 1, end).replace(NEGATED_CLASS, "^").replace(BACKSLASH, "\\\\");
+  return { source: `[${body3}]`, width: end + 1 - position, braces };
+};
+
+// src/git/path.ts
+var getBaseName = (path6) => path6.slice(path6.lastIndexOf(PATH_SEPARATOR) + 1);
+
+// src/git/order.ts
+var orderFiles = (files, order) => {
+  const compareNames2 = order === ORDER.NUMERIC ? compareNumeric : compareLexical;
+  return [...files].sort(
+    (a3, b4) => compareNames2(getBaseName(a3.path), getBaseName(b4.path)) || compareLexical(a3.path, b4.path)
+  );
+};
+var compareLexical = (a3, b4) => {
+  if (a3 < b4) {
+    return -1;
+  }
+  return a3 > b4 ? 1 : 0;
+};
+var compareNumeric = (a3, b4) => {
+  const partsA = a3.match(DIGIT_OR_NON_DIGIT_RUN) ?? [];
+  const partsB = b4.match(DIGIT_OR_NON_DIGIT_RUN) ?? [];
+  const shared = Math.min(partsA.length, partsB.length);
+  for (let i2 = 0; i2 < shared; i2++) {
+    const result = compareParts(partsA[i2] ?? "", partsB[i2] ?? "");
+    if (result) {
+      return result;
+    }
+  }
+  return partsA.length - partsB.length;
+};
+var compareParts = (x8, y6) => {
+  if (x8 === y6) {
+    return 0;
+  }
+  if (STARTS_WITH_DIGIT.test(x8) && STARTS_WITH_DIGIT.test(y6)) {
+    const numberX = BigInt(x8);
+    const numberY = BigInt(y6);
+    if (numberX !== numberY) {
+      return numberX < numberY ? -1 : 1;
+    }
+    return x8.length < y6.length ? 1 : -1;
+  }
+  return x8 < y6 ? -1 : 1;
+};
+
+// src/git/files.ts
+var listFiles = async (cwd, commit) => {
+  const out2 = await runGit(cwd, ["ls-tree", "-r", "-z", "--full-tree", assertObjectId(commit)]);
+  return out2.split("\0").filter(Boolean).map((line) => {
+    const tab = line.indexOf("	");
+    const [mode, type, sha] = line.slice(0, tab).split(" ");
+    return { mode, type, sha: sha ?? "", path: line.slice(tab + 1) };
+  }).filter((entry) => entry.type === GIT_OBJECT_TYPE.BLOB && entry.mode !== GIT_FILE_MODE.SYMLINK).map(({ path: path6, sha }) => ({ path: path6, sha }));
+};
+var selectFiles = (all, options) => {
+  const includes = options.include.map(globToRegExp);
+  const excludes = options.exclude.map((pattern) => ({
+    matcher: globToRegExp(pattern),
+    // An exclude pattern without "/" also matches the file name alone, so "*.down.sql" works anywhere.
+    isMatchedByName: !pattern.includes(PATH_SEPARATOR)
+  }));
+  const isExcluded = (path6) => excludes.some(
+    ({ matcher, isMatchedByName }) => matcher.test(path6) || isMatchedByName && matcher.test(getBaseName(path6))
+  );
+  return orderFiles(
+    all.filter(
+      (file) => includes.some((matcher) => matcher.test(file.path)) && !isExcluded(file.path)
+    ),
+    options.order
+  );
+};
+var readFiles = async (cwd, files) => {
+  const read = [];
+  for (const file of files) {
+    const sql = await runGit(cwd, ["cat-file", "blob", assertObjectId(file.sha)]);
+    read.push({ name: file.path, sql });
+  }
+  return read;
+};
+var buildFingerprint = (parts) => createHash4("sha256").update(JSON.stringify(parts)).digest("hex");
+var isSameFileList = (a3, b4) => a3.length === b4.length && a3.every((file, i2) => file.path === b4[i2]?.path && file.sha === b4[i2]?.sha);
+
+// src/schema/migrationError.ts
+var MigrationError = class extends Error {
+  file;
+  detail;
+  constructor(file, detail) {
+    super(`Failed to apply migration ${file}: ${detail}`);
+    this.name = "MigrationError";
+    this.file = file;
+    this.detail = detail;
+  }
+};
+
+// src/schema/schema.ts
+var buildSchema = (dialect, tables, others) => {
+  useDialect(dialect);
+  const sorted = [...tables].sort((a3, b4) => compareNames(a3.name, b4.name));
+  const entries = sorted.map((t2) => {
+    const indexes = [...t2.indexes].sort(
+      (a3, b4) => compareNames(sortKeyOfIndex(a3), sortKeyOfIndex(b4))
+    );
+    const foreignKeys = [...t2.foreignKeys].sort(
+      (a3, b4) => compareNames(
+        nameKey(`${a3.columns.join(",")}|${a3.refTable}`),
+        nameKey(`${b4.columns.join(",")}|${b4.refTable}`)
+      )
+    );
+    return [t2.name, { ...t2, foreignKeys, indexes, uniques: listUniqueColumnSets(t2, indexes) }];
+  });
+  const sortedOthers = [...others].sort(
+    (a3, b4) => compareNames(`${a3.kind}|${a3.table ?? ""}|${a3.name}`, `${b4.kind}|${b4.table ?? ""}|${b4.name}`)
+  );
+  return { dialect, tables: new Map(entries), others: sortedOthers };
+};
+var normalizeType = (type) => String(type ?? "").trim();
+var normalizeAction = (value) => {
+  const upper = String(value ?? "").trim().toUpperCase();
+  return Object.values(ACTION).find((action5) => action5 === upper) ?? ACTION.NO_ACTION;
+};
+var sortKeyOfIndex = (idx) => `${idx.unique ? 0 : 1}|${idx.columns ? nameKey(idx.columns.join(",")) : `~${idx.definition}`}`;
+var listUniqueColumnSets = (table, indexes) => {
+  const pk = table.columns.filter((c4) => c4.pk > 0).sort((a3, b4) => a3.pk - b4.pk).map((c4) => c4.name);
+  const candidates = [
+    ...pk.length > 0 ? [pk] : [],
+    ...indexes.flatMap((idx) => idx.unique && !idx.partial && idx.columns ? [idx.columns] : [])
+  ];
+  return candidates.filter((set, i2) => candidates.findIndex((other) => isSameSet(other, set)) === i2);
+};
+
+// src/schema/sql.ts
+var splitStatements = (sql) => [...scanStatements(sql)];
+var findChecks = (sql) => [...scanChecks(sql)];
+var matchParen = (sql, open2) => {
+  let depth = 0;
+  let i2 = open2;
+  while (i2 < sql.length) {
+    const ch = sql.charAt(i2);
+    if (QUOTE_CHARS.has(ch)) {
+      i2 = skipQuoted(sql, i2, ch);
+      continue;
+    }
+    if (ch === SQL_CHAR.OPEN_PAREN) {
+      depth += 1;
+    }
+    if (ch === SQL_CHAR.CLOSE_PAREN) {
+      depth -= 1;
+      if (depth === BALANCED_DEPTH) {
+        return i2;
+      }
+    }
+    i2 += 1;
+  }
+  return sql.length;
+};
+var collapseWhitespace = (text) => text.replace(WHITESPACE_RUN, " ").trim();
+function* scanStatements(sql) {
+  let current = "";
+  let i2 = 0;
+  while (i2 < sql.length) {
+    const ch = sql.charAt(i2);
+    const dollarTag = ch === SQL_CHAR.DOLLAR ? findDollarTag(sql, i2) : void 0;
+    if (isCommentStart(sql, i2)) {
+      i2 = skipComment(sql, i2);
+      current += " ";
+    } else if (QUOTE_CHARS.has(ch)) {
+      const end = skipQuoted(sql, i2, ch);
+      current += sql.slice(i2, end);
+      i2 = end;
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      const end = skipBracketed(sql, i2);
+      current += sql.slice(i2, end);
+      i2 = end;
+    } else if (dollarTag !== void 0) {
+      i2 = skipDollarQuoted(sql, i2, dollarTag);
+      current += " ";
+    } else if (ch === SQL_CHAR.SEMICOLON) {
+      if (current.trim()) {
+        yield current.trim();
+      }
+      current = "";
+      i2 += 1;
+    } else {
+      current += ch;
+      i2 += 1;
+    }
+  }
+  if (current.trim()) {
+    yield current.trim();
+  }
+}
+function* scanChecks(sql) {
+  let i2 = 0;
+  while (i2 < sql.length) {
+    const ch = sql.charAt(i2);
+    if (QUOTE_CHARS.has(ch)) {
+      i2 = skipQuoted(sql, i2, ch);
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      i2 = skipBracketed(sql, i2);
+    } else if (isCommentStart(sql, i2)) {
+      i2 = skipComment(sql, i2);
+    } else if (IDENTIFIER_START.test(ch)) {
+      const wordEnd = skipWord(sql, i2);
+      const word = sql.slice(i2, wordEnd);
+      const open2 = skipWhitespace2(sql, wordEnd);
+      if (word.toUpperCase() === SQL_KEYWORD.CHECK && sql.charAt(open2) === SQL_CHAR.OPEN_PAREN) {
+        const close = matchParen(sql, open2);
+        yield collapseWhitespace(sql.slice(open2 + 1, close));
+        i2 = close + 1;
+      } else {
+        i2 = wordEnd;
+      }
+    } else {
+      i2 += 1;
+    }
+  }
+}
+var isCommentStart = (sql, i2) => sql.startsWith(SQL_TOKEN.LINE_COMMENT, i2) || sql.startsWith(SQL_TOKEN.BLOCK_COMMENT_START, i2);
+var skipComment = (sql, start2) => {
+  if (sql.startsWith(SQL_TOKEN.LINE_COMMENT, start2)) {
+    const end2 = sql.indexOf("\n", start2);
+    return end2 < 0 ? sql.length : end2 + 1;
+  }
+  const end = sql.indexOf(SQL_TOKEN.BLOCK_COMMENT_END, start2 + SQL_TOKEN.BLOCK_COMMENT_START.length);
+  return end < 0 ? sql.length : end + SQL_TOKEN.BLOCK_COMMENT_END.length;
+};
+var skipQuoted = (sql, start2, quote) => {
+  let i2 = start2 + 1;
+  while (i2 < sql.length) {
+    if (sql.charAt(i2) !== quote) {
+      i2 += 1;
+    } else if (sql.charAt(i2 + 1) === quote) {
+      i2 += 2;
+    } else {
+      return i2 + 1;
+    }
+  }
+  return sql.length;
+};
+var skipBracketed = (sql, start2) => {
+  const end = sql.indexOf(SQL_CHAR.CLOSE_BRACKET, start2 + 1);
+  return end < 0 ? sql.length : end + 1;
+};
+var findDollarTag = (sql, i2) => DOLLAR_TAG.exec(sql.slice(i2))?.[0];
+var skipDollarQuoted = (sql, start2, tag) => {
+  const end = sql.indexOf(tag, start2 + tag.length);
+  return end < 0 ? sql.length : end + tag.length;
+};
+var skipWord = (sql, start2) => {
+  let i2 = start2;
+  while (i2 < sql.length && IDENTIFIER_PART.test(sql.charAt(i2))) {
+    i2 += 1;
+  }
+  return i2;
+};
+var skipWhitespace2 = (sql, start2) => {
+  let i2 = start2;
+  while (i2 < sql.length && WHITESPACE.test(sql.charAt(i2))) {
+    i2 += 1;
+  }
+  return i2;
+};
+
+// src/schema/postgres.ts
+var loadPostgres = async (files) => {
+  const { PGlite } = await Promise.resolve().then(() => (init_dist(), dist_exports));
+  const db = new PGlite();
+  try {
+    await db.waitReady;
+    for (const file of files) {
+      try {
+        await db.exec(file.sql);
+      } catch (err2) {
+        throw new MigrationError(file.name, err2 instanceof Error ? err2.message : String(err2));
+      }
+    }
+    return await readPostgres(db);
+  } finally {
+    await db.close();
+  }
+};
+var readPostgres = async (db) => {
+  const relations = await queryRows(
+    db,
+    `
+    SELECT t.table_schema AS schema, t.table_name AS name, t.table_type AS type,
+           format('%I.%I', t.table_schema, t.table_name)::regclass::oid AS oid
+    FROM information_schema.tables t
+    WHERE t.table_schema NOT IN ${PG_SYSTEM_SCHEMAS} AND t.table_schema NOT LIKE 'pg\\_temp%'
+      AND t.table_type IN ('BASE TABLE', 'VIEW')`
+  );
+  const views = await readViews(db);
+  const tableRelations = relations.filter((r3) => r3.type === PG_RELATION_TYPE.BASE_TABLE);
+  if (tableRelations.length === 0) {
+    return buildSchema(DIALECT.POSTGRES, [], views);
+  }
+  const oids = `(${tableRelations.map((r3) => r3.oid).join(",")})`;
+  const attributes = await readAttributes(db, oids);
+  const constraints = await readConstraints(db, oids);
+  const relationsByOid = new Map(
+    tableRelations.map((r3) => [
+      r3.oid,
+      {
+        name: toDisplayName(r3),
+        attnames: toAttributeNames(attributes.filter((a3) => a3.oid === r3.oid))
+      }
+    ])
+  );
+  const catalog = {
+    relations: relationsByOid,
+    parents: new Map([
+      ...await readReferencedRelations(db, constraints, relationsByOid),
+      ...relationsByOid
+    ]),
+    attributes,
+    constraints,
+    indexes: await readIndexes(db, oids),
+    triggers: await readTriggers(db, oids)
+  };
+  const readings = [...relationsByOid].map(([oid, relation]) => readTable(catalog, oid, relation));
+  return buildSchema(
+    DIALECT.POSTGRES,
+    readings.map((reading) => reading.table),
+    [...views, ...readings.flatMap((reading) => reading.others)]
+  );
+};
+var queryRows = async (db, sql) => (await db.query(sql)).rows;
+var readViews = async (db) => {
+  const rows = await queryRows(
+    db,
+    `
+    SELECT n.nspname AS schema, c.relname AS name, c.relkind AS kind, pg_get_viewdef(c.oid) AS def
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind IN ('v', 'm') AND n.nspname NOT IN ${PG_SYSTEM_SCHEMAS}`
+  );
+  return rows.map(
+    (r3) => ({
+      kind: r3.kind === PG_RELKIND.MATERIALIZED_VIEW ? OTHER_KIND.MATERIALIZED_VIEW : OTHER_KIND.VIEW,
+      name: toDisplayName(r3),
+      table: null,
+      definition: collapseWhitespace(r3.def ?? "")
+    })
+  );
+};
+var readAttributes = (db, oids) => queryRows(
+  db,
+  `
+    SELECT a.attrelid AS oid, a.attnum AS num, a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
+           a.attnotnull AS notnull, a.attgenerated AS generated, pg_get_expr(d.adbin, d.adrelid) AS def
+    FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+    WHERE a.attrelid IN ${oids} AND a.attnum > 0 AND NOT a.attisdropped
+    ORDER BY a.attrelid, a.attnum`
+);
+var readConstraints = (db, oids) => queryRows(
+  db,
+  `
+    SELECT c.conrelid AS oid, c.conname AS name, c.contype AS type, c.conkey AS key,
+           c.confrelid AS ref, c.confkey AS refkey, c.confdeltype AS ondelete, c.confupdtype AS onupdate,
+           pg_get_constraintdef(c.oid) AS def
+    FROM pg_constraint c
+    WHERE c.conrelid IN ${oids}
+    ORDER BY c.conrelid, c.conname`
+);
+var readIndexes = (db, oids) => queryRows(
+  db,
+  `
+    SELECT i.indrelid AS oid, ic.relname AS name, i.indkey::int2[] AS key, i.indisunique AS uniq,
+           i.indpred IS NOT NULL AS partial, pg_get_indexdef(i.indexrelid) AS def
+    FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
+    WHERE i.indrelid IN ${oids} AND NOT i.indisprimary
+    ORDER BY ic.relname`
+);
+var readTriggers = (db, oids) => queryRows(
+  db,
+  `
+    SELECT t.tgrelid AS oid, t.tgname AS name, pg_get_triggerdef(t.oid) AS def
+    FROM pg_trigger t WHERE t.tgrelid IN ${oids} AND NOT t.tgisinternal`
+);
+var readReferencedRelations = async (db, constraints, known) => {
+  const oids = [...new Set(constraints.filter((c4) => isForeignKey(c4)).map((c4) => c4.ref))].filter(
+    (oid) => !known.has(oid)
+  );
+  if (oids.length === 0) {
+    return /* @__PURE__ */ new Map();
+  }
+  const rows = await queryRows(
+    db,
+    `
+      SELECT c.oid, n.nspname AS schema, c.relname AS name, a.attnum AS num, a.attname AS att
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
+      WHERE c.oid IN (${oids.join(",")})`
+  );
+  return new Map(
+    oids.flatMap((oid) => {
+      const own = rows.filter((r3) => r3.oid === oid);
+      const [first] = own;
+      return first ? [[oid, { name: toDisplayName(first), attnames: new Map(own.map((r3) => [r3.num, r3.att])) }]] : [];
+    })
+  );
+};
+var readTable = (catalog, oid, relation) => {
+  const ownConstraints = catalog.constraints.filter((c4) => c4.oid === oid);
+  const primaryKey = ownConstraints.filter((c4) => c4.type === PG_CONSTRAINT_TYPE.PRIMARY_KEY).flatMap((c4) => toAttributeList(c4.key, relation.attnames));
+  const ownAttributes = catalog.attributes.filter((a3) => a3.oid === oid);
+  const table = {
+    name: relation.name,
+    columns: ownAttributes.filter((a3) => !isGenerated(a3)).map((a3) => ({
+      name: a3.name,
+      type: normalizeType(a3.type),
+      notNull: a3.notnull,
+      pk: primaryKey.indexOf(a3.name) + 1,
+      default: a3.def
+    })),
+    foreignKeys: ownConstraints.filter((c4) => isForeignKey(c4)).map((c4) => {
+      const parent = catalog.parents.get(c4.ref);
+      return {
+        name: c4.name,
+        columns: toAttributeList(c4.key, relation.attnames),
+        refTable: parent?.name ?? String(c4.ref),
+        refColumns: toAttributeList(c4.refkey, parent?.attnames),
+        onDelete: toAction(c4.ondelete),
+        onUpdate: toAction(c4.onupdate)
+      };
+    }),
+    indexes: catalog.indexes.filter((idx) => idx.oid === oid).map((idx) => {
+      const key = toNumbers(idx.key);
+      const parts = parseIndexParts(idx.def);
+      return {
+        name: idx.name,
+        columns: key.includes(PG_EXPRESSION_ATTNUM) ? null : toAttributeList(idx.key, relation.attnames),
+        unique: idx.uniq,
+        partial: idx.partial,
+        definition: idx.def,
+        keys: parts.keys,
+        where: parts.where,
+        // pg_get_indexdef without the index and table names: the method, key
+        // order, collation, INCLUDE and WHERE all count; the names do not.
+        signature: idx.def.replace(PG_INDEX_NAMES, "CREATE $1INDEX ON ")
+      };
+    })
+  };
+  const others = [
+    ...ownAttributes.filter((a3) => isGenerated(a3)).map(
+      (a3) => ({
+        kind: OTHER_KIND.GENERATED_COLUMN,
+        name: `${relation.name}.${a3.name}`,
+        table: relation.name,
+        definition: a3.def ?? ""
+      })
+    ),
+    ...ownConstraints.filter((c4) => c4.type === PG_CONSTRAINT_TYPE.CHECK).map(
+      (c4) => ({
+        kind: OTHER_KIND.CHECK,
+        name: `${relation.name}: ${c4.name}`,
+        table: relation.name,
+        definition: c4.def
+      })
+    ),
+    ...catalog.triggers.filter((t2) => t2.oid === oid).map(
+      (t2) => ({
+        kind: OTHER_KIND.TRIGGER,
+        name: `${relation.name}: ${t2.name}`,
+        table: relation.name,
+        definition: t2.def
+      })
+    )
+  ];
+  return { table, others };
+};
+var isForeignKey = (constraint) => constraint.type === PG_CONSTRAINT_TYPE.FOREIGN_KEY;
+var isGenerated = (attribute) => Boolean(attribute.generated);
+var toDisplayName = (relation) => relation.schema === PG_SCHEMA.PUBLIC ? relation.name : `${relation.schema}${QUALIFIED_SEPARATOR}${relation.name}`;
+var toAttributeNames = (attributes) => new Map(attributes.map((a3) => [a3.num, a3.name]));
+var toAttributeList = (value, attnames) => toNumbers(value).map((n3) => attnames?.get(n3) ?? String(n3));
+var toAction = (code) => Object.hasOwn(PG_ACTION_CODE, code) ? PG_ACTION_CODE[code] : ACTION.NO_ACTION;
+var toNumbers = (value) => {
+  if (value === null || value === void 0) {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.map(Number);
+  }
+  return String(value).replace(/[{}]/g, "").split(/[,\s]+/).filter(Boolean).map(Number);
+};
+var parseIndexParts = (def) => {
+  const using = def.search(PG_INDEX_USING);
+  const open2 = def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using);
+  const close = findClosingParen(def, open2);
+  const where2 = PG_INDEX_WHERE.exec(def.slice(close + 1))?.[1];
+  return { keys: def.slice(open2 + 1, close), where: where2 ?? null };
+};
+var findClosingParen = (def, open2) => {
+  let depth = 0;
+  for (let i2 = open2; i2 < def.length; i2++) {
+    if (def.charAt(i2) === SQL_CHAR.OPEN_PAREN) {
+      depth += 1;
+    }
+    if (def.charAt(i2) === SQL_CHAR.CLOSE_PAREN) {
+      depth -= 1;
+      if (depth === BALANCED_DEPTH) {
+        return i2;
       }
     }
   }
-  return new Set([...selected].sort(compareNames));
-}
+  return open2;
+};
 
-// src/main.js
-function readInputs() {
-  const choice = (name2, allowed, fallback) => {
-    const value = getInput(name2) || fallback;
-    if (!allowed.includes(value)) throw new Error(`${name2} must be one of ${allowed.join(", ")} (got "${value}").`);
-    return value;
+// src/schema/sqlite.ts
+import { DatabaseSync } from "node:sqlite";
+var loadSqlite = async (files) => {
+  const db = new DatabaseSync(":memory:", {
+    // Match the defaults of the sqlite3 command line shell, which migrations
+    // are usually written against.
+    enableForeignKeyConstraints: false,
+    enableDoubleQuotedStringLiterals: true
+  });
+  try {
+    for (const file of files) {
+      try {
+        db.exec(file.sql);
+      } catch (err2) {
+        throw new MigrationError(file.name, err2 instanceof Error ? err2.message : String(err2));
+      }
+    }
+    return readSqlite(db);
+  } finally {
+    db.close();
+  }
+};
+var readSqlite = (db) => {
+  useDialect(DIALECT.SQLITE);
+  const queries = prepareQueries(db);
+  const entries = db.prepare(
+    "SELECT name, type, wr FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
+  ).all().map(
+    (r3) => ({
+      name: String(r3.name),
+      type: String(r3.type),
+      isWithoutRowid: isFlagOn(r3.wr)
+    })
+  );
+  const virtualTables = entries.filter((entry) => entry.type === SQLITE_TABLE_TYPE.VIRTUAL).map(
+    (entry) => ({
+      kind: OTHER_KIND.VIRTUAL_TABLE,
+      name: entry.name,
+      table: null,
+      definition: findSql(queries, entry.name) ?? ""
+    })
+  );
+  const readings = entries.filter((entry) => entry.type === SQLITE_TABLE_TYPE.TABLE).map((entry) => readTable2(queries, entry));
+  const tables = resolveForeignKeys(readings.map((reading) => reading.table));
+  const others = [
+    ...virtualTables,
+    ...readings.flatMap((reading) => reading.others),
+    ...readViewsAndTriggers(db)
+  ];
+  return buildSchema(DIALECT.SQLITE, tables, others);
+};
+var prepareQueries = (db) => ({
+  sqlOf: db.prepare("SELECT sql FROM sqlite_schema WHERE name = ?"),
+  tableInfo: db.prepare("SELECT * FROM pragma_table_xinfo(?)"),
+  foreignKeyList: db.prepare("SELECT * FROM pragma_foreign_key_list(?)"),
+  indexList: db.prepare("SELECT * FROM pragma_index_list(?)"),
+  indexInfo: db.prepare("SELECT * FROM pragma_index_info(?) ORDER BY seqno")
+});
+var findSql = (queries, name2) => {
+  const sql = queries.sqlOf.get(name2)?.sql;
+  return sql === null || sql === void 0 ? null : String(sql);
+};
+var readTable2 = (queries, entry) => {
+  const info3 = queries.tableInfo.all(entry.name);
+  const generatedColumns = info3.filter((r3) => isGeneratedColumn(Number(r3.hidden))).map(
+    (r3) => ({
+      kind: OTHER_KIND.GENERATED_COLUMN,
+      name: `${entry.name}.${r3.name}`,
+      table: entry.name,
+      definition: normalizeType(r3.type)
+    })
+  );
+  const checks = findChecks(findSql(queries, entry.name) ?? "").map(
+    (check) => ({
+      kind: OTHER_KIND.CHECK,
+      name: `${entry.name}: CHECK (${check})`,
+      table: entry.name,
+      definition: check
+    })
+  );
+  const table = {
+    name: entry.name,
+    columns: readColumns(info3, entry),
+    indexes: readIndexes2(queries, entry.name),
+    foreignKeys: readForeignKeys(queries, entry.name)
   };
-  const positive = (name2, fallback) => {
-    const value = getInput(name2) || fallback;
-    const n3 = Number(value);
-    if (!Number.isInteger(n3) || n3 < 1) throw new Error(`${name2} must be a positive integer (got "${value}").`);
-    return n3;
-  };
-  const list = (name2) => getMultilineInput(name2).flatMap((l2) => l2.split(",")).map((s4) => s4.trim()).filter(Boolean);
-  const include2 = list("migrations");
-  if (include2.length === 0) throw new Error("migrations must list at least one file pattern, e.g. db/migrations/*.sql");
-  const id = getInput("id") || "default";
-  if (!/^[A-Za-z0-9._-]{1,64}$/.test(id)) throw new Error('id may only contain letters, digits, ".", "_" and "-".');
+  return { table, others: [...generatedColumns, ...checks] };
+};
+var isGeneratedColumn = (hidden) => hidden === SQLITE_HIDDEN.VIRTUAL_GENERATED || hidden === SQLITE_HIDDEN.STORED_GENERATED;
+var isFlagOn = (value) => Number(value) === SQLITE_FLAG_ON;
+var readColumns = (info3, entry) => {
+  const keyColumnCount = info3.filter((r3) => Number(r3.pk) > 0).length;
+  return info3.filter((r3) => Number(r3.hidden) === SQLITE_HIDDEN.NORMAL).map(
+    (r3) => ({
+      name: String(r3.name),
+      type: normalizeType(r3.type),
+      // SQLite reports these as nullable, but they can never hold NULL: an
+      // INTEGER PRIMARY KEY is the rowid, and WITHOUT ROWID tables enforce
+      // NOT NULL on their primary key. Other primary key columns of ordinary
+      // tables really accept NULL in SQLite, so they stay nullable.
+      notNull: isFlagOn(r3.notnull) || Number(r3.pk) > 0 && (entry.isWithoutRowid || keyColumnCount === SINGLE_COLUMN_KEY && String(r3.type).trim().toUpperCase() === SQLITE_ROWID_TYPE),
+      pk: Number(r3.pk),
+      default: r3.dflt_value === null ? null : String(r3.dflt_value)
+    })
+  );
+};
+var readIndexes2 = (queries, tableName) => queries.indexList.all(tableName).filter((idx) => idx.origin !== SQLITE_INDEX_ORIGIN.PRIMARY_KEY).map((idx) => {
+  const indexName = String(idx.name);
+  const keyColumns = queries.indexInfo.all(indexName).map((r3) => r3.name === null ? null : String(r3.name));
+  const columns = keyColumns.flatMap((c4) => c4 === null ? [] : [c4]);
+  const sql = findSql(queries, indexName);
+  const parts = sql === null ? { keys: keyColumns.join(", "), where: null } : parseIndexParts2(sql);
+  const isUnique = isFlagOn(idx.unique);
   return {
-    dialect: choice("dialect", Object.keys(DIALECTS), "sqlite"),
-    include: include2,
-    exclude: list("exclude"),
-    order: (
-      /** @type {'numeric'|'lexical'} */
-      choice("order", ["numeric", "lexical"], "numeric")
-    ),
-    scope: (
-      /** @type {'related'|'all'} */
-      choice("scope", ["related", "all"], "related")
-    ),
-    maxTables: positive("max-tables", "40"),
-    maxPixels: positive("max-pixels", "40000000"),
-    retentionDays: positive("retention-days", "7"),
-    edgeStyle: (
-      /** @type {'ortho'|'curved'} */
-      choice("edge-style", ["ortho", "curved"], "ortho")
-    ),
-    direction: (
-      /** @type {'vertical'|'horizontal'} */
-      choice("direction", ["vertical", "horizontal"], "vertical")
-    ),
-    collapse: choice("collapse-columns", ["true", "false"], "true") === "true",
-    id,
-    token: getInput("github-token", { required: true })
+    name: indexName,
+    columns: columns.length === keyColumns.length ? columns : null,
+    unique: isUnique,
+    partial: isFlagOn(idx.partial),
+    definition: sql ?? `UNIQUE (${keyColumns.join(", ")})`,
+    keys: parts.keys,
+    where: parts.where,
+    // What the index does, without its name: an index renamed, or a
+    // UNIQUE constraint replaced by a unique index on the same columns,
+    // is the same index.
+    signature: `${isUnique ? "unique" : "index"} (${toSqlKey(parts.keys)})${parts.where ? ` where ${toSqlKey(parts.where)}` : ""}`
   };
-}
-async function run2(assets) {
+});
+var parseIndexParts2 = (sql) => {
+  const open2 = sql.indexOf("(");
+  if (open2 < 0) {
+    return { keys: "", where: null };
+  }
+  const close = matchParen(sql, open2);
+  const where2 = SQLITE_INDEX_WHERE.exec(sql.slice(close + 1))?.[1];
+  return {
+    keys: collapseWhitespace(sql.slice(open2 + 1, close)),
+    where: where2 === void 0 ? null : collapseWhitespace(where2).replace(TRAILING_SEMICOLON, "")
+  };
+};
+var toSqlKey = (text) => text.replace(WHITESPACE_RUN, " ").split(STRING_LITERAL).map((part, i2) => i2 % 2 ? part : part.toLowerCase().replace(PAREN_PADDING, "$1")).join("").trim();
+var readForeignKeys = (queries, tableName) => {
+  const rows = queries.foreignKeyList.all(tableName);
+  return rows.filter((r3) => Number(r3.seq) === FIRST_SEQUENCE).map((first) => {
+    const parts = rows.filter((r3) => Number(r3.id) === Number(first.id)).sort((a3, b4) => Number(a3.seq) - Number(b4.seq));
+    return {
+      columns: parts.map((r3) => String(r3.from)),
+      refTable: String(first.table),
+      to: parts.map((r3) => r3.to === null ? null : String(r3.to)),
+      onDelete: normalizeAction(first.on_delete),
+      onUpdate: normalizeAction(first.on_update)
+    };
+  });
+};
+var resolveForeignKeys = (tables) => tables.map((table) => ({
+  ...table,
+  foreignKeys: table.foreignKeys.map((fk) => {
+    const parent = tables.find((t2) => isSameName(t2.name, fk.refTable));
+    return {
+      name: null,
+      columns: fk.columns,
+      refTable: parent ? parent.name : fk.refTable,
+      refColumns: resolveReferencedColumns(fk, parent),
+      onDelete: fk.onDelete,
+      onUpdate: fk.onUpdate
+    };
+  })
+}));
+var resolveReferencedColumns = (fk, parent) => {
+  if (fk.to.every((c4) => c4 === null)) {
+    return (parent?.columns ?? []).filter((c4) => c4.pk > 0).sort((a3, b4) => a3.pk - b4.pk).map((c4) => c4.name);
+  }
+  return fk.columns.map((column, i2) => {
+    const to = fk.to[i2];
+    if (to === null || to === void 0) {
+      return column;
+    }
+    return parent?.columns.find((c4) => isSameName(c4.name, to))?.name ?? to;
+  });
+};
+var readViewsAndTriggers = (db) => db.prepare(
+  "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE type IN ('view', 'trigger')"
+).all().map(
+  (r3) => ({
+    kind: r3.type === SQLITE_OBJECT_TYPE.VIEW ? OTHER_KIND.VIEW : OTHER_KIND.TRIGGER,
+    name: String(r3.name),
+    table: r3.type === SQLITE_OBJECT_TYPE.TRIGGER ? String(r3.tbl_name) : null,
+    definition: String(r3.sql ?? "")
+  })
+);
+
+// src/schema/load.ts
+var LOADERS = {
+  [DIALECT.SQLITE]: loadSqlite,
+  [DIALECT.POSTGRES]: loadPostgres
+};
+var loadSchema = async (dialect, files) => {
+  const load = Object.entries(LOADERS).find(([name2]) => name2 === dialect)?.[1];
+  if (!load) {
+    throw new Error(
+      `Unsupported dialect "${dialect}". Use one of: ${Object.keys(LOADERS).join(", ")}.`
+    );
+  }
+  return load(files);
+};
+
+// src/schema/renames.ts
+var findRenames = (files, dialect) => {
+  useDialect(dialect);
+  const steps = files.flatMap((file) => splitStatements(file.sql)).flatMap((statement) => {
+    const [, rawFrom, rawTo] = RENAME_TABLE.exec(collapseWhitespace(statement)) ?? [];
+    if (rawFrom === void 0 || rawTo === void 0) {
+      return [];
+    }
+    const from = readIdentifier(rawFrom, dialect);
+    const to = readIdentifier(rawTo, dialect);
+    return [{ from, to: keepSchema(from, to, dialect) }];
+  });
+  const chains = steps.reduce((joined, step) => {
+    const chain = joined.find((c4) => isSameName(c4.to, step.from));
+    if (chain) {
+      chain.to = step.to;
+    } else {
+      joined.push(step);
+    }
+    return joined;
+  }, []);
+  return chains.filter((c4) => !isSameName(c4.from, c4.to));
+};
+var filterEffectiveRenames = (renames, before, after) => {
+  useDialect(after.dialect);
+  return renames.flatMap((rename2) => {
+    const from = findTable(before.tables, rename2.from)?.name;
+    const to = findTable(after.tables, rename2.to)?.name;
+    const isExplained = from !== void 0 && to !== void 0 && !findTable(after.tables, rename2.from) && !findTable(before.tables, rename2.to);
+    return isExplained ? [{ from, to }] : [];
+  });
+};
+var readIdentifier = (raw, dialect) => {
+  const parts = raw.split(QUALIFIED_NAME_SEPARATOR).map((part) => {
+    if (DOUBLE_QUOTED_NAME.test(part)) {
+      return part.slice(1, -1).replace(/""/g, '"');
+    }
+    if (BACKTICK_QUOTED_NAME.test(part)) {
+      return part.slice(1, -1).replace(/``/g, "`");
+    }
+    if (BRACKET_QUOTED_NAME.test(part)) {
+      return part.slice(1, -1);
+    }
+    return dialect === DIALECT.POSTGRES ? part.toLowerCase() : part;
+  });
+  const [schema, name2, ...rest] = parts;
+  if (schema !== void 0 && name2 !== void 0 && rest.length === 0) {
+    return DEFAULT_SCHEMAS.includes(schema) ? name2 : parts.join(QUALIFIED_SEPARATOR);
+  }
+  return parts.join(QUALIFIED_SEPARATOR);
+};
+var keepSchema = (from, to, dialect) => {
+  const [schema] = from.split(QUALIFIED_SEPARATOR);
+  const isMoved = dialect === DIALECT.POSTGRES && from.includes(QUALIFIED_SEPARATOR);
+  return isMoved && !to.includes(QUALIFIED_SEPARATOR) ? `${schema}${QUALIFIED_SEPARATOR}${to}` : to;
+};
+
+// src/run.ts
+var run2 = async (assets) => {
+  const pullRequestEvent = "pull_request";
   const { context: context5 } = github_exports;
-  if (context5.eventName !== "pull_request") {
-    throw new Error(`er-diff-action runs on pull_request events (got ${context5.eventName}).`);
+  if (context5.eventName !== pullRequestEvent) {
+    throw new Error(`er-diff-action runs on ${pullRequestEvent} events (got ${context5.eventName}).`);
   }
   const pr = context5.payload.pull_request;
-  if (!pr) throw new Error("The event has no pull_request payload.");
+  if (!pr) {
+    throw new Error("The event has no pull_request payload.");
+  }
   const inputs = readInputs();
   const { id } = inputs;
   const cwd = process.env.GITHUB_WORKSPACE || process.cwd();
@@ -120783,98 +121542,149 @@ async function run2(assets) {
   const runUrl = `${repoUrl}/actions/runs/${context5.runId}`;
   const octokit = getOctokit(inputs.token);
   const where2 = { owner, repo, issueNumber: pr.number };
-  const existing = await findComment(octokit, where2, (body4) => parseMarker(body4, id) != null);
+  const existing = await findComment(octokit, where2, (body4) => parseMarker(body4, id) !== null);
   setOutput("skipped", "false");
   setOutput("changed", "false");
   const headSha = context5.sha;
-  const list = await parents(cwd, headSha);
-  if (pr.mergeable === false || list.length === 1) {
+  const parents = await listParents(cwd, headSha);
+  const nonMergeParentCount = 1;
+  const hasConflict = typeof pr.mergeable === "boolean" && !pr.mergeable;
+  if (hasConflict || parents.length === nonMergeParentCount) {
     warning("The pull request has conflicts, so there is no merge commit to compare.");
-    await writeComment(octokit, where2, existing, buildConflictBody(formatMarker({ id, key: null, state: "conflict" })));
+    await writeComment(
+      octokit,
+      where2,
+      existing,
+      buildConflictBody(formatMarker({ id, key: null, state: STATE.CONFLICT }))
+    );
     return;
   }
-  if (list.length === 0) {
-    throw new Error(`Could not read the parents of ${headSha}. Use actions/checkout with fetch-depth: 2.`);
+  const [baseSha] = parents;
+  if (baseSha === void 0) {
+    throw new Error(
+      `Could not read the parents of ${headSha}. Use actions/checkout with fetch-depth: 2.`
+    );
   }
-  const baseSha = list[0];
-  const pick = async (sha) => selectFiles(await listFiles(cwd, sha), inputs);
-  const baseFiles = await pick(baseSha);
-  const headFiles = await pick(headSha);
-  info2(`Base ${baseSha}: ${baseFiles.length} migration file(s). Merge ${headSha}: ${headFiles.length}.`);
+  const pickFiles = async (sha) => selectFiles(await listFiles(cwd, sha), inputs);
+  const baseFiles = await pickFiles(baseSha);
+  const headFiles = await pickFiles(headSha);
+  info2(
+    `Base ${baseSha}: ${baseFiles.length} migration file(s). Merge ${headSha}: ${headFiles.length}.`
+  );
   const { token, ...options } = inputs;
-  const key = fingerprint({ format: FORMAT, options, base: baseFiles, head: headFiles });
+  const key = buildFingerprint({ format: FORMAT, options, base: baseFiles, head: headFiles });
   if (existing && isUpToDate(parseMarker(existing.body, id), key)) {
     info2("The comment already shows these migrations; nothing to do.");
     setOutput("skipped", "true");
-    setOutput("changed", String(!/No schema changes\./.test(existing.body)));
+    setOutput("changed", String(!(existing.body ?? "").includes("No schema changes.")));
     setOutput("comment-url", existing.html_url);
     return;
   }
-  const noChanges = async () => {
+  const reportNoChanges = async () => {
     info2("No schema changes.");
-    if (existing) await writeComment(octokit, where2, existing, buildNoChangesBody(formatMarker({ id, key, state: "nochange" })));
+    if (existing) {
+      await writeComment(
+        octokit,
+        where2,
+        existing,
+        buildNoChangesBody(formatMarker({ id, key, state: STATE.NO_CHANGE }))
+      );
+    }
     await summary.addHeading("ER diagram of schema changes", 3).addRaw("No schema changes.").write();
   };
-  if (sameFiles(baseFiles, headFiles)) return noChanges();
-  const load = async (side, sha, files) => {
+  if (isSameFileList(baseFiles, headFiles)) {
+    await reportNoChanges();
+    return;
+  }
+  const loadSide = async (side, sha, files) => {
     try {
       return await loadSchema(inputs.dialect, await readFiles(cwd, files));
     } catch (err2) {
-      if (!(err2 instanceof MigrationError)) throw err2;
-      const body4 = buildErrorBody({ marker: formatMarker({ id, key, state: "error" }), side, sha, file: err2.file, error: err2.detail });
+      if (!(err2 instanceof MigrationError)) {
+        throw err2;
+      }
+      const body4 = buildErrorBody({
+        marker: formatMarker({ id, key, state: STATE.ERROR }),
+        side,
+        sha,
+        file: err2.file,
+        error: err2.detail
+      });
       await writeComment(octokit, where2, existing, body4);
       await summary.addRaw(body4).write();
       throw err2;
     }
   };
-  const original = await load("base", baseSha, baseFiles);
-  const after = await load("pull request", headSha, headFiles);
-  const touched = headFiles.filter((f5) => !baseFiles.some((b4) => b4.path === f5.path && b4.sha === f5.sha));
-  const renames = effectiveRenames(findRenames(await readFiles(cwd, touched), inputs.dialect), original, after);
+  const original = await loadSide(SIDE.BASE, baseSha, baseFiles);
+  const after = await loadSide(SIDE.PULL_REQUEST, headSha, headFiles);
+  const touched = headFiles.filter(
+    (file) => !baseFiles.some((base) => base.path === file.path && base.sha === file.sha)
+  );
+  const renames = filterEffectiveRenames(
+    findRenames(await readFiles(cwd, touched), inputs.dialect),
+    original,
+    after
+  );
   const before = applyRenames(original, renames);
   const diff = diffSchemas(before, after);
-  if (!diff.hasChanges) return noChanges();
+  if (!diff.hasChanges) {
+    await reportNoChanges();
+    return;
+  }
   setOutput("changed", "true");
   const risks = findRisks(before, after, diff);
   setOutput("risky-changes", String(risks.length));
   const selected = selectTables(before, after, diff, inputs.scope);
-  let imageUrl = null;
-  let omittedReason = null;
-  let expires = null;
-  if (selected.size === 0) {
-    omittedReason = "no tables changed (only objects the diagram does not draw).";
-  } else if (selected.size > inputs.maxTables) {
-    omittedReason = `it would have ${selected.size} tables (max-tables: ${inputs.maxTables}).`;
-  } else {
+  const drawDiagram = async () => {
+    if (selected.size === 0) {
+      return omit2("no tables changed (only objects the diagram does not draw).");
+    }
+    if (selected.size > inputs.maxTables) {
+      return omit2(`it would have ${selected.size} tables (max-tables: ${inputs.maxTables}).`);
+    }
     const renderer = await createRenderer(assets);
     const dot = buildDot({
       before,
       after,
       diff,
       selected,
-      title: `PR #${pr.number}: base ${baseSha.slice(0, 7)} \u2192 merge ${headSha.slice(0, 7)} (${inputs.dialect})`,
+      title: `PR #${pr.number}: base ${baseSha.slice(0, SHORT_SHA_LENGTH)} \u2192 merge ${headSha.slice(0, SHORT_SHA_LENGTH)} (${inputs.dialect})`,
       edgeStyle: inputs.edgeStyle,
       direction: inputs.direction,
       collapse: inputs.collapse
     });
-    const svg = renderer.dotToSvg(dot);
-    const { width, height } = renderer.measure(svg);
+    const svg = renderer.renderSvg(dot);
+    const { width, height } = renderer.measurePng(svg);
     if (width * height > inputs.maxPixels) {
-      omittedReason = `it would be ${width} \xD7 ${height} pixels (max-pixels: ${inputs.maxPixels}).`;
-    } else {
-      const outDir = path4.join(process.env.RUNNER_TEMP || cwd, `er-diff-action-${id}`);
-      await mkdir2(outDir, { recursive: true });
-      const attempt = Number(process.env.GITHUB_RUN_ATTEMPT || "1");
-      const suffix = `${id === "default" ? "" : `-${id}`}${attempt > 1 ? `-attempt${attempt}` : ""}`;
-      const file = path4.join(outDir, `er-diff${suffix}.png`);
-      await writeFile2(file, renderer.svgToPng(svg));
-      imageUrl = await uploadImage({ path: file, retentionDays: inputs.retentionDays, rootDir: outDir, repoUrl, runId: context5.runId });
-      expires = expiryFrom(inputs.retentionDays);
-      setOutput("image-url", imageUrl);
+      return omit2(`it would be ${width} \xD7 ${height} pixels (max-pixels: ${inputs.maxPixels}).`);
     }
+    const outDir = path4.join(process.env.RUNNER_TEMP || cwd, `er-diff-action-${id}`);
+    await mkdir2(outDir, { recursive: true });
+    const firstAttempt = 1;
+    const attempt = Number(process.env.GITHUB_RUN_ATTEMPT || firstAttempt);
+    const suffix = `${id === INPUT_DEFAULT.ID ? "" : `-${id}`}${attempt > firstAttempt ? `-attempt${attempt}` : ""}`;
+    const file = path4.join(outDir, `er-diff${suffix}.png`);
+    await writeFile2(file, renderer.renderPng(svg));
+    const imageUrl2 = await uploadImage({
+      path: file,
+      retentionDays: inputs.retentionDays,
+      rootDir: outDir,
+      repoUrl,
+      runId: context5.runId
+    });
+    setOutput("image-url", imageUrl2);
+    return { imageUrl: imageUrl2, omittedReason: null, expires: buildExpiry(inputs.retentionDays) };
+  };
+  const { imageUrl, omittedReason, expires } = await drawDiagram();
+  if (omittedReason) {
+    info2(`The diagram was left out: ${omittedReason}`);
   }
-  if (omittedReason) info2(`The diagram was left out: ${omittedReason}`);
-  const marker2 = formatMarker({ id, key, state: imageUrl ? "ok" : "oversize", expires });
+  const marker2 = formatMarker({
+    id,
+    key,
+    state: imageUrl ? STATE.OK : STATE.OVERSIZE,
+    expires
+  });
   const body3 = buildChangesBody({
     marker: marker2,
     dialect: inputs.dialect,
@@ -120890,32 +121700,21 @@ async function run2(assets) {
   });
   await summary.addRaw(body3.replace(marker2, "")).write();
   await writeComment(octokit, where2, existing, body3);
-}
-async function writeComment(octokit, { owner, repo, issueNumber }, existing, body3) {
-  try {
-    if (existing) {
-      const { data } = await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: body3 });
-      setOutput("comment-url", data.html_url);
-    } else {
-      const { data } = await octokit.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body: body3 });
-      setOutput("comment-url", data.html_url);
-    }
-  } catch (err2) {
-    if (err2?.status === 403) {
-      warning(
-        "Could not write the pull request comment (403). Pull requests from forks get a read-only token; the result is in the job summary instead."
-      );
-      return;
-    }
-    throw err2;
-  }
-}
+};
+var omit2 = (omittedReason) => ({
+  imageUrl: null,
+  omittedReason,
+  expires: null
+});
 
-// src/index.js
+// src/index.ts
 var here = path5.dirname(fileURLToPath(import.meta.url));
 run2({
   wasmPath: path5.join(here, "resvg.wasm"),
-  fontPaths: [path5.join(here, "fonts", "LiberationSans-Regular.ttf"), path5.join(here, "fonts", "LiberationSans-Bold.ttf")]
+  fontPaths: [
+    path5.join(here, "fonts", "LiberationSans-Regular.ttf"),
+    path5.join(here, "fonts", "LiberationSans-Bold.ttf")
+  ]
 }).catch((err2) => {
   setFailed(err2 instanceof Error ? err2.message : String(err2));
 });

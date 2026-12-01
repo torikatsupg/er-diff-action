@@ -10,7 +10,7 @@ pair_reason: 外から見える振る舞いは危ない変更の一覧の見直�
 
 ## 1. 目的とスコープ
 
-`src/` の JavaScript を TypeScript に書き換え、torioki-yoyaku の規約（`docs/coding-standards.md`）に合わせて関心ごとのディレクトリに分ける（Issue #5）。振る舞いは JS 版と同じにする。例外は §5 の危ない変更の一覧の見直しだけである。
+`src/` の JavaScript を TypeScript に書き換える（Issue #5）。あわせて、torioki-yoyaku の規約（`docs/coding-standards.md`）に合わせて関心ごとのディレクトリに分ける。振る舞いは JS 版と同じにする。例外は §5 の危ない変更の一覧の見直しだけである。
 
 ## 2. 依存の向き
 
@@ -32,14 +32,19 @@ pair_reason: 外から見える振る舞いは危ない変更の一覧の見直�
 - `load.ts`: `loadSchema(dialect: Dialect, files: readonly MigrationFile[]): Promise<Schema>`。流せないファイルがあれば `MigrationError`（`migrationError.ts`）を投げる。
 - `sqlite.ts`: `loadSqlite(files)`。`postgres.ts`: `loadPostgres(files)`。どちらも `load.ts` だけが使う。
 - `sql.ts`: SQL の字句の読み取り（文への分割・CHECK の式・対応する括弧）。`sqlite.ts`・`renames.ts` が使う。
-- `renames.ts`: `findRenames(files, dialect): Rename[]` と `filterEffectiveRenames(renames, before, after): Rename[]`。
+- `renames.ts`: 次の 2 つ。
+  - `findRenames(files, dialect): Rename[]`
+  - `filterEffectiveRenames(renames, before, after): Rename[]`
 - 契約として先に置いたもの: `type.ts`・`const.ts`・`name.ts`・`schema.ts`・`migrationError.ts`。
 
 ### 3.2 src/diff（作業 B）
 
 - `cardinality.ts`: `deriveRelationEnds(table, fk): RelationEnds`。
 - `keys.ts`: `buildKeyLabels(table): KeyLabels`。
-- `diff.ts`: `diffSchemas(before, after): SchemaDiff`・`applyRenames(before, renames): Schema`・`describeIndex(index): string`。
+- `diff.ts`: 次の 3 つ。
+  - `diffSchemas(before, after): SchemaDiff`
+  - `applyRenames(before, renames): Schema`
+  - `describeIndex(index): string`
 - `risk.ts`: `findRisks(before, after, diff): Risk[]`。
 - 契約として先に置いたもの: `type.ts`・`const.ts`。
 

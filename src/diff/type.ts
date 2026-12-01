@@ -4,9 +4,9 @@ import type { CARDINALITY, RISK_KIND, STATUS } from './const.ts'
 
 export type Status = ValueOf<typeof STATUS>
 
-export type Cardinality = ValueOf<typeof CARDINALITY>
+type Cardinality = ValueOf<typeof CARDINALITY>
 
-export type RiskKind = ValueOf<typeof RISK_KIND>
+type RiskKind = ValueOf<typeof RISK_KIND>
 
 /** Both ends of the relationship a foreign key expresses. */
 export type RelationEnds = {
@@ -16,7 +16,7 @@ export type RelationEnds = {
   child: Cardinality
 }
 
-export type ColumnChanges = {
+type ColumnChanges = {
   type?: true
   notNull?: true
   default?: true
