@@ -12,7 +12,6 @@ import { createRenderer } from '../src/diagram/render.ts'
 import { selectTables } from '../src/diagram/select.ts'
 import { applyRenames, diffSchemas } from '../src/diff/diff.ts'
 import { findRisks } from '../src/diff/risk.ts'
-import { ORDER } from '../src/git/const.ts'
 import { orderFiles } from '../src/git/order.ts'
 import { DIALECT } from '../src/schema/const.ts'
 import { loadSchema } from '../src/schema/load.ts'
@@ -41,10 +40,7 @@ const listSqlNames = async (dir: string) =>
 
 const readMigrations = async (dir: string) =>
   Promise.all(
-    orderFiles(
-      (await listSqlNames(dir)).map((name) => ({ path: name })),
-      ORDER.NUMERIC,
-    ).map(async (file) => ({
+    orderFiles((await listSqlNames(dir)).map((name) => ({ path: name }))).map(async (file) => ({
       name: file.path,
       sql: await readFile(path.join(dir, file.path), 'utf8'),
     })),

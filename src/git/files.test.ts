@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ORDER } from './const.ts'
 import { buildFingerprint, isSameFileList, listFiles, readFiles, selectFiles } from './files.ts'
 import { listParents, runGit } from './git.ts'
 
@@ -20,7 +19,6 @@ describe('selectFiles', () => {
     const selected = selectFiles(all, {
       include: ['db/*.sql'],
       exclude: ['*.down.sql'],
-      order: ORDER.NUMERIC,
     })
 
     expect(selected.map((file) => file.path)).toEqual(['db/1_a.sql', 'db/2_b.sql', 'db/10_c.sql'])
@@ -30,10 +28,47 @@ describe('selectFiles', () => {
     const selected = selectFiles(all, {
       include: ['db/*.sql'],
       exclude: ['other/*.down.sql'],
-      order: ORDER.NUMERIC,
     })
 
     expect(selected.map((file) => file.path)).toContain('db/10_c.down.sql')
+  })
+})
+
+describe('selectFiles patterns', () => {
+  const paths = ['db/a.sql', 'db/.hidden.sql', 'db/sub/b.sql', 'db/a.SQL', 'a.sql']
+  const select = (include: string[], exclude: string[] = []) =>
+    selectFiles(
+      paths.map((path) => ({ path, sha: 'x' })),
+      { include, exclude },
+    ).map((file) => file.path)
+
+  it('keeps * inside one directory and lets ** cross directories', () => {
+    expect(select(['db/*.sql'])).toEqual(['db/a.sql'])
+    expect(select(['db/**/*.sql'])).toEqual(['db/a.sql', 'db/sub/b.sql'])
+  })
+
+  it('ignores a leading ./ and /', () => {
+    expect(select(['./db/*.sql'])).toEqual(['db/a.sql'])
+    expect(select(['/db/*.sql'])).toEqual(['db/a.sql'])
+  })
+
+  it('reads {a,b} as alternatives and matches nothing for an unclosed {', () => {
+    expect(select(['db/*.{sql,SQL}'])).toEqual(['db/a.sql', 'db/a.SQL'])
+    expect(select(['db/{a,b.sql'])).toEqual([])
+  })
+
+  it('does not let * match a name that starts with a dot', () => {
+    expect(select(['db/*.sql'])).not.toContain('db/.hidden.sql')
+  })
+
+  it('does not match by file name an exclude pattern whose only slash is a leading ./', () => {
+    expect(select(['**/*.sql'], ['./a.sql'])).toContain('db/a.sql')
+    expect(select(['**/*.sql'], ['./a.sql'])).not.toContain('a.sql')
+  })
+
+  it('matches an exclude pattern without a slash against the file name alone', () => {
+    expect(select(['**/*.sql'], ['a.sql'])).not.toContain('a.sql')
+    expect(select(['**/*.sql'], ['a.sql'])).not.toContain('db/a.sql')
   })
 })
 
@@ -89,7 +124,6 @@ describe('a git repository with a merge commit', () => {
   const options = {
     include: ['db/*.sql'],
     exclude: [],
-    order: ORDER.NUMERIC,
   }
 
   it('lists the first parent first, as the base of the comparison', async () => {

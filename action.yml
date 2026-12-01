@@ -16,10 +16,6 @@ inputs:
     description: Database the migrations are written for. sqlite or postgres.
     required: false
     default: sqlite
-  order:
-    description: Order to apply the files in. numeric compares numbers in file names as numbers (2_x.sql before 10_x.sql); lexical compares characters.
-    required: false
-    default: numeric
   scope:
     description: related draws changed tables and the tables directly linked to them by foreign keys; all draws every table.
     required: false
