@@ -32983,6 +32983,9 @@ var HEADER = "#dde3ea";
 var FONT = "Helvetica";
 var MAX_TEXT_LENGTH = 80;
 var ELLIPSIS = "...";
+var MAX_FOOTER_LINE_LENGTH = 160;
+var FOOTER_INDENT = "   ";
+var ARROW = " \u2192";
 var MAX_DEFAULT_LENGTH = 20;
 var MAX_PIXELS = 4e7;
 var COLLAPSE_ABOVE = 8;
@@ -33474,39 +33477,48 @@ var drawFooter = ({ before, after, diff }, names) => {
     if (tableStatus === STATUS.REMOVED && listActions(fk).length === 0) {
       return [];
     }
-    return [drawFooterRow([nameForeignKey(fk), ...listActions(fk)].join(" "), STATUS.REMOVED)];
+    return [drawFooterRow(listForeignKeyLines(fk), STATUS.REMOVED)];
   });
   const currentForeignKeys = (after?.foreignKeys ?? []).flatMap((fk) => {
     const name2 = nameForeignKey(fk);
     const change = diff?.relations.changed.find((relation) => relation.after === fk);
     if (change) {
-      return [drawFooterRow(`${name2}: ${change.what.join("; ")}`, STATUS.CHANGED)];
+      return [
+        drawFooterRow(
+          fitLines(`${name2}: ${change.what.join("; ")}`, [name2, ...change.what]),
+          STATUS.CHANGED
+        )
+      ];
     }
     const move = diff?.relations.moved.find((relation) => relation.after === fk);
     if (move) {
-      return [drawFooterRow(`${name2}: moved from ${move.before.refTable}`, STATUS.CHANGED)];
+      const moved = `moved from ${move.before.refTable}`;
+      return [drawFooterRow(fitLines(`${name2}: ${moved}`, [name2, moved]), STATUS.CHANGED)];
     }
     const hasActions = listActions(fk).length > 0;
     if (diff?.relations.added.includes(fk)) {
-      return tableStatus !== STATUS.ADDED || hasActions ? [drawFooterRow([name2, ...listActions(fk)].join(" "), STATUS.ADDED)] : [];
+      return tableStatus !== STATUS.ADDED || hasActions ? [drawFooterRow(listForeignKeyLines(fk), STATUS.ADDED)] : [];
     }
-    return hasActions ? [drawFooterRow([name2, ...listActions(fk)].join(" "), void 0)] : [];
+    return hasActions ? [drawFooterRow(listForeignKeyLines(fk), void 0)] : [];
   });
   const changedIndexes = diff?.indexes.changed ?? [];
-  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).filter((index) => !changedIndexes.some((change) => change.before === index)).map(
-    (index) => drawFooterRow(`${toIndexLabel(index)} ${describeKeys(index)}`, STATUS.REMOVED)
-  );
+  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).filter((index) => !changedIndexes.some((change) => change.before === index)).map((index) => drawFooterRow(listIndexLines(index), STATUS.REMOVED));
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
     const change = changedIndexes.find((candidate) => candidate.after === index);
     if (change) {
       const name2 = change.before.keys === index.keys ? `${toIndexLabel(index)} (${index.keys})` : toIndexLabel(index);
-      return [drawFooterRow(`${name2}: ${change.what.join("; ")}`, STATUS.CHANGED)];
+      return [
+        drawFooterRow(
+          fitLines(`${name2}: ${change.what.join("; ")}`, [name2, ...change.what]),
+          STATUS.CHANGED
+        )
+      ];
     }
-    const text = `${toIndexLabel(index)} ${describeKeys(index)}`;
+    const lines = listIndexLines(index);
     if (diff?.indexes.added.includes(index)) {
-      return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(text, STATUS.ADDED)];
+      return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(lines, STATUS.ADDED)];
     }
-    return index.partial || !index.columns ? [drawFooterRow(text, void 0)] : [];
+    return index.partial || !index.columns ? [drawFooterRow(lines, void 0)] : [];
   });
   return [
     ...drawPrimaryKeyRows(before, after, tableStatus, names),
@@ -33517,6 +33529,15 @@ var drawFooter = ({ before, after, diff }, names) => {
   ];
 };
 var nameForeignKey = (fk) => `${KEY_LABEL.FOREIGN_KEY} (${fk.columns.join(", ")}) to ${fk.refTable}`;
+var fitLines = (oneLine, lines) => lines.length <= 2 && [...oneLine].length <= MAX_TEXT_LENGTH ? [oneLine] : lines;
+var listForeignKeyLines = (fk) => fitLines([nameForeignKey(fk), ...listActions(fk)].join(" "), [
+  nameForeignKey(fk),
+  ...listActions(fk)
+]);
+var listIndexLines = (index) => fitLines(`${toIndexLabel(index)} ${describeKeys(index)}`, [
+  `${toIndexLabel(index)} (${index.keys})`,
+  ...index.where ? [`WHERE ${index.where}`] : []
+]);
 var drawPrimaryKeyRows = (before, after, tableStatus, names) => {
   if (!before || !after || tableStatus === STATUS.ADDED || tableStatus === STATUS.REMOVED) {
     return [];
@@ -33529,23 +33550,31 @@ var drawPrimaryKeyRows = (before, after, tableStatus, names) => {
     return [];
   }
   if (columnsBefore.length === 0) {
-    return [drawFooterRow(`PK ${toText(columnsAfter)}`, STATUS.ADDED)];
+    return [drawFooterRow([`PK ${toText(columnsAfter)}`], STATUS.ADDED)];
   }
   if (columnsAfter.length === 0) {
-    return [drawFooterRow(`PK ${toText(columnsBefore)}`, STATUS.REMOVED)];
+    return [drawFooterRow([`PK ${toText(columnsBefore)}`], STATUS.REMOVED)];
   }
   const toKeys = (columns) => columns.map(names.toKey).join(",");
   if (toKeys(columnsBefore) === toKeys(columnsAfter)) {
     return [];
   }
-  return [
-    drawFooterRow(`PK: columns ${toText(columnsBefore)} \u2192 ${toText(columnsAfter)}`, STATUS.CHANGED)
-  ];
+  const change = `columns ${toText(columnsBefore)} \u2192 ${toText(columnsAfter)}`;
+  return [drawFooterRow(fitLines(`PK: ${change}`, ["PK", change]), STATUS.CHANGED)];
 };
-var drawFooterRow = (text, status) => {
+var drawFooterRow = ([first = "", ...rest], status) => {
   const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
   const mark = status ? `${COLORS[status].mark} ` : "";
-  return `<TR><TD COLSPAN="4"${background} ALIGN="LEFT">${drawFont(drawSmall(mark + text), status ? TEXT : void 0)}</TD></TR>`;
+  const lines = [
+    mark + first,
+    ...rest.flatMap(splitAtArrow).map((line) => `${FOOTER_INDENT}${line}`)
+  ];
+  const text = lines.map((line) => escapeLabel(truncate(line, MAX_FOOTER_LINE_LENGTH))).join("<BR/>");
+  return `<TR><TD COLSPAN="4"${background} ALIGN="LEFT" BALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="9">${text}</FONT>`, status ? TEXT : void 0)}</TD></TR>`;
+};
+var splitAtArrow = (line) => {
+  const at3 = line.indexOf(ARROW);
+  return [...line].length <= MAX_TEXT_LENGTH || at3 < 0 ? [line] : [line.slice(0, at3), `${FOOTER_INDENT}${line.slice(at3 + 1)}`];
 };
 var describeKeys = (index) => `(${index.keys})${index.where ? ` WHERE ${index.where}` : ""}`;
 var describeAttributes = ({ diff, before, after, current }) => {
