@@ -32794,7 +32794,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 13;
+var FORMAT = 15;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -33335,7 +33335,7 @@ var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
       status: STATUS.CHANGED
     };
   }
-  const isAdded = child.diff?.relations.added.includes(fk);
+  const isAdded = child.diff?.relations.added.includes(fk) || child.diff?.relations.moved.some((move) => move.after === fk);
   return {
     child,
     schema,
@@ -33418,6 +33418,15 @@ var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
     const change = diff?.relations.changed.find((relation) => relation.after === fk);
     if (change) {
       return [drawFooterRow(`${name2}: ${change.what.join("; ")}`, STATUS.CHANGED)];
+    }
+    const move = diff?.relations.moved.find((relation) => relation.after === fk);
+    if (move) {
+      return [
+        drawFooterRow(
+          [`${name2} (moved from ${move.before.refTable})`, ...listActions(fk)].join(" "),
+          STATUS.ADDED
+        )
+      ];
     }
     const hasActions = listActions(fk).length > 0;
     if (diff?.relations.added.includes(fk)) {
@@ -37937,7 +37946,8 @@ var diffSchemas = (before, after) => {
         names.findTable(before.tables, displayName),
         names.findTable(after.tables, displayName),
         displayName,
-        names
+        names,
+        after.tables
       );
       return diff ? [[key, diff]] : [];
     })
@@ -37982,7 +37992,7 @@ var describeIndex = (index) => {
   return `${index.partial ? "partial " : ""}${kind} ${describeIndexKeys(index)}`;
 };
 var describeIndexKeys = (index) => `(${index.keys})${index.where ? ` WHERE ${index.where}` : ""}`;
-var diffTable = (before, after, displayName, names) => {
+var diffTable = (before, after, displayName, names, afterTables) => {
   if (before && !after) {
     return {
       name: displayName,
@@ -38003,7 +38013,8 @@ var diffTable = (before, after, displayName, names) => {
       relations: {
         removed: [...before.foreignKeys],
         added: [],
-        changed: []
+        changed: [],
+        moved: []
       },
       indexes: {
         removed: [...before.indexes],
@@ -38033,7 +38044,8 @@ var diffTable = (before, after, displayName, names) => {
       relations: {
         removed: [],
         added: [...after.foreignKeys],
-        changed: []
+        changed: [],
+        moved: []
       },
       indexes: {
         removed: [],
@@ -38048,7 +38060,7 @@ var diffTable = (before, after, displayName, names) => {
   }
   const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : [];
   const columns = diffColumns(before, after, names);
-  const relations = diffRelations(before, after, names);
+  const relations = diffRelations(before, after, names, afterTables);
   const indexes = diffIndexes(before, after, names);
   const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes];
   if (notes.length === 0) {
@@ -38145,7 +38157,7 @@ var compareColumn = (before, bc, after, ac, names) => {
   };
   return { diff, what };
 };
-var diffRelations = (before, after, names) => {
+var diffRelations = (before, after, names, afterTables) => {
   const unchanged = pairForeignKeys(
     before.foreignKeys,
     after.foreignKeys,
@@ -38167,7 +38179,9 @@ var diffRelations = (before, after, names) => {
     same.added,
     (o5, n3) => names.isSame(o5.refTable, n3.refTable) && isAloneToTable(o5, same.removed) && isAloneToTable(n3, same.added)
   );
-  const { removed, added } = alone;
+  const moved = findMove(after, alone.removed, alone.added, afterTables, names);
+  const removed = alone.removed.filter((old) => !moved.some((m7) => m7.before === old));
+  const added = alone.added.filter((n3) => !moved.some((m7) => m7.after === n3));
   const changed = [...same.pairs, ...alone.pairs].map(
     (pair) => ({
       ...pair,
@@ -38177,6 +38191,7 @@ var diffRelations = (before, after, names) => {
   const describeKey = (fk) => `(${fk.columns.join(", ")}) \u2192 ${fk.refTable}`;
   const notes = [
     ...changed.map((c4) => `foreign key ${describeKey(c4.after)}: ${c4.what.join("; ")}`),
+    ...moved.map((m7) => `foreign key ${describeKey(m7.before)} moved to ${describeKey(m7.after)}`),
     ...removed.flatMap((old) => {
       const replacement = added.find((n3) => joinColumns(n3) === joinColumns(old));
       return replacement ? [`foreign key (${old.columns.join(", ")}): now references ${replacement.refTable}`] : [`foreign key ${describeKey(old)} removed`];
@@ -38187,7 +38202,8 @@ var diffRelations = (before, after, names) => {
     diff: {
       removed,
       added,
-      changed
+      changed,
+      moved
     },
     notes
   };
@@ -38212,6 +38228,22 @@ var describeLine = (table, fk, names) => {
   const ends = deriveRelationEnds(table, fk, names);
   const line = [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join("|");
   return `${names.toKey(line)}#${names.toKey(`${fk.columns.join(",")}>${fk.refColumns.join(",")}`)}`;
+};
+var findMove = (after, removed, added, afterTables, names) => {
+  const [old, ...otherRemoved] = removed;
+  const [now, ...otherAdded] = added;
+  if (!old || !now || otherRemoved.length > 0 || otherAdded.length > 0) {
+    return [];
+  }
+  const refColumnByColumn = new Map(
+    now.columns.map((column, i2) => [names.toKey(column), now.refColumns[i2] ?? ""])
+  );
+  const carried = old.columns.flatMap((column) => refColumnByColumn.get(names.toKey(column)) ?? []);
+  const toPairs = (columns, refColumns) => columns.map((column, i2) => names.toKey(`${column}>${refColumns[i2] ?? ""}`)).sort().join(",");
+  const isCarriedOn = (fk) => names.isSame(fk.refTable, old.refTable) && toPairs(fk.columns, fk.refColumns) === toPairs(carried, old.refColumns);
+  const areAddedNotNull = now.columns.filter((column) => !old.columns.some((c4) => names.isSame(c4, column))).every((column) => after.columns.some((c4) => names.isSame(c4.name, column) && c4.notNull));
+  const isMove = carried.length === old.columns.length && areAddedNotNull && (names.findTable(afterTables, now.refTable)?.foreignKeys.some(isCarriedOn) ?? false);
+  return isMove ? [{ before: old, after: now }] : [];
 };
 var describeRelationChanges = (before, old, after, now, names) => {
   const list = (columns) => columns.join(", ");
