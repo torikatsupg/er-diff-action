@@ -1,0 +1,44 @@
+name: ER diff
+description: Comment colored before/after ER diagrams (PNG) of SQLite migration changes on pull requests
+author: torikatsupg
+branding:
+  icon: git-pull-request
+  color: green
+inputs:
+  migrations-dir:
+    description: Directory, relative to the repository root, whose .sql files are applied in name order to an empty SQLite database.
+    required: true
+  github-token:
+    description: Token used to read and write the pull request comment.
+    required: false
+    default: ${{ github.token }}
+  scope:
+    description: '"related" draws changed tables and the tables directly linked to them by foreign keys; "all" draws every table.'
+    required: false
+    default: related
+  max-tables:
+    description: Maximum number of tables per diagram. Changed tables are kept first.
+    required: false
+    default: '40'
+  retention-days:
+    description: Days to keep the PNG artifacts. GitHub deletes them afterwards.
+    required: false
+    default: '7'
+  id:
+    description: Distinguishes comments and artifacts when the action runs more than once per pull request (for example, for two migration directories).
+    required: false
+    default: default
+outputs:
+  changed:
+    description: '"true" when the pull request changes the schema.'
+  skipped:
+    description: '"true" when the migrations were unchanged since the last comment, so nothing was drawn.'
+  before-url:
+    description: URL of the "before" PNG artifact.
+  after-url:
+    description: URL of the "after" PNG artifact.
+  comment-url:
+    description: URL of the pull request comment, when one was written.
+runs:
+  using: node24
+  main: dist/index.js
