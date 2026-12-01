@@ -28,7 +28,9 @@ The WebAssembly is loaded on first use, so a SQLite run does not compile it. `sc
 
 SQLite prepares a statement only on the schema that the statements before it built. So `loadSqlite` finds the renames while it loads the pull request side, and each migration runs once. `loadMigrations` passes it the names of the touched migrations, and it splits only the touched ones that spell RENAME. The others run whole.
 
-SQL keywords cannot be escaped, so a statement that does not spell RENAME renames nothing. `loadSqlite` reads the columns of every table only before and after each statement that does. If exactly one table is gone and one is new, the statement renamed a table. If the tables are the same and one column of one table has another name in the same place, it renamed a column. Adding, dropping or rebuilding changes more than that. A ROLLBACK that brings back a dropped table or column is not read, so it is not taken for a rename.
+SQL keywords cannot be escaped, so a statement that does not spell RENAME renames nothing. `loadSqlite` reads the columns of every table only before and after each statement that does.
+
+If exactly one table is gone and one is new, the statement renamed a table. If the tables are the same and one column of one table has another name in the same place, it renamed a column. Adding, dropping or rebuilding changes more than that. A ROLLBACK that brings back a dropped table or column is not read, so it is not taken for a rename.
 
 ## 4. Applying renames
 
@@ -38,7 +40,9 @@ SQL keywords cannot be escaped, so a statement that does not spell RENAME rename
 
 The column renames kept start from a base column and end on a name the base does not have, and two renames from or to one name of a table are both dropped. So they can run on the base in any order.
 
-`compareMigrations` loads the pull request side first, so its renames are known when the base loads. `loadRenamed` reads the base after its migrations, runs on the same database the column renames that this schema and the head explain (`filterEffectiveRenames`), and reads it again. The database itself then rewrites the keys, foreign keys, indexes, views, triggers and CHECK constraints that use each column, so they compare equal to the head. Nothing is rewritten as text. The base migrations run once, and the second read happens only when a column rename took effect.
+`compareMigrations` loads the pull request side first, so its renames are known when the base loads. `loadRenamed` reads the base after its migrations, runs on the same database the column renames that this schema and the head explain (`filterEffectiveRenames`), and reads it again.
+
+The database itself then rewrites the keys, foreign keys, indexes, views, triggers and CHECK constraints that use each column, so they compare equal to the head. Nothing is rewritten as text. The base migrations run once, and the second read happens only when a column rename took effect.
 
 When the pull request side fails, the base still loads, alone, so a base that fails is reported first, as when the base loaded first.
 

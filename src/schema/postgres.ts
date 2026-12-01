@@ -69,6 +69,7 @@ export const loadPostgres = async (
         throw new MigrationError(file.name, err instanceof Error ? err.message : String(err))
       }
     }
+
     const schema = await readPostgres(db)
     const renames = findRenames(schema)
     for (const rename of renames) {
