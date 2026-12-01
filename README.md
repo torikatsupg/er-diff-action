@@ -9,8 +9,8 @@ schemas, and keeps one pull request comment with:
 1. a list of **changes to review** (drops, table renames, NOT NULL without a default, type
    changes, new unique constraints and foreign keys, ON DELETE CASCADE, dropped
    indexes, and added or removed views, triggers and other objects),
-2. a link to **one ER diagram (PNG)** that overlays the schema before and after
-   the change,
+2. **one ER diagram (PNG)**, shown in the comment, that overlays the schema
+   before and after the change,
 3. a list of all changes.
 
 Supported databases: **SQLite** and **PostgreSQL**. Everything runs inside
@@ -69,7 +69,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write        # the branch that holds the diagram images
   pull-requests: write
 
 jobs:
@@ -104,12 +104,13 @@ shown.
 | `scope` | `related` | `related`: changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
 | `max-pixels` | `40000000` | Leave the diagram out when the PNG would have more pixels (width × height). |
-| `retention-days` | `7` | Days to keep the PNG artifact. |
+| `retention-days` | `7` | Days to keep the PNG. |
 | `direction` | `vertical` | `vertical`: referencing tables above the tables they reference. `horizontal`: to the left of them. |
 | `edge-style` | `ortho` | `ortho`: right-angled lines between table boxes. `curved`: curves; with `direction: horizontal` they run from the referencing row to the referenced row, with `vertical` between boxes. |
 | `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
-| `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and artifact. |
-| `github-token` | `${{ github.token }}` | Token used to read and write the comment. |
+| `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and image. |
+| `image-branch` | `er-diff-images` | Branch the action keeps the PNGs on. It must not be the default branch or the base of the pull request, and must not hold anything else: the action replaces its history on every write. See [Where the image is stored](#where-the-image-is-stored). |
+| `github-token` | `${{ github.token }}` | Token used to write the comment and the image branch. |
 
 ## Outputs
 
@@ -118,7 +119,7 @@ shown.
 | `changed` | `true` when the pull request changes the schema. |
 | `skipped` | `true` when the comment already showed these migrations, so nothing was done. |
 | `risky-changes` | Number of changes listed for review. |
-| `image-url` | URL of the PNG artifact, when the diagram was drawn. |
+| `image-url` | URL of the PNG (on the image branch, or the artifact), when the diagram was drawn. |
 | `comment-url` | URL of the comment, when one was written. |
 
 ## The comment
@@ -128,10 +129,9 @@ its comment by a hidden marker, updates it when it exists, and creates it
 otherwise. Only comments written by a bot account are considered, so a marker
 pasted by a person cannot take over or suppress the comment.
 
-- **Changes**: the list of changes to review (when there are any), the link to
-  the diagram with the date the image is available until, and all changes in a
-  collapsed section. Very long lists are cut with "and N more" to stay under
-  GitHub's size limit.
+- **Changes**: the list of changes to review (when there are any), the
+  diagram, and all changes in a collapsed section. Very long lists are cut with
+  "and N more" to stay under GitHub's size limit.
 - **No changes**: when a later push removes the schema changes, the comment is
   replaced with "No schema changes". If there is no comment yet, none is created.
 - **A migration fails**: the comment names the file and shows the database's
@@ -149,17 +149,40 @@ the example above), this avoids needless work.
 
 ## Where the image is stored
 
-The image is uploaded as an artifact of the workflow run, without a zip archive
-(the same way as `actions/upload-artifact` with `archive: false`), so the link
-opens the PNG directly. Nothing is pushed to the repository, and no branch is
-created.
+The PNG is committed to a branch of the repository (`image-branch`, default
+`er-diff-images`) through GitHub's Git Data API, and the comment shows it with
+a `https://github.com/<owner>/<repo>/raw/<branch>/<file>` URL. The browser of
+each reader loads it with the reader's own access, so the image of a private
+repository is shown only to people who can read the repository. In a public
+repository, anyone can open the image.
 
-- The artifact is kept for `retention-days` days (default 7), or less if the
-  repository's artifact retention setting is lower. The comment says until
-  when. After that the link stops working; the next push (or re-running the
-  workflow) draws it again.
-- Viewing an artifact requires signing in to GitHub with read access to the
-  repository, so the image of a private repository stays private.
+- The action creates the branch on first use. Every write replaces the branch
+  with a single commit without parents, holding the images that have not
+  expired, so the branch does not grow with every run. Do not commit anything
+  else to it: the action does not write to a branch that holds other files or
+  commits.
+- Each image is kept for `retention-days` days (default 7) and removed by the
+  first run after that. The comment then shows no image until the next push
+  (or re-running the workflow) draws it again. Removed images and replaced
+  commits can stay readable by their SHA until GitHub garbage-collects them.
+- The file name holds the pull request number, the `id` and a fingerprint of
+  the migrations, so a new push gets a new URL and never shows an image the
+  browser cached for an older one.
+- Jobs that run at the same time (two databases, other pull requests) do not
+  remove or overwrite each other's images. When the branch changes under a
+  job, it reads the branch again and retries a few times.
+
+When the branch cannot be written, the action logs a warning, uploads the
+image as an artifact of the workflow run instead (without a zip archive), and
+the comment links to it. Opening an artifact requires signing in with read
+access to the repository, and it is deleted after `retention-days` days or
+earlier if the repository's artifact retention setting is lower. This happens
+when:
+
+- the workflow does not grant `contents: write`,
+- the pull request comes from a fork (see below),
+- branch protection or a ruleset forbids force pushes to the image branch,
+- the branch holds files or commits the action did not write.
 
 PNG is the only output format. SVG is not used, because names taken from the
 migrations would end up inside a document that browsers can run scripts from.
@@ -168,18 +191,26 @@ migrations would end up inside a document that browsers can run scripts from.
 
 ```yaml
 permissions:
-  contents: read        # read the migrations
+  contents: write       # the image branch; the migrations are read from the checkout
   pull-requests: write  # write the comment
 ```
 
-Artifact uploads use the runner's own token and need no extra permission.
+`contents: write` lets the token push to any branch that has no protection.
+The action writes only to `image-branch`, and refuses to run when it names the
+default branch or the base of the pull request. The migrations of the pull
+request are applied in the same process, inside an in-memory SQLite database or
+PGlite, which cannot reach files, the network or environment variables. Protect
+the default branch with a branch protection rule, as for any workflow with
+write access. Artifact uploads use the runner's own token and need no extra
+permission.
 
-**Pull requests from forks**: GitHub gives these runs a read-only token, so the
-comment cannot be written. The action then logs a warning and puts the result in
-the job summary instead. Do not switch to `pull_request_target` to work around
-this: it runs with the base branch's commit, so it would not compare the
-pull request's changes, and it would run migrations from the fork with a
-write token.
+**Pull requests from forks**: GitHub gives these runs a read-only token, so
+neither the image branch nor the comment can be written. The action then logs
+warnings, uploads the image as an artifact, and puts the result in the job
+summary instead. Do not switch to `pull_request_target` to work around this:
+it runs with the base branch's commit, so it would not compare the pull
+request's changes, and it would run migrations from the fork with a write
+token.
 
 The action never passes pull request content (file names, table names, SQL) to a
 shell. Git is called with argument lists, and names are escaped before they are
@@ -241,9 +272,10 @@ put into the diagram or the comment.
    WebAssembly) and rasterize with [`@resvg/resvg-wasm`](https://github.com/thx/resvg-js)
    using the bundled font. Text is drawn slightly smaller than Graphviz
    measured it, so it is never cut off.
-6. Upload the PNG with [`@actions/artifact`](https://github.com/actions/toolkit/tree/main/packages/artifact)
-   (the version `actions/upload-artifact` v7.0.2 uses, with `skipArchive`), then
-   write the comment.
+6. Commit the PNG to the image branch with the Git Data API, removing expired
+   images; if that fails, upload it with [`@actions/artifact`](https://github.com/actions/toolkit/tree/main/packages/artifact)
+   (the version `actions/upload-artifact` v7.0.2 uses, with `skipArchive`).
+   Then write the comment.
 
 ## Development
 
