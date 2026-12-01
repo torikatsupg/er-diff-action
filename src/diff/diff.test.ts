@@ -41,6 +41,23 @@ const BASE = `
 const listRelations = (list: ForeignKey[]) =>
   list.map((fk) => `${fk.columns.join(',')}->${fk.refTable}`)
 
+const TO_ORGANIZATIONS = 'FOREIGN KEY (organization_id) REFERENCES organizations (id)'
+
+const TO_STORES = 'FOREIGN KEY (organization_id, store_id) REFERENCES stores (organization_id, id)'
+
+const CASCADING_STORES =
+  'organization_id TEXT NOT NULL REFERENCES organizations (id) ON DELETE CASCADE'
+
+const sqlForMove = (
+  optionsKeys: string,
+  storesOrganization = 'organization_id TEXT NOT NULL REFERENCES organizations (id)',
+) => `
+  CREATE TABLE organizations (id TEXT PRIMARY KEY);
+  CREATE TABLE users (id TEXT PRIMARY KEY);
+  CREATE TABLE stores (id TEXT PRIMARY KEY, ${storesOrganization}, UNIQUE (organization_id, id));
+  CREATE TABLE options (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, store_id TEXT NOT NULL,
+    created_by TEXT, ${optionsKeys});`
+
 const listChanges = (diff: SchemaDiff, table: string) =>
   getTableDiff(diff, table).relations.changed.map(
     (c) => `${c.after.columns.join(',')}->${c.after.refTable}: ${c.what.join('; ')}`,
@@ -151,6 +168,73 @@ describe('diffSchemas', () => {
       'column a added',
       'foreign key (a) → v added',
     ])
+  })
+
+  it('moves a foreign key to a parent whose own key leads back to the old parent', async () => {
+    const diff = diffSchemas(
+      await loadSqlite(sqlForMove(TO_ORGANIZATIONS)),
+      await loadSqlite(sqlForMove(TO_STORES)),
+    )
+    const options = getTableDiff(diff, 'options')
+
+    expect(options.relations.removed).toEqual([])
+    expect(options.relations.added).toEqual([])
+    expect(
+      options.relations.moved.map((m) => listRelations([m.before, m.after]).join(' => ')),
+    ).toEqual(['organization_id->organizations => organization_id,store_id->stores'])
+    expect(options.notes).toContain(
+      'foreign key (organization_id) → organizations moved to (organization_id, store_id) → stores',
+    )
+
+    // ON DELETE CASCADE kept by the new key and by the new parent's key.
+    const cascading = getTableDiff(
+      diffSchemas(
+        await loadSqlite(sqlForMove(`${TO_ORGANIZATIONS} ON DELETE CASCADE`, CASCADING_STORES)),
+        await loadSqlite(sqlForMove(`${TO_STORES} ON DELETE CASCADE`, CASCADING_STORES)),
+      ),
+      'options',
+    )
+    expect(cascading.relations.moved).toHaveLength(1)
+  })
+
+  it('keeps the removed line when the new key does not carry the old one to its parent', async () => {
+    const plainStores = 'organization_id TEXT NOT NULL'
+    const cases = [
+      // The new parent does not reference the old one.
+      [sqlForMove(TO_ORGANIZATIONS, plainStores), sqlForMove(TO_STORES, plainStores)],
+      // The new key leaves out the old key's column.
+      [sqlForMove(TO_ORGANIZATIONS), sqlForMove('FOREIGN KEY (store_id) REFERENCES stores (id)')],
+      // The added column allows NULL, and a NULL skips the new key's check.
+      [
+        sqlForMove(TO_ORGANIZATIONS),
+        sqlForMove(TO_STORES).replace('store_id TEXT NOT NULL', 'store_id TEXT'),
+      ],
+      // The new key does not keep the old key's ON DELETE CASCADE.
+      [
+        sqlForMove(`${TO_ORGANIZATIONS} ON DELETE CASCADE`, CASCADING_STORES),
+        sqlForMove(TO_STORES, CASCADING_STORES),
+      ],
+      // The new parent's key to the old parent does not keep it.
+      [
+        sqlForMove(`${TO_ORGANIZATIONS} ON DELETE CASCADE`),
+        sqlForMove(`${TO_STORES} ON DELETE CASCADE`),
+      ],
+      // Another key is removed too, so which one moved is a guess.
+      [
+        sqlForMove(`${TO_ORGANIZATIONS}, FOREIGN KEY (created_by) REFERENCES users (id)`),
+        sqlForMove(TO_STORES),
+      ],
+    ] as const
+    const results = await Promise.all(
+      cases.map(async ([before, after]) =>
+        getTableDiff(diffSchemas(await loadSqlite(before), await loadSqlite(after)), 'options'),
+      ),
+    )
+
+    for (const options of results) {
+      expect(options.relations.moved).toEqual([])
+      expect(listRelations(options.relations.removed)).toContain('organization_id->organizations')
+    }
   })
 
   it('treats a cardinality change between the same tables as one changed relationship', async () => {
@@ -333,6 +417,7 @@ describe('diffSchemas', () => {
       removed: [],
       added: [],
       changed: [],
+      moved: [],
     })
   })
 

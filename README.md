@@ -60,6 +60,15 @@ The diagram uses crow's foot notation and has no legend.
   marker stays the same (`FK2`).
 - A relationship that now points at **another table** is drawn twice: the old
   line dashed red and the new line green.
+- A foreign key that **moved** to a parent that leads back to the old one is
+  **one yellow line** to the new parent, with the old parent named under the
+  columns: `~ FK1 → stores: moved from organizations`. It moved when it is the
+  only foreign key the table lost and the only one it gained, the new key holds
+  all the old key's columns, every column the new key adds is NOT NULL, the new
+  parent's own foreign key takes the old columns on to the old parent (so every
+  row still reaches the old parent), and both the new key and that key of the
+  new parent keep the old key's ON DELETE and ON UPDATE. Otherwise it is drawn
+  twice, red and green.
 - A relationship that still connects **the same two tables** but changed in any
   way (its columns, the referenced columns, ON DELETE / ON UPDATE, or the
   cardinality at either end) is **one yellow line**. Column type changes do not
@@ -68,6 +77,7 @@ The diagram uses crow's foot notation and has no legend.
   written under the columns of the referencing table, in the line's color:
   `- FK2 → publishers`, `+ FK2 → imprints`,
   `~ FK1 → authors: authors(id) → authors(code)`,
+  `~ FK1 → stores: moved from organizations`,
   `~ FK3 → publishers: to publishers 0..1 → 1` (multiplicities `1`, `0..1`,
   `0..*`), `~ FK2 → members: ON DELETE NO ACTION → CASCADE`.
 - Everything that did not change is drawn in muted gray.
@@ -274,7 +284,11 @@ put into the diagram or the comment.
   table; then a change is one yellow line. Of the rest, a foreign key that is
   the only one on each side pointing at its table is also one yellow line, so a
   key that gained or lost columns stays one line even when the name changed
-  with them. Otherwise it is a constraint removed and one added. Indexes are
+  with them. Then the only key lost and the only key gained are one yellow
+  line (moved) when the new key holds the old key's columns, the columns it
+  adds are NOT NULL, the new parent's own foreign key takes the old columns on
+  to the old parent, and the new key and that key both keep the old key's ON
+  DELETE and ON UPDATE. Otherwise it is a constraint removed and one added. Indexes are
   compared by what they do (method, keys, order, collation, INCLUDE, WHERE),
   not by name.
 - PostgreSQL: migrations run in PGlite (PostgreSQL compiled to WebAssembly) with

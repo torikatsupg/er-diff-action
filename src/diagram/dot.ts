@@ -210,8 +210,10 @@ const planRemovedEdges = (child: TableNode, table: Table, schema: Schema) =>
 
 const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
   table.foreignKeys.map((fk): EdgePlan => {
-    const change = child.diff?.relations.changed.find((relation) => relation.after === fk)
-    if (change) {
+    const isChanged =
+      child.diff?.relations.changed.some((relation) => relation.after === fk) ||
+      child.diff?.relations.moved.some((move) => move.after === fk)
+    if (isChanged) {
       return {
         child,
         schema,
@@ -220,6 +222,7 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
         status: STATUS.CHANGED,
       }
     }
+
     const isAdded = child.diff?.relations.added.includes(fk)
 
     return {
@@ -234,7 +237,8 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
 /**
  * One line, or null when the table it points at is not drawn. A relationship that
  * changed is a coloured line: dashed red (old) and green (new) when it points at
- * another table, one yellow line when it still connects the same two tables.
+ * another table, one yellow line when it still connects the same two tables or
+ * moved to a parent that leads back to the old one.
  */
 const drawEdge = (
   { child, schema, table, fk, status }: EdgePlan,
@@ -366,6 +370,12 @@ const drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }: TableNod
     if (change) {
       return [drawFooterRow(`${name}: ${change.what.join('; ')}`, STATUS.CHANGED)]
     }
+
+    const move = diff?.relations.moved.find((relation) => relation.after === fk)
+    if (move) {
+      return [drawFooterRow(`${name}: moved from ${move.before.refTable}`, STATUS.CHANGED)]
+    }
+
     const hasActions = listActions(fk).length > 0
     if (diff?.relations.added.includes(fk)) {
       return tableStatus !== STATUS.ADDED || hasActions

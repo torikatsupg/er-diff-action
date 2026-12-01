@@ -335,6 +335,34 @@ describe('buildDot', () => {
     ).toBe(true)
   })
 
+  it('draws a moved foreign key as one yellow line to the new parent, naming the old parent below', async () => {
+    const sql = (key: string) => `
+      CREATE TABLE organizations (id TEXT PRIMARY KEY);
+      CREATE TABLE stores (id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL REFERENCES organizations (id), UNIQUE (organization_id, id));
+      CREATE TABLE options (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
+        store_id TEXT NOT NULL, ${key});`
+    const old = await loadSqlite(sql('FOREIGN KEY (organization_id) REFERENCES organizations (id)'))
+    const now = await loadSqlite(
+      sql('FOREIGN KEY (organization_id, store_id) REFERENCES stores (organization_id, id)'),
+    )
+    const text = buildDot({
+      before: old,
+      after: now,
+      diff: diffSchemas(old, now),
+      selected: new Set(['organizations', 'stores', 'options']),
+      title: 'T',
+      collapse: true,
+    })
+    const options = findNodeId(text, 'options')
+    const lines = listEdges(text).filter((line) => line.startsWith(`  ${options} -> `))
+
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain(`${options} -> ${findNodeId(text, 'stores')} `)
+    expect(lines[0]).toContain(`color="${COLORS.changed.line}"`)
+    expect(listRows(text, 'options').join('')).toContain('~ FK1 → stores: moved from organizations')
+  })
+
   it('lays out vertically and connects boxes with ortho lines, not rows', () => {
     expect(dot).toMatch(/rankdir=TB/)
     expect(dot).toMatch(/splines=ortho/)

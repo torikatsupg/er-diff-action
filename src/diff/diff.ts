@@ -39,6 +39,7 @@ export const diffSchemas = (before: Schema, after: Schema): SchemaDiff => {
           names.findTable(after.tables, displayName),
           displayName,
           names,
+          after.tables,
         )
         return diff ? [[key, diff] as const] : []
       }),
@@ -105,6 +106,7 @@ const diffTable = (
   after: Table | undefined,
   displayName: string,
   names: NameRules,
+  afterTables: Map<string, Table>,
 ): TableDiff | undefined => {
   if (before && !after) {
     return {
@@ -127,6 +129,7 @@ const diffTable = (
         removed: [...before.foreignKeys],
         added: [],
         changed: [],
+        moved: [],
       },
       indexes: {
         removed: [...before.indexes],
@@ -157,6 +160,7 @@ const diffTable = (
         removed: [],
         added: [...after.foreignKeys],
         changed: [],
+        moved: [],
       },
       indexes: {
         removed: [],
@@ -172,7 +176,7 @@ const diffTable = (
 
   const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : []
   const columns = diffColumns(before, after, names)
-  const relations = diffRelations(before, after, names)
+  const relations = diffRelations(before, after, names, afterTables)
   const indexes = diffIndexes(before, after, names)
   const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes]
   if (notes.length === 0) {
@@ -286,10 +290,16 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, name
  * Then the same constraint changed, as far as the schema says it is the same: a named
  * constraint (PostgreSQL) keeps its name, an unnamed one (SQLite) keeps its columns.
  * Either way it must still point at the same table. Then, named or not, the only one
- * left on each side that points at a table. Anything else is a constraint removed and
- * one added.
+ * left on each side that points at a table. Of the rest, the only one removed and the
+ * only one added may be one moved to another parent (findMove). Anything else is a
+ * constraint removed and one added.
  */
-const diffRelations = (before: Table, after: Table, names: NameRules) => {
+const diffRelations = (
+  before: Table,
+  after: Table,
+  names: NameRules,
+  afterTables: Map<string, Table>,
+) => {
   const unchanged = pairForeignKeys(
     before.foreignKeys,
     after.foreignKeys,
@@ -318,7 +328,9 @@ const diffRelations = (before: Table, after: Table, names: NameRules) => {
       isAloneToTable(o, same.removed) &&
       isAloneToTable(n, same.added),
   )
-  const { removed, added } = alone
+  const moved = findMove(after, alone.removed, alone.added, afterTables, names)
+  const removed = alone.removed.filter((old) => !moved.some((m) => m.before === old))
+  const added = alone.added.filter((n) => !moved.some((m) => m.after === n))
   const changed = [...same.pairs, ...alone.pairs].map(
     (pair): RelationChange => ({
       ...pair,
@@ -328,6 +340,7 @@ const diffRelations = (before: Table, after: Table, names: NameRules) => {
   const describeKey = (fk: ForeignKey) => `(${fk.columns.join(', ')}) → ${fk.refTable}`
   const notes = [
     ...changed.map((c) => `foreign key ${describeKey(c.after)}: ${c.what.join('; ')}`),
+    ...moved.map((m) => `foreign key ${describeKey(m.before)} moved to ${describeKey(m.after)}`),
     ...removed.flatMap((old) => {
       const replacement = added.find((n) => joinColumns(n) === joinColumns(old))
       return replacement
@@ -344,6 +357,7 @@ const diffRelations = (before: Table, after: Table, names: NameRules) => {
       removed,
       added,
       changed,
+      moved,
     },
     notes,
   }
@@ -379,6 +393,57 @@ const describeLine = (table: Table, fk: ForeignKey, names: NameRules) => {
   const line = [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join('|')
 
   return `${names.toKey(line)}#${names.toKey(`${fk.columns.join(',')}>${fk.refColumns.join(',')}`)}`
+}
+
+/**
+ * The foreign key moved to another parent: the only one removed and the only one
+ * added, the new key holds all the old key's columns, the columns it adds are NOT
+ * NULL, and the new parent's own foreign key takes the old columns on to the old
+ * parent. Both the new key and the new parent's key keep the old key's ON DELETE and
+ * ON UPDATE. Every row then still reaches the old parent through the new one, the same
+ * way, so the old line tells nothing the new line does not.
+ */
+const findMove = (
+  after: Table,
+  removed: readonly ForeignKey[],
+  added: readonly ForeignKey[],
+  afterTables: Map<string, Table>,
+  names: NameRules,
+): ForeignKeyPair[] => {
+  const [old, ...otherRemoved] = removed
+  const [now, ...otherAdded] = added
+  if (!old || !now || otherRemoved.length > 0 || otherAdded.length > 0) {
+    return []
+  }
+
+  const refColumnByColumn = new Map(
+    now.columns.map((column, i) => [names.toKey(column), now.refColumns[i] ?? '']),
+  )
+  const carried = old.columns.flatMap((column) => refColumnByColumn.get(names.toKey(column)) ?? [])
+  const toPairs = (columns: readonly string[], refColumns: readonly string[]) =>
+    columns
+      .map((column, i) => names.toKey(`${column}>${refColumns[i] ?? ''}`))
+      .sort()
+      .join(',')
+  // A move must not hide a change in what a delete or update of the old parent does.
+  const hasSameActions = (fk: ForeignKey) =>
+    fk.onDelete === old.onDelete && fk.onUpdate === old.onUpdate
+  const isCarriedOn = (fk: ForeignKey) =>
+    names.isSame(fk.refTable, old.refTable) &&
+    toPairs(fk.columns, fk.refColumns) === toPairs(carried, old.refColumns) &&
+    hasSameActions(fk)
+  // A NULL in any column of a key skips its check (MATCH SIMPLE), so a nullable
+  // added column would let a row escape the old parent.
+  const areAddedNotNull = now.columns
+    .filter((column) => !old.columns.some((c) => names.isSame(c, column)))
+    .every((column) => after.columns.some((c) => names.isSame(c.name, column) && c.notNull))
+  const isMove =
+    carried.length === old.columns.length &&
+    areAddedNotNull &&
+    hasSameActions(now) &&
+    (names.findTable(afterTables, now.refTable)?.foreignKeys.some(isCarriedOn) ?? false)
+
+  return isMove ? [{ before: old, after: now }] : []
 }
 
 const describeRelationChanges = (
