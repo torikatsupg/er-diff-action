@@ -4,7 +4,6 @@ import { SHORT_SHA_LENGTH } from '../utils/const.ts'
 import { escapeHtml } from '../utils/escapeHtml.ts'
 import {
   BACKTICK,
-  BODY_SLACK,
   HEADING,
   IMAGE_BOX,
   IMAGE_FAILURE,
@@ -12,16 +11,12 @@ import {
   MARKDOWN_SPECIAL_CHAR,
   MAX_BODY,
   MAX_ERROR_DETAIL,
-  NOT_FOUND,
-  RISK_OVERHEAD,
-  RISK_SHARE,
   STORED_DIAGRAM,
 } from './const.ts'
 import type {
   ChangesBodyInput,
   DiagramImage,
   ErrorBodyInput,
-  FittedList,
   ImageFailureReason,
   StoredDiagram,
 } from './type.ts'
@@ -63,33 +58,30 @@ export const buildChangesBody = ({
     ...describeOthers(diff.others.removed, STATUS.REMOVED),
     ...describeOthers(diff.others.changed, STATUS.CHANGED),
   ]
+  const riskItems = risks.map((risk) => escapeMarkdown(risk.text))
 
-  const fixed = [...head, ...imageLines, ...tail].join('\n').length + BODY_SLACK
-  const total = maxLength - fixed
+  // The shown items fill the risks first and the full list after, so the full list is cut first.
+  const render = (shownItems: number) => {
+    const riskLines =
+      riskItems.length > 0
+        ? ['**Changes to review**', '', ...formatList(riskItems, shownItems), '']
+        : []
+    const changeLines =
+      changes.length > 0
+        ? [
+            `<details><summary>All changes (${changes.length})</summary>`,
+            '',
+            ...formatList(changes, shownItems - riskItems.length),
+            '',
+            '</details>',
+            '',
+          ]
+        : []
 
-  // The risks come first and may take most of the room; the full list gets what is left.
-  const fittedRisks =
-    risks.length > 0
-      ? fitList(
-          risks.map((risk) => escapeMarkdown(risk.text)),
-          Math.max(0, Math.floor(total * RISK_SHARE)),
-        )
-      : null
-  const riskLines = fittedRisks ? ['**Changes to review**', '', ...fittedRisks.lines, ''] : []
-  const budget = fittedRisks ? total - fittedRisks.used - RISK_OVERHEAD : total
-  const fittedChanges = changes.length > 0 ? fitList(changes, Math.max(0, budget)) : null
-  const changeLines = fittedChanges
-    ? [
-        `<details><summary>All changes (${changes.length})</summary>`,
-        '',
-        ...fittedChanges.lines,
-        '',
-        '</details>',
-        '',
-      ]
-    : []
+    return `${[...head, ...riskLines, ...imageLines, ...changeLines, ...tail].join('\n')}\n`
+  }
 
-  return `${[...head, ...riskLines, ...imageLines, ...changeLines, ...tail].join('\n')}\n`
+  return fitBody(render, riskItems.length + changes.length, maxLength)
 }
 
 export const buildNoChangesBody = (marker: string) =>
@@ -133,32 +125,39 @@ const describeImageFailure = (reason: ImageFailureReason) =>
 const describeOthers = (objects: readonly OtherObject[], verb: string) =>
   objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`))
 
-const lineCost = (line: string) => line.length + 1
+/** The first items as a Markdown list, and "and N more" for the rest. The items are already escaped. */
+const formatList = (items: readonly string[], shown: number) => {
+  const lines = items.slice(0, Math.max(0, shown)).map((item) => `- ${item}`)
+
+  return lines.length < items.length
+    ? [...lines, `- and ${items.length - lines.length} more`]
+    : lines
+}
 
 /**
- * Adds list items until the budget runs out, then "and N more". The items are
- * already escaped.
+ * Renders the body with as many list items as fit under the limit. Only the lists can grow
+ * without bound, so a body that is too long even without items is returned as it is.
  */
-const fitList = (items: readonly string[], budget: number): FittedList => {
-  const lines = items.map((item) => `- ${item}`)
-  const costs = lines.map(lineCost)
-  const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0)
-  const cutoff = items.findIndex((_, i) => {
-    const rest = items.length - i - 1
-    // Keep room for the "and N more" line when more items follow.
-    const reserve = rest > 0 ? lineCost(`- and ${items.length} more`) : 0
-
-    return sum(costs.slice(0, i + 1)) + reserve > budget
-  })
-  if (cutoff === NOT_FOUND) {
-    return { lines, used: sum(costs) }
+const fitBody = (render: (shownItems: number) => string, itemCount: number, maxLength: number) => {
+  const full = render(itemCount)
+  if (full.length <= maxLength) {
+    return full
   }
-  const more = `- and ${items.length - cutoff} more`
 
-  return {
-    lines: [...lines.slice(0, cutoff), more],
-    used: sum(costs.slice(0, cutoff)) + lineCost(more),
+  // A render rebuilds the whole body, up to hundreds of KB, so dropping one item per render is slow.
+  // Invariant: render(fitting) fits or fitting is 0; render(tooMany) does not fit.
+  let fitting = 0
+  let tooMany = itemCount
+  while (fitting + 1 < tooMany) {
+    const middle = Math.floor((fitting + tooMany) / 2)
+    if (render(middle).length <= maxLength) {
+      fitting = middle
+    } else {
+      tooMany = middle
+    }
   }
+
+  return render(fitting)
 }
 
 /** Escapes text for safe use in the comment: HTML, Markdown emphasis, links, code and @-mentions. */

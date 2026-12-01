@@ -32804,14 +32804,10 @@ var MILLISECONDS = /\.\d{3}Z$/;
 var MILLISECONDS_PER_DAY = 864e5;
 var MAX_BODY = 6e4;
 var HEADING = "### ER diagram of schema changes";
-var BODY_SLACK = 200;
-var RISK_SHARE = 0.6;
-var RISK_OVERHEAD = 30;
 var MAX_ERROR_DETAIL = 4e3;
 var MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g;
 var BACKTICK = /`/g;
 var LINE_BREAKS = /[\r\n]+/g;
-var NOT_FOUND = -1;
 
 // src/comment/marker.ts
 var formatMarker = ({ id, key, hasChanges, expires = null }) => {
@@ -38790,25 +38786,21 @@ var buildChangesBody = ({
     ...describeOthers(diff.others.removed, STATUS.REMOVED),
     ...describeOthers(diff.others.changed, STATUS.CHANGED)
   ];
-  const fixed = [...head, ...imageLines, ...tail].join("\n").length + BODY_SLACK;
-  const total = maxLength - fixed;
-  const fittedRisks = risks.length > 0 ? fitList(
-    risks.map((risk) => escapeMarkdown(risk.text)),
-    Math.max(0, Math.floor(total * RISK_SHARE))
-  ) : null;
-  const riskLines = fittedRisks ? ["**Changes to review**", "", ...fittedRisks.lines, ""] : [];
-  const budget = fittedRisks ? total - fittedRisks.used - RISK_OVERHEAD : total;
-  const fittedChanges = changes.length > 0 ? fitList(changes, Math.max(0, budget)) : null;
-  const changeLines = fittedChanges ? [
-    `<details><summary>All changes (${changes.length})</summary>`,
-    "",
-    ...fittedChanges.lines,
-    "",
-    "</details>",
-    ""
-  ] : [];
-  return `${[...head, ...riskLines, ...imageLines, ...changeLines, ...tail].join("\n")}
+  const riskItems = risks.map((risk) => escapeMarkdown(risk.text));
+  const render = (shownItems) => {
+    const riskLines = riskItems.length > 0 ? ["**Changes to review**", "", ...formatList(riskItems, shownItems), ""] : [];
+    const changeLines = changes.length > 0 ? [
+      `<details><summary>All changes (${changes.length})</summary>`,
+      "",
+      ...formatList(changes, shownItems - riskItems.length),
+      "",
+      "</details>",
+      ""
+    ] : [];
+    return `${[...head, ...riskLines, ...imageLines, ...changeLines, ...tail].join("\n")}
 `;
+  };
+  return fitBody(render, riskItems.length + changes.length, maxLength);
 };
 var buildNoChangesBody = (marker) => `${marker}
 ${HEADING}
@@ -38844,24 +38836,26 @@ var embedImage = ({ url, width, height }) => {
 };
 var describeImageFailure = (reason) => reason === IMAGE_FAILURE.NO_PERMISSION ? "To show the diagram here, give the workflow `contents: write` permission." : "The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.";
 var describeOthers = (objects, verb) => objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`));
-var lineCost = (line) => line.length + 1;
-var fitList = (items, budget) => {
-  const lines = items.map((item) => `- ${item}`);
-  const costs = lines.map(lineCost);
-  const sum = (values) => values.reduce((total, value) => total + value, 0);
-  const cutoff = items.findIndex((_3, i2) => {
-    const rest = items.length - i2 - 1;
-    const reserve = rest > 0 ? lineCost(`- and ${items.length} more`) : 0;
-    return sum(costs.slice(0, i2 + 1)) + reserve > budget;
-  });
-  if (cutoff === NOT_FOUND) {
-    return { lines, used: sum(costs) };
+var formatList = (items, shown) => {
+  const lines = items.slice(0, Math.max(0, shown)).map((item) => `- ${item}`);
+  return lines.length < items.length ? [...lines, `- and ${items.length - lines.length} more`] : lines;
+};
+var fitBody = (render, itemCount, maxLength) => {
+  const full = render(itemCount);
+  if (full.length <= maxLength) {
+    return full;
   }
-  const more = `- and ${items.length - cutoff} more`;
-  return {
-    lines: [...lines.slice(0, cutoff), more],
-    used: sum(costs.slice(0, cutoff)) + lineCost(more)
-  };
+  let fitting = 0;
+  let tooMany = itemCount;
+  while (fitting + 1 < tooMany) {
+    const middle = Math.floor((fitting + tooMany) / 2);
+    if (render(middle).length <= maxLength) {
+      fitting = middle;
+    } else {
+      tooMany = middle;
+    }
+  }
+  return render(fitting);
 };
 var escapeMarkdown = (text) => escapeHtml(text.replace(MARKDOWN_SPECIAL_CHAR, "\\$1")).replace(LINE_BREAKS, " ");
 var escapeCode = (text) => text.replace(BACKTICK, "'").replace(LINE_BREAKS, " ");

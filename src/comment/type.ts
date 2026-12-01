@@ -64,9 +64,3 @@ export type ErrorBodyInput = {
   file: string
   error: string
 }
-
-/** The lines of a list that fit the budget, and the characters they use. */
-export type FittedList = {
-  lines: string[]
-  used: number
-}

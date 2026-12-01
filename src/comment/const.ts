@@ -45,19 +45,8 @@ export const MAX_BODY = 60000
 
 export const HEADING = '### ER diagram of schema changes'
 
-/** Room kept for the text around the lists that the length of the fixed parts does not count. */
-export const BODY_SLACK = 200
-
-/** The risk list may take this share of what is left, so the full list keeps some room. */
-export const RISK_SHARE = 0.6
-
-/** Room for the heading and spacing of the risk list. */
-export const RISK_OVERHEAD = 30
-
 export const MAX_ERROR_DETAIL = 4000
 
 export const MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g
 export const BACKTICK = /`/g
 export const LINE_BREAKS = /[\r\n]+/g
-
-export const NOT_FOUND = -1
