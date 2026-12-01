@@ -33433,11 +33433,25 @@ var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
     }
     return hasActions ? [drawFooterRow([name2, ...listActions(fk)].join(" "), void 0)] : [];
   });
-  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).map((index) => {
+  const changedIndexes = diff?.indexes.changed ?? [];
+  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).filter((index) => !changedIndexes.some((change) => change.before === index)).map((index) => {
     const name2 = pickLabel(labelsBefore?.indexes, before?.indexes, index);
     return drawFooterRow(`${name2} ${describeKeys(index)}`, STATUS.REMOVED);
   });
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
+    const change = changedIndexes.find((candidate) => candidate.after === index);
+    if (change) {
+      const names = [
+        pickLabel(labelsBefore?.indexes, before?.indexes, change.before),
+        pickLabel(labelsAfter?.indexes, after?.indexes, index)
+      ].join(" \u2192 ");
+      return [
+        drawFooterRow(
+          `${names}: ${describeKeys(change.before)} \u2192 ${describeKeys(index)}`,
+          STATUS.CHANGED
+        )
+      ];
+    }
     const text = `${pickLabel(labelsAfter?.indexes, after?.indexes, index)} ${describeKeys(index)}`;
     if (diff?.indexes.added.includes(index)) {
       return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(text, STATUS.ADDED)];
@@ -37926,7 +37940,7 @@ var buildKeySignature = (table, column, names) => {
   const toSet = (columns) => columns.map(names.toKey).sort().join(",");
   const parts = [
     ...column.pk > 0 ? [KEY_KIND.PRIMARY_KEY] : [],
-    ...table.foreignKeys.filter((fk) => fk.columns.some((c4) => names.isSame(c4, column.name))).map((fk) => `${KEY_KIND.FOREIGN_KEY}(${toSet(fk.columns)})`),
+    ...table.foreignKeys.filter((fk) => fk.columns.some((c4) => names.isSame(c4, column.name))).map((fk) => `${KEY_KIND.FOREIGN_KEY}(${toSet(fk.columns)})\u2192${names.toKey(fk.refTable)}`),
     ...table.indexes.flatMap(
       (idx) => idx.unique && idx.columns?.some((c4) => names.isSame(c4, column.name)) ? [`${KEY_KIND.UNIQUE}${idx.partial ? PARTIAL_MARK : ""}(${toSet(idx.columns)})`] : []
     )
