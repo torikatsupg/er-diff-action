@@ -87,8 +87,8 @@ const notices = [
 ]
 const sections = await Promise.all(
   notices.map(
-    async (n) =>
-      `${n.from}\nUsed by: ${n.covers}\n\n${(await readFile(n.license, 'utf8')).trim()}\n`,
+    async (notice) =>
+      `${notice.from}\nUsed by: ${notice.covers}\n\n${(await readFile(notice.license, 'utf8')).trim()}\n`,
   ),
 )
 await writeFile(
