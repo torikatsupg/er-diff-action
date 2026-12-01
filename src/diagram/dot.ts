@@ -375,15 +375,34 @@ const drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }: TableNod
 
     return hasActions ? [drawFooterRow([name, ...listActions(fk)].join(' '), undefined)] : []
   })
+  // A paired index is one yellow row instead of a red and a green one.
+  const changedIndexes = diff?.indexes.changed ?? []
   const removedIndexes =
     tableStatus === STATUS.REMOVED
       ? []
-      : (diff?.indexes.removed ?? []).map((index) => {
-          const name = pickLabel(labelsBefore?.indexes, before?.indexes, index)
+      : (diff?.indexes.removed ?? [])
+          .filter((index) => !changedIndexes.some((change) => change.before === index))
+          .map((index) => {
+            const name = pickLabel(labelsBefore?.indexes, before?.indexes, index)
 
-          return drawFooterRow(`${name} ${describeKeys(index)}`, STATUS.REMOVED)
-        })
+            return drawFooterRow(`${name} ${describeKeys(index)}`, STATUS.REMOVED)
+          })
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
+    const change = changedIndexes.find((candidate) => candidate.after === index)
+    if (change) {
+      const names = [
+        pickLabel(labelsBefore?.indexes, before?.indexes, change.before),
+        pickLabel(labelsAfter?.indexes, after?.indexes, index),
+      ].join(' → ')
+
+      return [
+        drawFooterRow(
+          `${names}: ${describeKeys(change.before)} → ${describeKeys(index)}`,
+          STATUS.CHANGED,
+        ),
+      ]
+    }
+
     const text = `${pickLabel(labelsAfter?.indexes, after?.indexes, index)} ${describeKeys(index)}`
     if (diff?.indexes.added.includes(index)) {
       return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(text, STATUS.ADDED)]

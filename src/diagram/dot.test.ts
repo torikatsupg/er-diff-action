@@ -213,6 +213,43 @@ describe('buildDot', () => {
     expect(books).toContain('+ FK2 → imprints')
   })
 
+  it('draws a paired index as one yellow row and keeps the rows of unpaired indexes', async () => {
+    const create = (
+      extra: string,
+    ) => `CREATE TABLE items (id INTEGER PRIMARY KEY, org TEXT, store TEXT, sku TEXT, note TEXT);
+      ${extra}`
+    const prev = await loadSqlite(
+      create('CREATE INDEX items_org ON items (org); CREATE INDEX items_note ON items (note);'),
+    )
+    const next = await loadSqlite(
+      create(
+        'CREATE INDEX items_org ON items (org, store); CREATE INDEX items_sku ON items (sku);',
+      ),
+    )
+    const items = listRows(
+      buildDot({
+        before: prev,
+        after: next,
+        diff: diffSchemas(prev, next),
+        selected: new Set(['items']),
+        title: 'T',
+        collapse: true,
+      }),
+      'items',
+    ).join('')
+
+    expect(items).toContain('~ IX2 → IX1: (org) → (org, store)')
+    expect(items).toMatch(
+      new RegExp(
+        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ IX2`,
+      ),
+    )
+    expect(items).not.toContain('- IX2 (org)')
+    expect(items).not.toContain('+ IX1 (org, store)')
+    expect(items).toContain('- IX1 (note)')
+    expect(items).toContain('+ IX2 (sku)')
+  })
+
   it('shows the text of partial and expression indexes that the column rows cannot show', async () => {
     const next = await loadSqlite(
       'CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, deleted_at TEXT);',
