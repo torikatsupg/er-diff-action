@@ -42651,7 +42651,12 @@ var readRename = (stmt) => {
 // src/schema/sqlite.ts
 import { DatabaseSync } from "node:sqlite";
 var loadSqlite = async (files) => {
-  const db = openDatabase();
+  const db = new DatabaseSync(":memory:", {
+    // Match the defaults of the sqlite3 command line shell, which migrations
+    // are usually written against.
+    enableForeignKeyConstraints: false,
+    enableDoubleQuotedStringLiterals: true
+  });
   try {
     for (const file of files) {
       try {
@@ -42666,7 +42671,10 @@ var loadSqlite = async (files) => {
   }
 };
 var findSqliteRenames = (files, touched) => {
-  const db = openDatabase();
+  const db = new DatabaseSync(":memory:", {
+    enableForeignKeyConstraints: false,
+    enableDoubleQuotedStringLiterals: true
+  });
   try {
     return files.flatMap((file) => {
       if (!touched.has(file.name) || !SQLITE_RENAME_KEYWORD.test(file.sql)) {
@@ -42683,12 +42691,6 @@ var findSqliteRenames = (files, touched) => {
     db.close();
   }
 };
-var openDatabase = () => new DatabaseSync(":memory:", {
-  // Match the defaults of the sqlite3 command line shell, which migrations
-  // are usually written against.
-  enableForeignKeyConstraints: false,
-  enableDoubleQuotedStringLiterals: true
-});
 var applySql = (db, sql) => {
   if (!SQLITE_FILE_KEYWORD.test(sql)) {
     db.exec(sql);
