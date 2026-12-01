@@ -269,6 +269,23 @@ describe('buildChangesBody', () => {
     expect(body).toMatch(/- and \d+ more/)
   })
 
+  it('cuts the full list before the risks', () => {
+    const body = buildChangesBody({
+      ...input,
+      diff: buildDiff(
+        ...Array.from({ length: 500 }, (_, i) =>
+          tableDiff(`table_${i}`, STATUS.CHANGED, ['Drops column x']),
+        ),
+      ),
+      maxLength: 5000,
+    })
+
+    expect(body.length).toBeLessThanOrEqual(5000)
+    expect(body).toContain('- Drops column a.x\n- Drops table gone\n\n')
+    expect(body.match(/- and \d+ more/g)).toHaveLength(1)
+    expect(body).toMatch(/- and \d+ more\n\n<\/details>/)
+  })
+
   it('shows every item when they fit', () => {
     const body = buildChangesBody(input)
 
