@@ -55,10 +55,9 @@ The diagram uses crow's foot notation and has no legend.
   or added table has its header in the same color.
 - **Yellow**: columns whose type, NULL, default or keys (PK, FK, UQ) changed.
   The row shows each change as `old → new`, e.g. `INTEGER → TEXT` or `— → FK`.
-  Keys are compared by what they are (a foreign key by its columns and the
-  table it points at, a unique key by its columns), not by their numbers, so a
-  key added elsewhere in the table that renumbers `FK1` to `FK2` does not color
-  the row; it shows the new marker.
+  A foreign key is compared by its columns and the table it points at, so a
+  column whose foreign key now points at another table is yellow even when its
+  marker stays the same (`FK2`).
 - A relationship that now points at **another table** is drawn twice: the old
   line dashed red and the new line green.
 - A relationship that still connects **the same two tables** but changed in any
