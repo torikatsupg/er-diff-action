@@ -5,7 +5,8 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { loadSchema } from '../src/dialects/index.js';
-import { diffSchemas } from '../src/diff.js';
+import { applyRenames, diffSchemas } from '../src/diff.js';
+import { effectiveRenames, findRenames } from '../src/renames.js';
 import { buildDot } from '../src/dot.js';
 import { orderFiles } from '../src/files.js';
 import { emptySchema } from '../src/model.js';
@@ -23,8 +24,16 @@ async function load(dir) {
   return loadSchema(dialect, await Promise.all(files.map(async (f) => ({ name: f.path, sql: await readFile(path.join(dir, f.path), 'utf8') }))));
 }
 
-const before = await load(beforeDir);
+const original = await load(beforeDir);
 const after = await load(afterDir);
+// Renames written in files that are new or changed in the after directory.
+const touched = [];
+for (const name of existsSync(afterDir) ? (await readdir(afterDir)).filter((n) => n.endsWith('.sql')) : []) {
+  const sql = await readFile(path.join(afterDir, name), 'utf8');
+  const old = existsSync(path.join(beforeDir, name)) ? await readFile(path.join(beforeDir, name), 'utf8') : null;
+  if (sql !== old) touched.push({ name, sql });
+}
+const before = applyRenames(original, effectiveRenames(findRenames(touched, dialect), original, after));
 const diff = diffSchemas(before, after);
 const renderer = await createRenderer({
   wasmPath: path.join(path.dirname(require.resolve('@resvg/resvg-wasm')), 'index_bg.wasm'),

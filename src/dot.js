@@ -282,13 +282,16 @@ function tableLabel(n) {
   const { b, a, td, rows, lb, la, visible } = n;
   const t = a ?? b;
   const tableStatus = td?.status === 'added' || td?.status === 'removed' ? td.status : undefined;
-  const header = tableStatus ? COLORS[tableStatus].fill : td ? HEADER : MUTED.header;
+  // A renamed table has a yellow header that shows the old and the new name.
+  const headStatus = tableStatus ?? (td?.renamedFrom ? 'changed' : undefined);
+  const header = headStatus ? COLORS[headStatus].fill : td ? HEADER : MUTED.header;
   const border = tableStatus ? COLORS[tableStatus].line : td ? BORDER : MUTED.border;
-  const mark = tableStatus ? `${COLORS[tableStatus].mark} ` : '';
+  const mark = headStatus ? `${COLORS[headStatus].mark} ` : '';
+  const title = td?.renamedFrom ? `${td.renamedFrom} → ${t.name}` : t.name;
   const out = [];
   out.push(
     `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">` +
-      font(`<B>${escapeHtml(mark + t.name)}</B>`, td ? TEXT : undefined) +
+      font(`<B>${escapeHtml(mark + title)}</B>`, td ? TEXT : undefined) +
       '</TD></TR>',
   );
 
@@ -368,8 +371,6 @@ function footer({ b, a, td, lb, la }) {
     if (td.status === 'added') break;
     out.push(row(`${la.indexes[a.indexes.indexOf(idx)]} ${indexText(idx)}`, 'added'));
   }
-  if (td?.renamedTo) out.push(row(`possibly renamed to ${td.renamedTo}`));
-  if (td?.renamedFrom) out.push(row(`possibly renamed from ${td.renamedFrom}`));
   return out;
 }
 

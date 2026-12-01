@@ -3,7 +3,7 @@ import { isUnique } from './keys.js';
 import { eqName, findTable } from './model.js';
 
 /**
- * @typedef {'table removed'|'column removed'|'not null without default'|'type changed'|'unique added'|'foreign key added'|'on delete cascade'|'index removed'|'other added'|'other removed'} RiskKind
+ * @typedef {'table removed'|'table renamed'|'column removed'|'not null without default'|'type changed'|'unique added'|'foreign key added'|'on delete cascade'|'index removed'|'other added'|'other removed'} RiskKind
  * @typedef {{kind: RiskKind, table: string|null, text: string}} Risk
  */
 
@@ -22,9 +22,11 @@ export function findRisks(before, after, diff) {
   const risks = [];
   for (const td of diff.tables.values()) {
     if (td.status === 'removed') {
-      const rename = td.renamedTo ? ` (possibly renamed to ${td.renamedTo})` : '';
-      risks.push({ kind: 'table removed', table: td.name, text: `Drops table ${td.name}${rename}` });
+      risks.push({ kind: 'table removed', table: td.name, text: `Drops table ${td.name}` });
       continue;
+    }
+    if (td.renamedFrom) {
+      risks.push({ kind: 'table renamed', table: td.name, text: `Renames table ${td.renamedFrom} to ${td.name}` });
     }
     if (td.status === 'added') continue;
     const b = findTable(before.tables, td.name);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diffSchemas } from '../src/diff.js';
+import { applyRenames, diffSchemas } from '../src/diff.js';
 import { findRisks } from '../src/risk.js';
 import { pgSchema, schema } from './helpers.js';
 
@@ -76,4 +76,11 @@ test('works the same for postgres', async () => {
       'unique added: Adds a unique constraint on users (email)',
     ],
   );
+});
+
+test('a table rename is listed', async () => {
+  const before = await schema('CREATE TABLE staff (id INT);');
+  const after = await schema('CREATE TABLE employees (id INT);');
+  const renamed = applyRenames(before, [{ from: 'staff', to: 'employees' }]);
+  assert.deepEqual(findRisks(renamed, after, diffSchemas(renamed, after)).map((r) => r.text), ['Renames table staff to employees']);
 });
