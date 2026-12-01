@@ -37337,7 +37337,7 @@ var isLastNameQuoted = (sql) => {
   while (i2 < sql.length) {
     const ch = sql.charAt(i2);
     if (QUOTE_CHARS.has(ch)) {
-      isQuoted = ch !== SQL_CHAR.SINGLE_QUOTE;
+      isQuoted = true;
       i2 = skipQuoted(sql, i2, ch);
     } else if (ch === SQL_CHAR.OPEN_BRACKET) {
       isQuoted = true;
