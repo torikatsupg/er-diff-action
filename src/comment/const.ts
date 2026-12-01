@@ -7,6 +7,12 @@ export const STATE = {
   CONFLICT: 'conflict',
 } as const
 
+/** How the comment shows the diagram: inline from the image branch, or as a link to an artifact. */
+export const IMAGE_KIND = {
+  EMBEDDED: 'embedded',
+  LINK: 'link',
+} as const
+
 /** Which side of the pull request a migration failed on. */
 export const SIDE = {
   BASE: 'base',
@@ -17,7 +23,7 @@ export const SIDE = {
  * Version of what the comment shows. Bump it when the diagram or the comment
  * changes, so existing comments are redrawn even if the migrations did not change.
  */
-export const FORMAT = 10
+export const FORMAT = 11
 
 /** Markers written before the format field existed count as this format. */
 export const LEGACY_FORMAT = 1
@@ -47,7 +53,6 @@ export const RISK_SHARE = 0.6
 export const RISK_OVERHEAD = 30
 
 export const SHORT_SHA_LENGTH = 7
-export const DATE_LENGTH = 10
 export const MAX_ERROR_DETAIL = 4000
 
 export const MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g

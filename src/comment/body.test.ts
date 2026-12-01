@@ -3,7 +3,7 @@ import { RISK_KIND, STATUS } from '../diff/const.ts'
 import type { Risk, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
 import { DIALECT, OTHER_KIND } from '../schema/const.ts'
 import { buildChangesBody, buildConflictBody, buildErrorBody, buildNoChangesBody } from './body.ts'
-import { SIDE, STATE } from './const.ts'
+import { IMAGE_KIND, SIDE, STATE } from './const.ts'
 import { formatMarker, parseMarker } from './marker.ts'
 
 const KEY = 'a'.repeat(64)
@@ -18,7 +18,9 @@ const SHAS = {
   headSha: 'c'.repeat(40),
   runUrl: 'https://github.com/o/r/actions/runs/1',
 }
-const IMAGE_URL = 'https://github.com/o/r/actions/runs/1/artifacts/10'
+const IMAGE_URL =
+  'https://github.com/o/r/raw/er-diff-images/20261208T100000Z-pr1-default-aaaaaaaaaaaaaaaa.png'
+const ARTIFACT_URL = 'https://github.com/o/r/actions/runs/1/artifacts/10'
 
 const tableDiff = (name: string, status: Status, notes: string[]) =>
   [
@@ -72,9 +74,8 @@ const input = {
   patterns: ['db/*.sql'],
   diff,
   risks,
-  imageUrl: IMAGE_URL,
+  image: { kind: IMAGE_KIND.EMBEDDED, url: IMAGE_URL },
   omittedReason: null,
-  expires: '2026-12-08T10:00:00Z',
   ...SHAS,
 }
 
@@ -88,24 +89,26 @@ describe('buildChangesBody', () => {
     expect(body).toContain('1 table(s) added, 1 removed, 1 changed.')
   })
 
-  it('lists the risks above the diagram link, then the expiry of the image', () => {
+  it('lists the risks above the diagram, which is embedded without a legend or an expiry', () => {
     const body = buildChangesBody(input)
     const riskAt = body.indexOf('**Changes to review**')
-    const linkAt = body.indexOf(`[ER diagram](${IMAGE_URL})`)
+    const imageAt = body.indexOf(`![ER diagram](${IMAGE_URL})\n`)
 
     expect(riskAt).toBeGreaterThan(0)
-    expect(linkAt).toBeGreaterThan(riskAt)
+    expect(imageAt).toBeGreaterThan(riskAt)
     expect(body).toContain('- Drops column a.x')
     expect(body).toContain('- Drops table gone')
-    expect(body).toContain(
-      'Image available until 2026-12-08 (UTC). After that, push again or re-run the workflow to regenerate it.',
-    )
+    expect(body).not.toMatch(/dashed red|available until/)
   })
 
-  it('explains how a relationship that moved is drawn', () => {
-    expect(buildChangesBody(input)).toContain(
-      'A relationship that now points at another table is drawn twice (old: dashed red, new: green); one that changed between the same two tables is one yellow line. What changed is written under the referencing table.',
-    )
+  it('links to the artifact when the image could not be put on the branch', () => {
+    const body = buildChangesBody({
+      ...input,
+      image: { kind: IMAGE_KIND.LINK, url: ARTIFACT_URL },
+    })
+
+    expect(body).toContain(`**[ER diagram](${ARTIFACT_URL})**\n`)
+    expect(body).not.toContain('![ER diagram]')
   })
 
   it('escapes table names, so a name cannot inject HTML or a mention', () => {
@@ -155,8 +158,7 @@ describe('buildChangesBody', () => {
     const body = buildChangesBody({
       ...input,
       risks: [],
-      imageUrl: null,
-      expires: null,
+      image: null,
       omittedReason: 'it would have 52 tables (max-tables: 40).',
     })
 

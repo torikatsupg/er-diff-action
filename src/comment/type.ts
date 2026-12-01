@@ -1,11 +1,16 @@
 import type { Risk, SchemaDiff } from '../diff/type.ts'
 import type { Dialect } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { SIDE, STATE } from './const.ts'
+import type { IMAGE_KIND, SIDE, STATE } from './const.ts'
 
 export type State = ValueOf<typeof STATE>
 
 export type Side = ValueOf<typeof SIDE>
+
+export type DiagramImage = {
+  kind: ValueOf<typeof IMAGE_KIND>
+  url: string
+}
 
 export type Marker = {
   id: string
@@ -30,10 +35,8 @@ export type ChangesBodyInput = {
   diff: SchemaDiff
   risks: readonly Risk[]
   /** Null when the diagram was left out. */
-  imageUrl: string | null
+  image: DiagramImage | null
   omittedReason: string | null
-  /** When the image expires (ISO 8601). */
-  expires: string | null
   baseSha: string
   headSha: string
   runUrl: string

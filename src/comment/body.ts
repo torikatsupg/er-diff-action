@@ -5,10 +5,10 @@ import {
   AT_SIGN,
   BACKTICK,
   BODY_SLACK,
-  DATE_LENGTH,
   DOUBLE_QUOTE,
   GREATER_THAN,
   HEADING,
+  IMAGE_KIND,
   LESS_THAN,
   LINE_BREAKS,
   MARKDOWN_SPECIAL_CHAR,
@@ -19,7 +19,7 @@ import {
   RISK_SHARE,
   SHORT_SHA_LENGTH,
 } from './const.ts'
-import type { ChangesBodyInput, ErrorBodyInput, FittedList } from './type.ts'
+import type { ChangesBodyInput, DiagramImage, ErrorBodyInput, FittedList } from './type.ts'
 
 export const buildChangesBody = ({
   marker,
@@ -27,9 +27,8 @@ export const buildChangesBody = ({
   patterns,
   diff,
   risks,
-  imageUrl,
+  image,
   omittedReason,
-  expires,
   baseSha,
   headSha,
   runUrl,
@@ -43,6 +42,7 @@ export const buildChangesBody = ({
   const head = [
     marker,
     HEADING,
+    IMAGE_KIND,
     '',
     `${dialect} migrations ${patterns.map((p) => `\`${escapeCode(p)}\``).join(', ')}, ` +
       `base \`${baseSha.slice(0, SHORT_SHA_LENGTH)}\` → merge \`${headSha.slice(0, SHORT_SHA_LENGTH)}\`: ` +
@@ -50,10 +50,8 @@ export const buildChangesBody = ({
       (others > 0 ? `, ${others} other object(s) changed.` : '.'),
     '',
   ]
-  const image = [...describeImage(imageUrl, omittedReason, expires), '']
-  const tail = [
-    `<sub>Made by er-diff-action in [this workflow run](${runUrl}). The image is a workflow artifact, visible to people who can read this repository.</sub>`,
-  ]
+  const imageLines = [...describeImage(image, omittedReason), '']
+  const tail = [`<sub>Made by er-diff-action in [this workflow run](${runUrl}).</sub>`]
   const changes = [
     ...tables.flatMap((table) =>
       table.notes.map((note) => `${escapeMarkdown(table.name)}: ${escapeMarkdown(note)}`),
@@ -63,7 +61,7 @@ export const buildChangesBody = ({
     ...describeOthers(diff.others.changed, STATUS.CHANGED),
   ]
 
-  const fixed = [...head, ...image, ...tail].join('\n').length + BODY_SLACK
+  const fixed = [...head, ...imageLines, ...tail].join('\n').length + BODY_SLACK
   const total = maxLength - fixed
 
   // The risks come first and may take most of the room; the full list gets what is left.
@@ -88,7 +86,7 @@ export const buildChangesBody = ({
       ]
     : []
 
-  return `${[...head, ...riskLines, ...image, ...changeLines, ...tail].join('\n')}\n`
+  return `${[...head, ...riskLines, ...imageLines, ...changeLines, ...tail].join('\n')}\n`
 }
 
 export const buildNoChangesBody = (marker: string) =>
@@ -109,22 +107,12 @@ export const buildErrorBody = ({ marker, side, sha, file, error }: ErrorBodyInpu
   )
 }
 
-const describeImage = (
-  imageUrl: string | null,
-  omittedReason: string | null,
-  expires: string | null,
-) => {
-  if (imageUrl) {
+const describeImage = (image: DiagramImage | null, omittedReason: string | null) => {
+  if (image) {
     return [
-      `**[ER diagram](${imageUrl})**: removed in red, added in green, changed columns in yellow. ` +
-        'A relationship that now points at another table is drawn twice (old: dashed red, new: green); ' +
-        'one that changed between the same two tables is one yellow line. What changed is written under the referencing table.',
-      ...(expires
-        ? [
-            '',
-            `Image available until ${expires.slice(0, DATE_LENGTH)} (UTC). After that, push again or re-run the workflow to regenerate it.`,
-          ]
-        : []),
+      image.kind === IMAGE_KIND.EMBEDDED
+        ? `![ER diagram](${image.url})`
+        : `**[ER diagram](${image.url})**`,
     ]
   }
 
