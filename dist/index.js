@@ -33086,6 +33086,9 @@ var SQLITE_TABLE_TYPE = {
   TABLE: "table",
   VIRTUAL: "virtual"
 };
+var SQLITE_SCHEMA_TYPE = {
+  TRIGGER: "trigger"
+};
 var SQLITE_HIDDEN = {
   NORMAL: 0,
   VIRTUAL_GENERATED: 2,
@@ -37966,10 +37969,9 @@ var prepareQueries = (db) => ({
   indexList: db.prepare("SELECT * FROM pragma_index_list(?)"),
   indexInfo: db.prepare("SELECT * FROM pragma_index_info(?) ORDER BY seqno")
 });
-var readSqlByName = (db) => db.prepare("SELECT name, sql FROM sqlite_schema").all().reduce((sqlByName, r3) => {
-  const name2 = String(r3.name);
-  return sqlByName.has(name2) ? sqlByName : sqlByName.set(name2, r3.sql === null ? null : String(r3.sql));
-}, /* @__PURE__ */ new Map());
+var readSqlByName = (db) => new Map(
+  db.prepare(`SELECT name, sql FROM sqlite_schema WHERE type <> '${SQLITE_SCHEMA_TYPE.TRIGGER}'`).all().map((r3) => [String(r3.name), r3.sql === null ? null : String(r3.sql)])
+);
 var findSql = (queries, name2) => queries.sqlByName.get(name2) ?? null;
 var readTable2 = (queries, entry) => {
   const info3 = queries.tableInfo.all(entry.name);
