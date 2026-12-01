@@ -33884,7 +33884,7 @@ var OUTPUT = {
   COMMENT_URL: "comment-url"
 };
 var IMAGE_REF_PREFIX = "er-diff-action/";
-var IMAGE_REF_NAME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-pr(\d+)-([A-Za-z0-9._-]{1,64})-r(\d+)-(\d+)$/;
+var IMAGE_REF_NAME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-pr(\d+)-((?!.*\.\.)[A-Za-z0-9._-]{1,64})-r(\d+)-(\d+)$/;
 var DATE_SEPARATORS = /[-:]/g;
 var IMAGE_COMMIT_MESSAGE = "er-diff-action image";
 var GIT_ENTRY = {
@@ -33964,7 +33964,7 @@ var SIDE = {
 var FORMAT = 11;
 var LEGACY_FORMAT = 1;
 var MARKER_PREFIX = "er-diff-action";
-var MARKER_ID = /^[A-Za-z0-9._-]{1,64}$/;
+var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
 var MARKER_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 var MARKER_COMMENT = /<!-- er-diff-action ((?:[a-z-]+=[^\s=]+ ?){1,8})-->/g;
@@ -34034,10 +34034,15 @@ var storeImage = async (octokit, { owner, repo }, name2, fileName, png) => {
     tree: tree.sha,
     parents: []
   });
-  await octokit.rest.git.createRef({ owner, repo, ref: `refs/${imageRef(name2)}`, sha: commit.sha });
+  await octokit.rest.git.createRef({
+    owner,
+    repo,
+    ref: `refs/${buildImageRef(name2)}`,
+    sha: commit.sha
+  });
   return commit.sha;
 };
-var imageRef = (name2) => `${IMAGE_REF_PREFIX}${name2}`;
+var buildImageRef = (name2) => `${IMAGE_REF_PREFIX}${name2}`;
 var reportFailure = (err2) => {
   if (!hasHttpStatus(err2)) {
     throw err2;
@@ -34063,7 +34068,11 @@ var removeOldImages = async (octokit, target, ownName, now) => {
       return other !== null && own !== null && isOld(other, own, now);
     });
     for (const name2 of oldNames) {
-      await octokit.rest.git.deleteRef({ owner, repo, ref: imageRef(name2) }).catch((err2) => {
+      await octokit.rest.git.deleteRef({
+        owner,
+        repo,
+        ref: buildImageRef(name2)
+      }).catch((err2) => {
         if (hasHttpStatus(err2) && (err2.status === HTTP_STATUS.NOT_FOUND || err2.status === HTTP_STATUS.UNPROCESSABLE)) {
           return;
         }
@@ -34395,7 +34404,9 @@ var readInputs = () => {
   }
   const id = getInput("id") || INPUT_DEFAULT.ID;
   if (!MARKER_ID.test(id)) {
-    throw new Error('id may only contain letters, digits, ".", "_" and "-".');
+    throw new Error(
+      'id may only contain letters, digits, ".", "_" and "-", and must not contain "..".'
+    );
   }
   return {
     dialect: readChoice("dialect", DIALECT, DIALECT.SQLITE),
@@ -40255,7 +40266,11 @@ var run2 = async (assets) => {
     }
     setOutput("image-url", url);
     return {
-      image: { url, width, height },
+      image: {
+        url,
+        width,
+        height
+      },
       imageFailure: null,
       omittedReason: null,
       expires: expires2
