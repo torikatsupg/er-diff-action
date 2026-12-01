@@ -39180,15 +39180,21 @@ var listFiles = async (cwd, commit) => {
   }).filter((entry) => entry.type === GIT_OBJECT_TYPE.BLOB && entry.mode !== GIT_FILE_MODE.SYMLINK).map(({ path: path2, sha }) => ({ path: path2, sha }));
 };
 var selectFiles = (all, options) => {
-  const isIncluded = (path2) => options.include.some((pattern) => posix2.matchesGlob(path2, normalizePattern(pattern)));
-  const isExcluded = (path2) => options.exclude.some((pattern) => {
-    const normalized = normalizePattern(pattern);
-    return posix2.matchesGlob(path2, normalized) || // A pattern without "/" also matches the file name alone, so "*.down.sql" works anywhere.
-    !normalized.includes(posix2.sep) && posix2.matchesGlob(posix2.basename(path2), normalized);
-  });
-  return orderFiles(all.filter((file) => isIncluded(file.path) && !isExcluded(file.path)));
+  const includes = options.include.map(stripLeadingSlash);
+  const excludes = options.exclude.map((pattern) => ({
+    glob: stripLeadingSlash(pattern),
+    // Decided on the pattern as written, so "./x.down.sql" is anchored to the root like "db/x.down.sql".
+    isMatchedByName: !pattern.includes(posix2.sep)
+  }));
+  const isExcluded = (path2) => excludes.some(
+    ({ glob, isMatchedByName }) => posix2.matchesGlob(path2, glob) || isMatchedByName && posix2.matchesGlob(posix2.basename(path2), glob)
+  );
+  return orderFiles(
+    all.filter(
+      (file) => includes.some((glob) => posix2.matchesGlob(file.path, glob)) && !isExcluded(file.path)
+    )
+  );
 };
-var normalizePattern = (pattern) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, "");
 var readFiles = (cwd, files) => files.reduce(
   async (previous, file) => [
     ...await previous,
@@ -39201,6 +39207,7 @@ var readFiles = (cwd, files) => files.reduce(
 );
 var buildFingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 var isSameFileList = (a3, b4) => a3.length === b4.length && a3.every((file, i2) => file.path === b4[i2]?.path && file.sha === b4[i2]?.sha);
+var stripLeadingSlash = (pattern) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, "");
 
 // src/schema/migrationError.ts
 var MigrationError = class extends Error {
