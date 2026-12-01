@@ -32799,7 +32799,7 @@ var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
 var MARKER_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-var MARKER_COMMENT = /<!-- er-diff-action ((?:[a-z-]+=[^\s=]+ ?){1,8})-->/g;
+var MARKER_COMMENT = /<!-- er-diff-action ((?:[a-z-]+=[^\s=]+(?: |(?=-->))){1,8})-->/g;
 var MILLISECONDS = /\.\d{3}Z$/;
 var MILLISECONDS_PER_DAY = 864e5;
 var MAX_BODY = 6e4;
@@ -37254,6 +37254,36 @@ var MigrationError = class extends Error {
   }
 };
 
+// src/schema/pglite.ts
+var emptyDataDir;
+var startEmptyPglite = async () => {
+  if (emptyDataDir !== void 0) {
+    return startPglite(await emptyDataDir);
+  }
+  const first = startDumpedPglite();
+  emptyDataDir = first.then((started) => started.dataDir);
+  try {
+    await emptyDataDir;
+  } catch (err2) {
+    emptyDataDir = void 0;
+    throw err2;
+  }
+  return (await first).db;
+};
+var startPglite = async (dataDir) => {
+  const { PGlite } = await Promise.resolve().then(() => (init_dist(), dist_exports));
+  return PGlite.create(dataDir === void 0 ? {} : { loadDataDir: dataDir });
+};
+var startDumpedPglite = async () => {
+  const db = await startPglite();
+  try {
+    return { db, dataDir: await db.dumpDataDir("none") };
+  } catch (err2) {
+    await db.close();
+    throw err2;
+  }
+};
+
 // src/schema/schema.ts
 var buildSchema = (dialect, tables, others) => {
   const names = createNameRules(dialect);
@@ -37443,10 +37473,8 @@ function* scanListCommas(sql) {
 
 // src/schema/postgres.ts
 var loadPostgres = async (files, renames = []) => {
-  const { PGlite } = await Promise.resolve().then(() => (init_dist(), dist_exports));
-  const db = new PGlite();
+  const db = await startEmptyPglite();
   try {
-    await db.waitReady;
     for (const file of files) {
       try {
         for (const batch of await splitBatches(file.sql)) {
@@ -37530,14 +37558,14 @@ var readPostgres = async (db) => {
     return buildSchema(DIALECT.POSTGRES, [], views);
   }
   const oids = `(${tableRelations.map((r3) => r3.oid).join(",")})`;
-  const attributes = await readAttributes(db, oids);
+  const attributesByOid = groupByOid(await readAttributes(db, oids));
   const constraints = await readConstraints(db, oids);
   const relationsByOid = new Map(
     tableRelations.map((r3) => [
       r3.oid,
       {
         name: toDisplayName(r3),
-        attnames: toAttributeNames(attributes.filter((a3) => a3.oid === r3.oid))
+        attnames: toAttributeNames(attributesByOid.get(r3.oid) ?? [])
       }
     ])
   );
@@ -37547,10 +37575,10 @@ var readPostgres = async (db) => {
       ...await readReferencedRelations(db, constraints, relationsByOid),
       ...relationsByOid
     ]),
-    attributes,
-    constraints,
-    indexes: await readIndexes(db, oids),
-    triggers: await readTriggers(db, oids)
+    attributesByOid,
+    constraintsByOid: groupByOid(constraints),
+    indexesByOid: groupByOid(await readIndexes(db, oids)),
+    triggersByOid: groupByOid(await readTriggers(db, oids))
   };
   const readings = [...relationsByOid].map(([oid, relation]) => readTable(catalog, oid, relation));
   return buildSchema(
@@ -37559,6 +37587,7 @@ var readPostgres = async (db) => {
     [...views, ...readings.flatMap((reading) => reading.others)]
   );
 };
+var groupByOid = (rows) => Map.groupBy(rows, (row) => row.oid);
 var queryRows = async (db, sql, params = []) => (await db.query(sql, [...params])).rows;
 var readViews = async (db) => {
   const rows = await queryRows(
@@ -37635,9 +37664,9 @@ var readReferencedRelations = async (db, constraints, known) => {
   );
 };
 var readTable = (catalog, oid, relation) => {
-  const ownConstraints = catalog.constraints.filter((c4) => c4.oid === oid);
+  const ownConstraints = catalog.constraintsByOid.get(oid) ?? [];
   const primaryKey = ownConstraints.filter((c4) => c4.type === PG_CONSTRAINT_TYPE.PRIMARY_KEY).flatMap((c4) => toAttributeList(c4.key, relation.attnames));
-  const ownAttributes = catalog.attributes.filter((a3) => a3.oid === oid);
+  const ownAttributes = catalog.attributesByOid.get(oid) ?? [];
   const table = {
     name: relation.name,
     columns: ownAttributes.filter((a3) => !isGenerated(a3)).map((a3) => ({
@@ -37658,7 +37687,7 @@ var readTable = (catalog, oid, relation) => {
         onUpdate: toAction(c4.onupdate)
       };
     }),
-    indexes: catalog.indexes.filter((idx) => idx.oid === oid).map((idx) => {
+    indexes: (catalog.indexesByOid.get(oid) ?? []).map((idx) => {
       const key = toNumbers(idx.key).slice(0, idx.keyCount);
       const parts = parseIndexParts(idx.def);
       return {
@@ -37690,7 +37719,7 @@ var readTable = (catalog, oid, relation) => {
         definition: c4.def
       })
     ),
-    ...catalog.triggers.filter((t2) => t2.oid === oid).map(
+    ...(catalog.triggersByOid.get(oid) ?? []).map(
       (t2) => ({
         kind: OTHER_KIND.TRIGGER,
         name: `${relation.name}: ${t2.name}`,
@@ -38763,9 +38792,20 @@ var GIT_FILE_MODE = {
   SYMLINK: "120000"
 };
 var LEADING_DOT_SLASH_OR_SLASH = /^(?:\.\/|\/)/;
+var LITERAL_DIRECTORY_PREFIX = /^(?:(?!\.\.?\/)[^/\\*?[\]{}()!+@]+\/)*/;
+var TWO_DOTS = /\..*\./s;
+var BATCH_STATUS = {
+  MISSING: "missing"
+};
+var LINE_FEED = 10;
 
 // src/git/git.ts
 import { execFile } from "node:child_process";
+
+// src/utils/function.ts
+var always = (value) => (..._args) => value;
+
+// src/git/git.ts
 var runGit = (cwd, args2) => new Promise((resolve2, reject) => {
   execFile(
     "git",
@@ -38775,15 +38815,22 @@ var runGit = (cwd, args2) => new Promise((resolve2, reject) => {
       maxBuffer: MAX_BUFFER,
       encoding: "utf8"
     },
-    (err2, stdout, stderr) => {
-      if (err2) {
-        err2.message = `git ${args2[0]} failed: ${String(stderr || err2.message).trim()}`;
-        reject(err2);
-      } else {
-        resolve2(stdout);
-      }
-    }
+    settle(args2, resolve2, reject)
   );
+});
+var runGitWithInput = (cwd, args2, input) => new Promise((resolve2, reject) => {
+  const child = execFile(
+    "git",
+    [...args2],
+    {
+      cwd,
+      maxBuffer: MAX_BUFFER,
+      encoding: "buffer"
+    },
+    settle(args2, resolve2, reject)
+  );
+  child.stdin?.on("error", ignoreError);
+  child.stdin?.end(input);
 });
 var assertObjectId = (sha) => {
   if (!OBJECT_ID.test(sha)) {
@@ -38795,6 +38842,15 @@ var listParents = async (cwd, commit) => {
   assertObjectId(commit);
   return (await readParents(cwd, commit)).map(assertObjectId);
 };
+var settle = (args2, resolve2, reject) => (err2, stdout, stderr) => {
+  if (err2) {
+    err2.message = `git ${args2[0]} failed: ${String(stderr).trim() || err2.message.trim()}`;
+    reject(err2);
+  } else {
+    resolve2(stdout);
+  }
+};
+var ignoreError = always(void 0);
 var readParents = async (cwd, commit) => {
   try {
     const line = (await runGit(cwd, ["rev-list", "--parents", "-n", "1", commit])).trim().split(/\s+/);
@@ -38836,7 +38892,10 @@ var listFiles = async (cwd, commit) => {
   }).filter((entry) => entry.type === GIT_OBJECT_TYPE.BLOB && entry.mode !== GIT_FILE_MODE.SYMLINK).map(({ path: path2, sha }) => ({ path: path2, sha }));
 };
 var selectFiles = (all, options) => {
-  const includes = options.include.map((pattern) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ""));
+  const includes = options.include.map((pattern) => {
+    const glob = pattern.replace(LEADING_DOT_SLASH_OR_SLASH, "");
+    return { glob, prefix: readLiteralPrefix(glob) };
+  });
   const excludes = options.exclude.map((pattern) => ({
     glob: pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ""),
     // Decided on the pattern as written, so "./x.down.sql" is anchored to the root like "db/x.down.sql".
@@ -38847,25 +38906,63 @@ var selectFiles = (all, options) => {
   );
   return orderFiles(
     all.filter(
-      (file) => includes.some((glob) => posix2.matchesGlob(file.path, glob)) && !isExcluded(file.path)
+      (file) => includes.some(
+        ({ glob, prefix }) => file.path.startsWith(prefix) && posix2.matchesGlob(file.path, glob)
+      ) && !isExcluded(file.path)
     )
   );
 };
-var readMigrations = async (cwd, { base, head }) => ({
-  base: await readFiles(cwd, base),
-  head: await readFiles(cwd, head)
-});
-var buildFingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-var readFiles = (cwd, files) => files.reduce(
-  async (previous, file) => [
-    ...await previous,
-    {
-      name: file.path,
-      sql: await runGit(cwd, ["cat-file", "blob", assertObjectId(file.sha)])
+var readMigrations = async (cwd, { base, head }) => {
+  const sqlBySha = await readBlobs(cwd, [...new Set([...base, ...head].map((file) => file.sha))]);
+  const toMigrationFiles = (files) => files.map((file) => {
+    const sql = sqlBySha.get(file.sha);
+    if (sql === void 0) {
+      throw new Error(`git did not print blob ${file.sha} of ${file.path}`);
     }
-  ],
-  Promise.resolve([])
-);
+    return { name: file.path, sql };
+  });
+  return {
+    base: toMigrationFiles(base),
+    head: toMigrationFiles(head)
+  };
+};
+var buildFingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+var readLiteralPrefix = (glob) => glob.includes("..") || glob.includes("{") && TWO_DOTS.test(glob) ? "" : LITERAL_DIRECTORY_PREFIX.exec(glob)?.[0] ?? "";
+var readBlobs = async (cwd, shas) => {
+  if (shas.length === 0) {
+    return /* @__PURE__ */ new Map();
+  }
+  const out2 = await runGitWithInput(
+    cwd,
+    ["cat-file", "--batch"],
+    shas.map((sha) => `${assertObjectId(sha)}
+`).join("")
+  );
+  let offset = 0;
+  return new Map(
+    shas.map((sha) => {
+      const blob = parseBatchEntry(out2, offset, sha);
+      offset = blob.end;
+      return [sha, blob.sql];
+    })
+  );
+};
+var parseBatchEntry = (out2, offset, sha) => {
+  const headerEnd = out2.indexOf(LINE_FEED, offset);
+  if (headerEnd < 0) {
+    throw new Error(`git cat-file --batch ended before blob ${sha}`);
+  }
+  const [name2, type, sizeText] = out2.toString("utf8", offset, headerEnd).split(" ");
+  if (type === BATCH_STATUS.MISSING) {
+    throw new Error(`git cat-file --batch could not find blob ${sha} in the checkout`);
+  }
+  const start2 = headerEnd + 1;
+  const end = start2 + Number(sizeText);
+  if (name2 !== sha || type !== GIT_OBJECT_TYPE.BLOB || !Number.isSafeInteger(end) || out2[end] !== LINE_FEED) {
+    throw new Error(`git cat-file --batch printed an unexpected entry for blob ${sha}`);
+  }
+  return { sql: out2.toString("utf8", start2, end), end: end + 1 };
+};
 
 // src/github/const.ts
 var INPUT_DEFAULT = {
@@ -43526,8 +43623,18 @@ var readPullRequest = () => {
 var run2 = async (assets) => {
   const pr = readPullRequest();
   setDefaultOutputs();
-  const migrations = await listMigrations(pr);
-  const comment = await findComment(pr.octokit, pr, pr.inputs.id);
+  const [listed, found] = await Promise.allSettled([
+    listMigrations(pr),
+    findComment(pr.octokit, pr, pr.inputs.id)
+  ]);
+  if ("reason" in listed) {
+    throw listed.reason;
+  }
+  if ("reason" in found) {
+    throw found.reason;
+  }
+  const migrations = listed.value;
+  const comment = found.value;
   if (comment && isUpToDate(comment.marker, migrations.key)) {
     return publishSkipped(comment);
   }
@@ -43559,8 +43666,12 @@ var listMigrations = async ({ workspace, mergeSha, inputs }) => {
       `${mergeSha} is not the merge commit of the pull request. Check out the commit of the pull_request event, as actions/checkout does by default.`
     );
   }
-  const base = selectFiles(await listFiles(workspace, baseSha), inputs);
-  const head = selectFiles(await listFiles(workspace, mergeSha), inputs);
+  const [baseFiles, headFiles] = await Promise.all([
+    listFiles(workspace, baseSha),
+    listFiles(workspace, mergeSha)
+  ]);
+  const base = selectFiles(baseFiles, inputs);
+  const head = selectFiles(headFiles, inputs);
   info2(`Base ${baseSha}: ${base.length} migration file(s). Merge ${mergeSha}: ${head.length}.`);
   const { token, ...options } = inputs;
   return {
