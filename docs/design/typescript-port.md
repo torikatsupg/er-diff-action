@@ -36,7 +36,7 @@ Dependencies run in one direction: `index.ts → run.ts → action, git, comment
 
 ## 4. Out of scope
 
-- Behavior changes (except §3). The look of the diagram and the format of the marker do not change. Only the marker version (`FORMAT` in `src/comment/const.ts`) is raised, so that existing comments are redrawn.
+- Behavior changes (except §3). The look of the diagram and the format of the marker do not change. Only `FORMAT` in `src/comment/const.ts` is raised, so that existing comments are redrawn.
 - Importing `tooling/conventions` from torioki-yoyaku (its own checks that verify conventions through the AST). Biome, GritQL, dependency-cruiser, and knip are enough at this size.
 - Splitting into a monorepo (turbo, workspaces). This is one Action, so it is one package.
 

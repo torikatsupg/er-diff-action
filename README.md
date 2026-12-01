@@ -159,15 +159,18 @@ pasted by a person cannot take over or suppress the comment.
   replaced with "No schema changes". If there is no comment yet, none is created.
 - **A migration fails**: the comment names the file and shows the database's
   error, and the job fails.
-- **Conflicts**: when the pull request has conflicts there is no merge commit;
-  the comment says "Resolve conflicts to see the schema diff".
+- **Conflicts**: GitHub does not run `pull_request` workflows while the pull
+  request has conflicts, so the comment keeps the last result until they are
+  resolved.
 - **Too large**: when the diagram would have more than `max-tables` tables or
   more than 40 million pixels, it is left out and the comment keeps the lists.
 
 The marker records a fingerprint of the migration files compared (paths and
-contents on both sides) and of the inputs, and when the image expires. When a
-run finds the same fingerprint and the image has not expired, it ends without
-doing anything. Together with `on.pull_request.paths` and `concurrency` (see
+contents on both sides) and of the inputs, whether the schema changed, and
+when the image expires. When a run finds the same fingerprint and the image
+has not expired, it ends without doing anything and reads the `changed`
+output from the marker. A comment that reports a failed migration or an image
+that could not be stored has no fingerprint, so the next run draws it again. Together with `on.pull_request.paths` and `concurrency` (see
 the example above), this avoids needless work.
 
 ## Where the image is stored
@@ -276,7 +279,8 @@ put into the diagram or the comment.
 ## How it works
 
 1. Find the merge commit's parents with git (the checkout needs
-   `fetch-depth: 2`) and pick the migration files of both commits with
+   `fetch-depth: 2`, and the job fails when the checked-out commit is not a
+   merge commit) and pick the migration files of both commits with
    `migrations` and `exclude`.
 2. If the existing comment's marker has the same fingerprint, stop.
 3. Apply each side's files to an empty database and read the schema
