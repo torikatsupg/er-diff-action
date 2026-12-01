@@ -81,25 +81,25 @@ export async function run(assets) {
   const attempt = Number(process.env.GITHUB_RUN_ATTEMPT || '1');
   const suffix = `${id === 'default' ? '' : `-${id}`}${attempt > 1 ? `-attempt${attempt}` : ''}`;
 
-  const urls = {};
-  for (const [side, schema, title] of [
-    ['before', before, `Before: base ${baseSha.slice(0, 7)}`],
-    ['after', after, `After: merge ${headSha.slice(0, 7)} (PR #${pr.number})`],
-  ]) {
-    const dot = buildDot({ schema, diff, selected: selection.tables, side, title, omitted: selection.omitted });
-    const file = path.join(outDir, `er-${side}${suffix}.png`);
-    await writeFile(file, renderer.dotToPng(dot));
-    urls[side] = await uploadImage({ path: file, retentionDays, rootDir: outDir, repoUrl, runId: context.runId });
-    core.setOutput(`${side}-url`, urls[side]);
-  }
+  const dot = buildDot({
+    before,
+    after,
+    diff,
+    selected: selection.tables,
+    title: `PR #${pr.number}: base ${baseSha.slice(0, 7)} → merge ${headSha.slice(0, 7)}`,
+    omitted: selection.omitted,
+  });
+  const file = path.join(outDir, `er-diff${suffix}.png`);
+  await writeFile(file, renderer.dotToPng(dot));
+  const imageUrl = await uploadImage({ path: file, retentionDays, rootDir: outDir, repoUrl, runId: context.runId });
+  core.setOutput('image-url', imageUrl);
 
-  // Artifacts may be kept for less time if the repository's own limit is lower.
+  // The artifact may be kept for less time if the repository's own limit is lower.
   const marker = formatMarker({ id, ...trees, expires: expiryFrom(retentionDays) });
   const body = buildChangesBody({
     marker,
     dir,
-    beforeUrl: urls.before,
-    afterUrl: urls.after,
+    imageUrl,
     diff,
     selection: { ...selection, scope },
     retentionDays,
@@ -113,7 +113,7 @@ export async function run(assets) {
 
 /**
  * Creates or updates the comment. A read-only token (pull requests from forks)
- * cannot comment; that is reported as a warning, and the job summary still has the links.
+ * cannot comment; that is reported as a warning, and the job summary still has the link.
  */
 async function writeComment(octokit, { owner, repo, issueNumber }, existing, body) {
   try {
@@ -128,7 +128,7 @@ async function writeComment(octokit, { owner, repo, issueNumber }, existing, bod
     if (err?.status === 403) {
       core.warning(
         'Could not write the pull request comment (403). Pull requests from forks get a read-only token; ' +
-          'the diagrams are linked from the job summary instead.',
+          'the diagram is linked from the job summary instead.',
       );
       return;
     }

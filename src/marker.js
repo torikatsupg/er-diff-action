@@ -4,10 +4,18 @@ const ID = /^[A-Za-z0-9._-]{1,64}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 /**
+ * Version of what the comment shows. Bump it when the diagram or the comment
+ * changes, so existing comments are redrawn even if the migrations did not change.
+ * Markers without a version are version 1.
+ */
+export const FORMAT = 2;
+
+/**
  * @typedef {object} MarkerData
  * @property {string|null} baseTree  Tree SHA of the migrations directory at the base, or null if absent.
  * @property {string|null} headTree  Tree SHA at the merge commit, or null if absent.
- * @property {string|null} [expires] When the linked images expire (ISO 8601, UTC), if any.
+ * @property {string|null} [expires] When the linked image expires (ISO 8601, UTC), if any.
+ * @property {number} [format]  The {@link FORMAT} the comment was written with.
  */
 
 /**
@@ -22,7 +30,7 @@ export function formatMarker({ id, baseTree, headTree, expires = null }) {
   const h = headTree ?? 'none';
   if (!SHA.test(b) || !SHA.test(h)) throw new Error('Invalid tree SHA in marker');
   if (expires != null && !DATE.test(expires)) throw new Error('Invalid expiry in marker');
-  return `<!-- ${PREFIX} id=${id} base-tree=${b} head-tree=${h}${expires ? ` expires=${expires}` : ''} -->`;
+  return `<!-- ${PREFIX} id=${id} format=${FORMAT} base-tree=${b} head-tree=${h}${expires ? ` expires=${expires}` : ''} -->`;
 }
 
 /**
@@ -35,30 +43,33 @@ export function formatMarker({ id, baseTree, headTree, expires = null }) {
 export function parseMarker(body, id) {
   if (!body) return null;
   const re =
-    /<!-- er-diff-action id=([A-Za-z0-9._-]{1,64}) base-tree=([0-9a-f]+|none) head-tree=([0-9a-f]+|none)(?: expires=(\S+))? -->/g;
+    /<!-- er-diff-action id=([A-Za-z0-9._-]{1,64})(?: format=(\d{1,4}))? base-tree=([0-9a-f]+|none) head-tree=([0-9a-f]+|none)(?: expires=(\S+))? -->/g;
   for (const m of body.matchAll(re)) {
-    if (m[1] !== id) continue;
-    if (!SHA.test(m[2]) || !SHA.test(m[3])) continue;
-    if (m[4] !== undefined && !DATE.test(m[4])) continue;
+    const [, markerId, format, base, head, expires] = m;
+    if (markerId !== id) continue;
+    if (!SHA.test(base) || !SHA.test(head)) continue;
+    if (expires !== undefined && !DATE.test(expires)) continue;
     return {
-      baseTree: m[2] === 'none' ? null : m[2],
-      headTree: m[3] === 'none' ? null : m[3],
-      expires: m[4] ?? null,
+      baseTree: base === 'none' ? null : base,
+      headTree: head === 'none' ? null : head,
+      expires: expires ?? null,
+      format: format === undefined ? 1 : Number(format),
     };
   }
   return null;
 }
 
 /**
- * Whether the previous comment already covers the current trees and its images
- * (if any) have not expired, so the run can stop without drawing.
+ * Whether the previous comment already covers the current trees, was written
+ * in the current format, and its image (if any) has not expired, so the run
+ * can stop without drawing.
  *
  * @param {MarkerData|null} previous
  * @param {MarkerData} current
  * @param {Date} [now]
  */
 export function isUpToDate(previous, current, now = new Date()) {
-  if (previous == null) return false;
+  if (previous == null || previous.format !== FORMAT) return false;
   if (previous.baseTree !== current.baseTree || previous.headTree !== current.headTree) return false;
   return previous.expires == null || Date.parse(previous.expires) > now.getTime();
 }

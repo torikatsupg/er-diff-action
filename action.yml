@@ -1,5 +1,5 @@
 name: ER diff
-description: Comment colored before/after ER diagrams (PNG) of SQLite migration changes on pull requests
+description: Comment a colored ER diagram (PNG) of SQLite migration changes on pull requests
 author: torikatsupg
 branding:
   icon: git-pull-request
@@ -17,11 +17,11 @@ inputs:
     required: false
     default: related
   max-tables:
-    description: Maximum number of tables per diagram. Changed tables are kept first.
+    description: Maximum number of tables in the diagram. Changed tables are kept first.
     required: false
     default: '40'
   retention-days:
-    description: Days to keep the PNG artifacts. GitHub deletes them afterwards.
+    description: Days to keep the PNG artifact. GitHub deletes it afterwards.
     required: false
     default: '7'
   id:
@@ -33,10 +33,8 @@ outputs:
     description: '"true" when the pull request changes the schema.'
   skipped:
     description: '"true" when the migrations were unchanged since the last comment, so nothing was drawn.'
-  before-url:
-    description: URL of the "before" PNG artifact.
-  after-url:
-    description: URL of the "after" PNG artifact.
+  image-url:
+    description: URL of the PNG artifact.
   comment-url:
     description: URL of the pull request comment, when one was written.
 runs:

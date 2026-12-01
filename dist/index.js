@@ -16461,17 +16461,17 @@ var require_cookies = __commonJS({
       }
       return out;
     }
-    function deleteCookie(headers, name, attributes) {
+    function deleteCookie(headers, name, attributes2) {
       webidl.brandCheck(headers, Headers2, { strict: false });
       const prefix2 = "deleteCookie";
       webidl.argumentLengthCheck(arguments, 2, prefix2);
       name = webidl.converters.DOMString(name, prefix2, "name");
-      attributes = webidl.converters.DeleteCookieAttributes(attributes);
+      attributes2 = webidl.converters.DeleteCookieAttributes(attributes2);
       setCookie(headers, {
         name,
         value: "",
         expires: /* @__PURE__ */ new Date(0),
-        ...attributes
+        ...attributes2
       });
     }
     function getSetCookies(headers) {
@@ -55164,7 +55164,7 @@ var require_truncate = __commonJS({
     "use strict";
     var floor = require_floor2();
     var $TypeError = require_type();
-    module.exports = function truncate2(x) {
+    module.exports = function truncate(x) {
       if (typeof x !== "number" && typeof x !== "bigint") {
         throw new $TypeError("argument must be a Number or a BigInt");
       }
@@ -55180,7 +55180,7 @@ var require_ToInt16 = __commonJS({
     "use strict";
     var modulo = require_modulo();
     var ToNumber = require_ToNumber();
-    var truncate2 = require_truncate();
+    var truncate = require_truncate();
     var isFinite2 = require_isFinite();
     var two16 = 65536;
     module.exports = function ToInt16(argument) {
@@ -55188,7 +55188,7 @@ var require_ToInt16 = __commonJS({
       if (!isFinite2(number) || number === 0) {
         return 0;
       }
-      var int = truncate2(number);
+      var int = truncate(number);
       var int16bit = modulo(int, two16);
       return int16bit >= 32768 ? int16bit - two16 : int16bit;
     };
@@ -55201,7 +55201,7 @@ var require_ToInt32 = __commonJS({
     "use strict";
     var modulo = require_modulo();
     var ToNumber = require_ToNumber();
-    var truncate2 = require_truncate();
+    var truncate = require_truncate();
     var isFinite2 = require_isFinite();
     var two31 = 2147483648;
     var two32 = 4294967296;
@@ -55210,7 +55210,7 @@ var require_ToInt32 = __commonJS({
       if (!isFinite2(number) || number === 0) {
         return 0;
       }
-      var int = truncate2(number);
+      var int = truncate(number);
       var int32bit = modulo(int, two32);
       var result = int32bit >= two31 ? int32bit - two32 : int32bit;
       return result === 0 ? 0 : result;
@@ -55224,14 +55224,14 @@ var require_ToInt8 = __commonJS({
     "use strict";
     var modulo = require_modulo();
     var ToNumber = require_ToNumber();
-    var truncate2 = require_truncate();
+    var truncate = require_truncate();
     var isFinite2 = require_isFinite();
     module.exports = function ToInt8(argument) {
       var number = ToNumber(argument);
       if (!isFinite2(number) || number === 0) {
         return 0;
       }
-      var int = truncate2(number);
+      var int = truncate(number);
       var int8bit = modulo(int, 256);
       return int8bit >= 128 ? int8bit - 256 : int8bit;
     };
@@ -55244,7 +55244,7 @@ var require_ToUint16 = __commonJS({
     "use strict";
     var modulo = require_modulo();
     var ToNumber = require_ToNumber();
-    var truncate2 = require_truncate();
+    var truncate = require_truncate();
     var isFinite2 = require_isFinite();
     var two16 = 65536;
     module.exports = function ToUint16(argument) {
@@ -55252,7 +55252,7 @@ var require_ToUint16 = __commonJS({
       if (!isFinite2(number) || number === 0) {
         return 0;
       }
-      var int = truncate2(number);
+      var int = truncate(number);
       var int16bit = modulo(int, two16);
       return int16bit === 0 ? 0 : int16bit;
     };
@@ -55265,7 +55265,7 @@ var require_ToUint32 = __commonJS({
     "use strict";
     var modulo = require_modulo();
     var ToNumber = require_ToNumber();
-    var truncate2 = require_truncate();
+    var truncate = require_truncate();
     var isFinite2 = require_isFinite();
     var two32 = 4294967296;
     module.exports = function ToUint32(argument) {
@@ -55273,7 +55273,7 @@ var require_ToUint32 = __commonJS({
       if (!isFinite2(number) || number === 0) {
         return 0;
       }
-      var int = truncate2(number);
+      var int = truncate(number);
       var int32bit = modulo(int, two32);
       return int32bit === 0 ? 0 : int32bit;
     };
@@ -55287,13 +55287,13 @@ var require_ToUint8 = __commonJS({
     var isFinite2 = require_isFinite();
     var modulo = require_modulo();
     var ToNumber = require_ToNumber();
-    var truncate2 = require_truncate();
+    var truncate = require_truncate();
     module.exports = function ToUint8(argument) {
       var number = ToNumber(argument);
       if (!isFinite2(number) || number === 0) {
         return 0;
       }
-      var int = truncate2(number);
+      var int = truncate(number);
       var int8bit = modulo(int, 256);
       return int8bit;
     };
@@ -55752,7 +55752,7 @@ var require_ToIntegerOrInfinity = __commonJS({
   "node_modules/es-abstract/2025/ToIntegerOrInfinity.js"(exports2, module) {
     "use strict";
     var ToNumber = require_ToNumber();
-    var truncate2 = require_truncate();
+    var truncate = require_truncate();
     var $isNaN = require_isNaN();
     var $isFinite = require_isFinite();
     module.exports = function ToIntegerOrInfinity(value) {
@@ -55763,7 +55763,7 @@ var require_ToIntegerOrInfinity = __commonJS({
       if (!$isFinite(number)) {
         return number;
       }
-      return truncate2(number);
+      return truncate(number);
     };
   }
 });
@@ -106216,7 +106216,7 @@ var MAX_NOTES = 200;
 function escapeMarkdown(text) {
   return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/([\\`*_{}\[\]()#+\-.!|~@])/g, "\\$1").replace(/[\r\n]+/g, " ");
 }
-function buildChangesBody({ marker: marker2, dir, beforeUrl, afterUrl, diff, selection, retentionDays, baseSha, headSha, runUrl }) {
+function buildChangesBody({ marker: marker2, dir, imageUrl, diff, selection, retentionDays, baseSha, headSha, runUrl }) {
   const counts = { added: 0, removed: 0, changed: 0 };
   for (const t of diff.tables.values()) counts[t.status] += 1;
   const lines = [];
@@ -106225,11 +106225,12 @@ function buildChangesBody({ marker: marker2, dir, beforeUrl, afterUrl, diff, sel
   lines.push("");
   lines.push(`Migrations in \`${escapeCode(dir || ".")}\`: ${counts.added} table(s) added, ${counts.removed} removed, ${counts.changed} changed.`);
   lines.push("");
-  lines.push(`- **[Before](${beforeUrl})** (base \`${baseSha.slice(0, 7)}\`): removed in red, changed in yellow`);
-  lines.push(`- **[After](${afterUrl})** (merge \`${headSha.slice(0, 7)}\`): added in green, changed in yellow`);
+  lines.push(
+    `**[ER diagram](${imageUrl})** of base \`${baseSha.slice(0, 7)}\` \u2192 merge \`${headSha.slice(0, 7)}\`: removed in red, added in green, changed columns in yellow. A changed relationship is drawn twice: the old one dashed red, the new one green.`
+  );
   lines.push("");
   const scope = selection.scope === "all" ? "all tables" : "changed tables and the tables directly linked to them by foreign keys";
-  let shown = `Diagrams show ${scope}`;
+  let shown = `The diagram shows ${scope}`;
   if (selection.omitted > 0) shown += `; ${selection.omitted} of ${selection.total} tables were left out by \`max-tables\``;
   lines.push(`${shown}.`);
   lines.push("");
@@ -106247,7 +106248,7 @@ function buildChangesBody({ marker: marker2, dir, beforeUrl, afterUrl, diff, sel
   lines.push("</details>");
   lines.push("");
   lines.push(
-    `<sub>Images are [workflow run](${runUrl}) artifacts, kept for ${retentionDays} day(s) and visible to people who can read this repository.</sub>`
+    `<sub>The image is a [workflow run](${runUrl}) artifact, kept for ${retentionDays} day(s) and visible to people who can read this repository.</sub>`
   );
   return lines.join("\n") + "\n";
 }
@@ -106406,22 +106407,26 @@ function isSubset(subset, set) {
 }
 
 // src/diff.js
-function relationKey(fk) {
-  return fk.columns.map((c) => c.toLowerCase()).join(",");
-}
 function columnKeys(table, col) {
   const pk = col.pk > 0;
+  const fk = table.foreignKeys.some((f) => f.columns.some((c) => eqName(c, col.name)));
   const uk = table.uniques.some(
     (u) => u.some((c) => eqName(c, col.name)) && !(pk && u.every((c) => isPk(table, c)))
   );
-  const refs = table.foreignKeys.filter((fk) => fk.columns.some((c) => eqName(c, col.name))).map((fk) => {
-    const i = fk.columns.findIndex((c) => eqName(c, col.name));
-    return `${fk.refTable}.${fk.refColumns[i] ?? "?"}`;
-  }).sort(compareNames);
-  return { pk, uk, refs };
+  return [pk ? "PK" : "", fk ? "FK" : "", uk ? "UK" : ""].filter(Boolean).join(" ");
 }
 function isPk(table, name) {
   return table.columns.some((c) => c.pk > 0 && eqName(c.name, name));
+}
+function relationSignature(table, fk) {
+  const ends = relationEnds(table, fk);
+  return [
+    fk.columns.join(","),
+    fk.refTable,
+    fk.refColumns.join(","),
+    ends.parent,
+    ends.child
+  ].join("|").toLowerCase();
 }
 function diffSchemas(before, after) {
   const tables = /* @__PURE__ */ new Map();
@@ -106431,24 +106436,30 @@ function diffSchemas(before, after) {
   for (const [key, displayName] of [...names.entries()].sort((a, b) => compareNames(a[0], b[0]))) {
     const b = findTable(before.tables, displayName);
     const a = findTable(after.tables, displayName);
-    const td = { name: displayName, status: "unchanged", columns: /* @__PURE__ */ new Map(), relations: /* @__PURE__ */ new Map(), notes: [] };
+    const td = {
+      name: a?.name ?? displayName,
+      status: "changed",
+      columns: /* @__PURE__ */ new Map(),
+      relations: { removed: [], added: [] },
+      notes: []
+    };
     if (b && !a) {
       td.status = "removed";
       for (const c of b.columns) td.columns.set(c.name.toLowerCase(), "removed");
-      for (const fk of b.foreignKeys) td.relations.set(relationKey(fk), "removed");
+      td.relations.removed.push(...b.foreignKeys);
       td.notes.push("table removed");
     } else if (a && !b) {
       td.status = "added";
       for (const c of a.columns) td.columns.set(c.name.toLowerCase(), "added");
-      for (const fk of a.foreignKeys) td.relations.set(relationKey(fk), "added");
+      td.relations.added.push(...a.foreignKeys);
       td.notes.push("table added");
     } else if (a && b) {
       diffColumns(b, a, td);
       diffRelations(b, a, td);
       diffUniques(b, a, td);
-      if (td.columns.size > 0 || td.relations.size > 0 || td.notes.length > 0) td.status = "changed";
+      if (td.notes.length === 0) continue;
     }
-    if (td.status !== "unchanged") tables.set(key, td);
+    tables.set(key, td);
   }
   return { tables, hasChanges: tables.size > 0 };
 }
@@ -106462,15 +106473,11 @@ function diffColumns(b, a, td) {
     }
     const what = [];
     if (bc.type !== ac.type) what.push(`type ${bc.type || "(none)"} \u2192 ${ac.type || "(none)"}`);
-    if (bc.notNull !== ac.notNull) what.push(ac.notNull ? "now NOT NULL" : "now nullable");
+    if (bc.notNull !== ac.notNull) what.push(ac.notNull ? "NULL \u2192 NOT NULL" : "NOT NULL \u2192 NULL");
     if (bc.default !== ac.default) what.push(`default ${bc.default ?? "(none)"} \u2192 ${ac.default ?? "(none)"}`);
     const bk = columnKeys(b, bc);
     const ak = columnKeys(a, ac);
-    if (bk.pk !== ak.pk) what.push(ak.pk ? "now primary key" : "no longer primary key");
-    if (bk.uk !== ak.uk) what.push(ak.uk ? "now unique" : "no longer unique");
-    if (bk.refs.join("|").toLowerCase() !== ak.refs.join("|").toLowerCase()) {
-      what.push(`references ${bk.refs.join(", ") || "(none)"} \u2192 ${ak.refs.join(", ") || "(none)"}`);
-    }
+    if (bk !== ak) what.push(`keys ${bk || "(none)"} \u2192 ${ak || "(none)"}`);
     if (what.length > 0) {
       td.columns.set(bc.name.toLowerCase(), "changed");
       td.notes.push(`column ${ac.name}: ${what.join("; ")}`);
@@ -106484,89 +106491,98 @@ function diffColumns(b, a, td) {
   }
 }
 function diffRelations(b, a, td) {
-  const bm = new Map(b.foreignKeys.map((fk) => [relationKey(fk), fk]));
-  const am = new Map(a.foreignKeys.map((fk) => [relationKey(fk), fk]));
-  for (const [key, bfk] of bm) {
-    const afk = am.get(key);
-    if (!afk) {
-      td.relations.set(key, "removed");
-      td.notes.push(`foreign key (${bfk.columns.join(", ")}) \u2192 ${bfk.refTable} removed`);
-      continue;
-    }
-    const target = (fk) => `${fk.refTable}(${fk.refColumns.join(", ")})`.toLowerCase();
-    const be = relationEnds(b, bfk);
-    const ae = relationEnds(a, afk);
-    if (target(bfk) !== target(afk) || be.parent !== ae.parent || be.child !== ae.child) {
-      td.relations.set(key, "changed");
-      for (const c of afk.columns) {
-        if (!td.columns.has(c.toLowerCase())) td.columns.set(c.toLowerCase(), "changed");
-      }
-      if (target(bfk) !== target(afk)) {
-        td.notes.push(
-          `foreign key (${afk.columns.join(", ")}) now references ${afk.refTable}(${afk.refColumns.join(", ")})`
-        );
-      } else {
-        td.notes.push(`foreign key (${afk.columns.join(", ")}) \u2192 ${afk.refTable}: cardinality changed`);
-      }
+  const bs = new Set(b.foreignKeys.map((fk) => relationSignature(b, fk)));
+  const as = new Set(a.foreignKeys.map((fk) => relationSignature(a, fk)));
+  td.relations.removed = b.foreignKeys.filter((fk) => !as.has(relationSignature(b, fk)));
+  td.relations.added = a.foreignKeys.filter((fk) => !bs.has(relationSignature(a, fk)));
+  const cols = (fk) => fk.columns.map((c) => c.toLowerCase()).join(",");
+  const desc = (fk) => `(${fk.columns.join(", ")}) \u2192 ${fk.refTable}(${fk.refColumns.join(", ")})`;
+  for (const old of td.relations.removed) {
+    const repl = td.relations.added.find((n) => cols(n) === cols(old));
+    if (!repl) {
+      td.notes.push(`foreign key ${desc(old)} removed`);
+    } else if (desc(repl).toLowerCase() !== desc(old).toLowerCase()) {
+      td.notes.push(`foreign key (${old.columns.join(", ")}) now references ${repl.refTable}(${repl.refColumns.join(", ")})`);
+    } else {
+      const be = relationEnds(b, old);
+      const ae = relationEnds(a, repl);
+      const card = (e) => `${SYMBOL_LABELS[e.child]} to ${SYMBOL_LABELS[e.parent]}`;
+      td.notes.push(`foreign key ${desc(repl)}: ${card(be)} \u2192 ${card(ae)}`);
     }
   }
-  for (const [key, afk] of am) {
-    if (!bm.has(key)) {
-      td.relations.set(key, "added");
-      td.notes.push(`foreign key (${afk.columns.join(", ")}) \u2192 ${afk.refTable} added`);
-    }
+  for (const fk of td.relations.added) {
+    if (!td.relations.removed.some((o) => cols(o) === cols(fk))) td.notes.push(`foreign key ${desc(fk)} added`);
   }
 }
 function diffUniques(b, a, td) {
   const fmt = (u) => u.map((c) => c.toLowerCase()).join(",");
   const bs = new Set(b.uniques.map(fmt));
   const as = new Set(a.uniques.map(fmt));
-  const mark = (u) => {
-    for (const c of u) {
-      const key = c.toLowerCase();
-      const onBoth = b.columns.some((x) => eqName(x.name, c)) && a.columns.some((x) => eqName(x.name, c));
-      if (onBoth && !td.columns.has(key)) td.columns.set(key, "changed");
-    }
-  };
   for (const u of a.uniques) {
-    if (u.length > 1 && !bs.has(fmt(u))) {
-      td.notes.push(`unique (${u.join(", ")}) added`);
-      mark(u);
-    }
+    if (u.length > 1 && !bs.has(fmt(u))) td.notes.push(`unique (${u.join(", ")}) added`);
   }
   for (const u of b.uniques) {
-    if (u.length > 1 && !as.has(fmt(u))) {
-      td.notes.push(`unique (${u.join(", ")}) removed`);
-      mark(u);
-    }
+    if (u.length > 1 && !as.has(fmt(u))) td.notes.push(`unique (${u.join(", ")}) removed`);
   }
 }
 
 // src/dot.js
 var COLORS = Object.freeze({
-  removed: { fill: "#ffd7d5", line: "#cf222e", mark: "-", label: "removed" },
-  added: { fill: "#d2f4d9", line: "#1a7f37", mark: "+", label: "added" },
-  changed: { fill: "#fff0a8", line: "#bf8700", mark: "~", label: "changed (type, key or reference)" }
+  removed: { fill: "#ffd7d5", line: "#cf222e", mark: "-" },
+  added: { fill: "#d2f4d9", line: "#1a7f37", mark: "+" },
+  changed: { fill: "#fff0a8", line: "#bf8700", mark: "~" }
 });
-var HEADER_FILL = "#dde3ea";
-var LINE = "#57606a";
+var MUTED = Object.freeze({ text: "#8c959f", line: "#c3cad2", border: "#d0d7de", header: "#f6f8fa" });
+var TEXT = "#1f2328";
+var BORDER = "#57606a";
+var HEADER = "#dde3ea";
 var FONT = "Helvetica";
 var MAX_DEFAULT_LENGTH = 24;
-var SIDE_STATUSES = Object.freeze({
-  before: ["removed", "changed"],
-  after: ["added", "changed"]
-});
 function escapeHtml(text) {
   return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/[\u0000-\u001f\u007f]/g, " ");
+}
+function escapeChange(text) {
+  const arrows = (String(text).match(/→/g) ?? []).length;
+  return escapeHtml(text) + " ".repeat(arrows);
 }
 function escapeDotString(text) {
   return String(text).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\u0000-\u001f\u007f]/g, " ");
 }
-function buildDot({ schema, diff, selected, side, title, omitted = 0 }) {
-  const highlight = new Set(SIDE_STATUSES[side]);
-  const shown = (status) => status && highlight.has(status) ? status : void 0;
-  const tables = [...schema.tables.values()].filter((t) => selected.has(t.name.toLowerCase()));
-  const ids = new Map(tables.map((t, i) => [t.name.toLowerCase(), `t${i}`]));
+function mergeColumns(b, a, td) {
+  const rows = (a ?? b).columns.map((c) => ({
+    name: c.name,
+    status: td?.columns.get(c.name.toLowerCase()),
+    before: b?.columns.find((x) => eqName(x.name, c.name)) ?? null,
+    after: a?.columns.find((x) => eqName(x.name, c.name)) ?? null
+  }));
+  if (a && b) {
+    let prev = -1;
+    for (const c of b.columns) {
+      const i = rows.findIndex((r) => eqName(r.name, c.name));
+      if (i >= 0) {
+        prev = i;
+        continue;
+      }
+      rows.splice(prev + 1, 0, { name: c.name, status: "removed", before: c, after: null });
+      prev += 1;
+    }
+  }
+  return rows;
+}
+function buildDot({ before, after, diff, selected, title, omitted = 0 }) {
+  const nodes = /* @__PURE__ */ new Map();
+  const names = /* @__PURE__ */ new Map();
+  for (const s of [before, after]) {
+    for (const t of s.tables.values()) {
+      if (selected.has(t.name.toLowerCase())) names.set(t.name.toLowerCase(), t.name);
+    }
+  }
+  [...names.keys()].sort().forEach((key, i) => {
+    const b = findTable(before.tables, names.get(key));
+    const a = findTable(after.tables, names.get(key));
+    const td = diff.tables.get(key);
+    nodes.set(key, { b, a, td, rows: mergeColumns(b, a, td), id: `t${i}` });
+  });
   const lines = [];
   lines.push("digraph er {");
   let label = title;
@@ -106575,92 +106591,94 @@ function buildDot({ schema, diff, selected, side, title, omitted = 0 }) {
   lines.push(
     `  graph [rankdir=LR, fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", label="${escapeDotString(label)}"];`
   );
-  lines.push(`  node [shape=plain, fontname="${FONT}", fontsize=11];`);
-  lines.push(`  edge [dir=both, color="${LINE}", arrowsize=0.9, penwidth=1.2];`);
-  for (const t of tables) {
-    const td = diff.tables.get(t.name.toLowerCase());
-    lines.push(`  ${ids.get(t.name.toLowerCase())} [label=<${tableLabel(t, td, shown)}>];`);
+  lines.push(`  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`);
+  lines.push(`  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2];`);
+  for (const n of nodes.values()) lines.push(`  ${n.id} [label=<${tableLabel(n)}>];`);
+  if (nodes.size === 0) {
+    lines.push(`  empty [shape=box, style="rounded,dashed", color="${MUTED.border}", label="(no tables)"];`);
   }
-  if (tables.length === 0) {
-    lines.push('  empty [shape=box, style="rounded,dashed", color="#8c959f", fontcolor="#57606a", label="(no tables)"];');
-  }
-  for (const t of tables) {
-    const td = diff.tables.get(t.name.toLowerCase());
-    for (const fk of t.foreignKeys) {
-      const parent = findTable(schema.tables, fk.refTable);
-      if (!parent || !selected.has(parent.name.toLowerCase())) continue;
-      const ends = relationEnds(t, fk);
-      const status = shown(td?.relations.get(relationKey(fk)));
-      const from = `${ids.get(t.name.toLowerCase())}:${port(t, fk.columns[0], "e")}:e`;
-      const to = `${ids.get(parent.name.toLowerCase())}:${port(parent, fk.refColumns[0], "w")}:w`;
-      const attrs = [`arrowtail=${SYMBOLS[ends.child]}`, `arrowhead=${SYMBOLS[ends.parent]}`];
-      if (status) attrs.push(`color="${COLORS[status].line}"`, "penwidth=2.6");
-      lines.push(`  ${from} -> ${to} [${attrs.join(", ")}];`);
+  const unchanged = [];
+  const changed = [];
+  for (const n of nodes.values()) {
+    const removed = n.td?.relations.removed ?? [];
+    const added = n.td?.relations.added ?? [];
+    for (const fk of removed) changed.push(edge(nodes, before, n, n.b, fk, "removed"));
+    for (const fk of n.a?.foreignKeys ?? []) {
+      const status = added.includes(fk) ? "added" : void 0;
+      (status ? changed : unchanged).push(edge(nodes, after, n, n.a, fk, status));
     }
   }
-  lines.push(...legend(side));
+  lines.push(...unchanged.filter(Boolean), ...changed.filter(Boolean));
   lines.push("}");
   return lines.join("\n") + "\n";
 }
-function port(table, column, side) {
-  const i = table.columns.findIndex((c) => eqName(c.name, column ?? ""));
+function edge(nodes, schema, child, table, fk, status) {
+  const parentTable = findTable(schema.tables, fk.refTable);
+  const parent = parentTable && nodes.get(parentTable.name.toLowerCase());
+  if (!parent) return null;
+  const ends = relationEnds(table, fk);
+  const from = `${child.id}:${port(child.rows, fk.columns[0], "e")}:e`;
+  const to = `${parent.id}:${port(parent.rows, fk.refColumns[0], "w")}:w`;
+  const attrs = [`arrowtail=${SYMBOLS[ends.child]}`, `arrowhead=${SYMBOLS[ends.parent]}`];
+  if (status === "removed") attrs.push(`color="${COLORS.removed.line}"`, "style=dashed", "penwidth=2.2");
+  if (status === "added") attrs.push(`color="${COLORS.added.line}"`, "penwidth=2.2");
+  return `  ${from} -> ${to} [${attrs.join(", ")}];`;
+}
+function port(rows, column, side) {
+  const i = rows.findIndex((r) => eqName(r.name, column ?? ""));
   return `"c${i < 0 ? 0 : i}${side}"`;
 }
-function tableLabel(t, td, shown) {
-  const tableStatus = shown(td?.status === "added" || td?.status === "removed" ? td.status : void 0);
-  const headerFill = tableStatus ? COLORS[tableStatus].fill : HEADER_FILL;
-  const headerMark = tableStatus ? `${COLORS[tableStatus].mark} ` : "";
-  const rows = [];
-  rows.push(
-    `<TR><TD COLSPAN="4" BGCOLOR="${headerFill}" ALIGN="CENTER"><B>${escapeHtml(headerMark + t.name)}</B></TD></TR>`
+function tableLabel({ b, a, td, rows }) {
+  const t = a ?? b;
+  const tableStatus = td?.status === "added" || td?.status === "removed" ? td.status : void 0;
+  const header = tableStatus ? COLORS[tableStatus].fill : td ? HEADER : MUTED.header;
+  const border = tableStatus ? COLORS[tableStatus].line : td ? BORDER : MUTED.border;
+  const mark = tableStatus ? `${COLORS[tableStatus].mark} ` : "";
+  const out = [];
+  out.push(
+    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">` + font(`<B>${escapeHtml(mark + t.name)}</B>`, td ? TEXT : void 0) + "</TD></TR>"
   );
-  t.columns.forEach((c, i) => {
-    const status = shown(td?.columns.get(c.name.toLowerCase()));
-    const bg = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
-    const keys = columnKeys(t, c);
-    const badges = [keys.pk ? "PK" : "", keys.refs.length > 0 ? "FK" : "", keys.uk ? "UK" : ""].filter(Boolean).join(" ");
-    const constraints = [];
-    if (c.notNull) constraints.push("NOT NULL");
-    if (c.default != null) constraints.push(`DEFAULT ${truncate(c.default, MAX_DEFAULT_LENGTH)}`);
-    const name = keys.pk ? `<B>${escapeHtml(c.name)}</B>` : escapeHtml(c.name);
-    const mark = status ? COLORS[status].mark : "";
-    rows.push(
-      `<TR><TD${bg} ALIGN="CENTER" WIDTH="14" PORT="c${i}w">${escapeHtml(mark)}</TD><TD${bg} ALIGN="LEFT">${escapeHtml(badges)}</TD><TD${bg} ALIGN="LEFT">${name}</TD><TD${bg} ALIGN="LEFT" PORT="c${i}e">${typeCell(c.type, constraints)}</TD></TR>`
+  rows.forEach((r, i) => {
+    const color = r.status ? TEXT : void 0;
+    const bg = r.status ? ` BGCOLOR="${COLORS[r.status].fill}"` : "";
+    const col = r.after ?? r.before;
+    const bk = r.before && b ? columnKeys(b, r.before) : "";
+    const ak = r.after && a ? columnKeys(a, r.after) : "";
+    const keys = r.status === "changed" && bk !== ak ? `${bk || "(none)"} \u2192 ${ak || "(none)"}` : r.after ? ak : bk;
+    const name = col.pk > 0 ? `<B>${escapeHtml(col.name)}</B>` : escapeHtml(col.name);
+    const mark2 = r.status ? COLORS[r.status].mark : "";
+    out.push(
+      `<TR><TD${bg} ALIGN="CENTER" WIDTH="14" PORT="c${i}w">${font(escapeHtml(mark2), color)}</TD><TD${bg} ALIGN="LEFT">${font(escapeChange(keys), color)}</TD><TD${bg} ALIGN="LEFT">${font(name, color)}</TD><TD${bg} ALIGN="LEFT" PORT="c${i}e">${font(attributes(r), color)}</TD></TR>`
     );
   });
-  const border = tableStatus ? COLORS[tableStatus].line : LINE;
-  return `<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="${border}">` + rows.join("") + "</TABLE>";
+  return `<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="${border}">` + out.join("") + "</TABLE>";
 }
-function legend(side) {
-  const lines = [];
-  lines.push("  subgraph cluster_legend {");
-  lines.push(`    label="Legend"; fontsize=12; style="rounded"; color="#8c959f";`);
-  const swatches = SIDE_STATUSES[side].map(
-    (s) => `<TR><TD BGCOLOR="${COLORS[s].fill}" WIDTH="18">${escapeHtml(COLORS[s].mark)}</TD><TD ALIGN="LEFT">${escapeHtml(COLORS[s].label)}</TD></TR>`
-  ).join("");
-  const keys = '<TR><TD COLSPAN="2" ALIGN="LEFT"><FONT POINT-SIZE="9">PK primary key, FK foreign key, UK unique</FONT></TD></TR>';
-  lines.push(
-    `    legend_colors [label=<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="2" CELLPADDING="3">${swatches}${keys}</TABLE>>];`
-  );
-  const order = ["zeroOrMore", "oneOrMore", "zeroOrOne", "one"];
-  order.forEach((sym, i) => {
-    lines.push(`    legend_l${i} [shape=plaintext, fontsize=10, label="${SYMBOL_LABELS[sym]}"];`);
-    lines.push(`    legend_r${i} [shape=box, label="", width=0.12, height=0.3, style=filled, fillcolor="#d0d7de", color="${LINE}"];`);
-    lines.push(`    legend_l${i} -> legend_r${i} [dir=forward, arrowhead=${SYMBOLS[sym]}, minlen=1];`);
-  });
-  lines.push("  }");
-  return lines;
-}
-function typeCell(type, constraints) {
+function attributes(r) {
   const parts = [];
-  if (type) parts.push(escapeHtml(type));
-  if (constraints.length > 0) {
-    parts.push(`<FONT POINT-SIZE="9" COLOR="#57606a">${escapeHtml(constraints.join(" "))}</FONT>`);
+  const small = (text) => `<FONT POINT-SIZE="9">${escapeChange(text)}</FONT>`;
+  if (r.status === "changed" && r.before && r.after) {
+    const { before: o, after: n } = r;
+    if (o.type !== n.type) parts.push(escapeChange(`${o.type || "(none)"} \u2192 ${n.type || "(none)"}`));
+    else if (n.type) parts.push(escapeHtml(n.type));
+    if (o.notNull !== n.notNull) parts.push(small(o.notNull ? "NOT NULL \u2192 NULL" : "NULL \u2192 NOT NULL"));
+    else if (n.notNull) parts.push(small("NOT NULL"));
+    if (o.default !== n.default) parts.push(small(`DEFAULT ${defaultText(o.default)} \u2192 ${defaultText(n.default)}`));
+    else if (n.default != null) parts.push(small(`DEFAULT ${defaultText(n.default)}`));
+  } else {
+    const c = r.after ?? r.before;
+    if (c.type) parts.push(escapeHtml(c.type));
+    if (c.notNull) parts.push(small("NOT NULL"));
+    if (c.default != null) parts.push(small(`DEFAULT ${defaultText(c.default)}`));
   }
   return parts.join(" ");
 }
-function truncate(text, max) {
-  return text.length > max ? `${text.slice(0, max - 3)}...` : text;
+function defaultText(value) {
+  if (value == null) return "(none)";
+  return value.length > MAX_DEFAULT_LENGTH ? `${value.slice(0, MAX_DEFAULT_LENGTH - 3)}...` : value;
+}
+function font(html, color) {
+  if (!html || !color) return html;
+  return `<FONT COLOR="${color}">${html}</FONT>`;
 }
 
 // src/git.js
@@ -106740,31 +106758,34 @@ var PREFIX = "er-diff-action";
 var SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64}|none)$/;
 var ID = /^[A-Za-z0-9._-]{1,64}$/;
 var DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+var FORMAT = 2;
 function formatMarker({ id, baseTree, headTree, expires = null }) {
   if (!ID.test(id)) throw new Error(`Invalid marker id: ${id}`);
   const b = baseTree ?? "none";
   const h = headTree ?? "none";
   if (!SHA.test(b) || !SHA.test(h)) throw new Error("Invalid tree SHA in marker");
   if (expires != null && !DATE.test(expires)) throw new Error("Invalid expiry in marker");
-  return `<!-- ${PREFIX} id=${id} base-tree=${b} head-tree=${h}${expires ? ` expires=${expires}` : ""} -->`;
+  return `<!-- ${PREFIX} id=${id} format=${FORMAT} base-tree=${b} head-tree=${h}${expires ? ` expires=${expires}` : ""} -->`;
 }
 function parseMarker(body2, id) {
   if (!body2) return null;
-  const re = /<!-- er-diff-action id=([A-Za-z0-9._-]{1,64}) base-tree=([0-9a-f]+|none) head-tree=([0-9a-f]+|none)(?: expires=(\S+))? -->/g;
+  const re = /<!-- er-diff-action id=([A-Za-z0-9._-]{1,64})(?: format=(\d{1,4}))? base-tree=([0-9a-f]+|none) head-tree=([0-9a-f]+|none)(?: expires=(\S+))? -->/g;
   for (const m of body2.matchAll(re)) {
-    if (m[1] !== id) continue;
-    if (!SHA.test(m[2]) || !SHA.test(m[3])) continue;
-    if (m[4] !== void 0 && !DATE.test(m[4])) continue;
+    const [, markerId, format, base, head, expires] = m;
+    if (markerId !== id) continue;
+    if (!SHA.test(base) || !SHA.test(head)) continue;
+    if (expires !== void 0 && !DATE.test(expires)) continue;
     return {
-      baseTree: m[2] === "none" ? null : m[2],
-      headTree: m[3] === "none" ? null : m[3],
-      expires: m[4] ?? null
+      baseTree: base === "none" ? null : base,
+      headTree: head === "none" ? null : head,
+      expires: expires ?? null,
+      format: format === void 0 ? 1 : Number(format)
     };
   }
   return null;
 }
 function isUpToDate(previous, current, now = /* @__PURE__ */ new Date()) {
-  if (previous == null) return false;
+  if (previous == null || previous.format !== FORMAT) return false;
   if (previous.baseTree !== current.baseTree || previous.headTree !== current.headTree) return false;
   return previous.expires == null || Date.parse(previous.expires) > now.getTime();
 }
@@ -109676,8 +109697,8 @@ function setDefaultAttributes(module, graphPointer, data) {
     }
   }
 }
-function setAttributes(module, graphPointer, objectPointer, attributes) {
-  for (const [key, value] of Object.entries(attributes)) {
+function setAttributes(module, graphPointer, objectPointer, attributes2) {
+  for (const [key, value] of Object.entries(attributes2)) {
     withStringPointer(module, graphPointer, value, (stringPointer) => {
       module.ccall("viz_set_attribute", "number", ["number", "string", "number"], [objectPointer, key, stringPointer]);
     });
@@ -110340,16 +110361,16 @@ var Resvg2 = class extends Resvg {
   constructor(svg, options) {
     if (!initialized)
       throw new Error("Wasm has not been initialized. Call `initWasm()` function.");
-    const font = options?.font;
-    if (!!font && isCustomFontsOptions(font)) {
+    const font2 = options?.font;
+    if (!!font2 && isCustomFontsOptions(font2)) {
       const serializableOptions = {
         ...options,
         font: {
-          ...font,
+          ...font2,
           fontBuffers: void 0
         }
       };
-      super(svg, JSON.stringify(serializableOptions), font.fontBuffers);
+      super(svg, JSON.stringify(serializableOptions), font2.fontBuffers);
     } else {
       super(svg, JSON.stringify(options));
     }
@@ -110392,18 +110413,18 @@ function initResvg(wasm2) {
   return resvgReady;
 }
 function svgToPng(svg, fontBuffers) {
-  const font = {
+  const font2 = {
     fontBuffers,
     defaultFontFamily: "Liberation Sans",
     sansSerifFamily: "Liberation Sans",
     serifFamily: "Liberation Sans",
     monospaceFamily: "Liberation Sans"
   };
-  const probe = new Resvg2(svg, { font });
+  const probe = new Resvg2(svg, { font: font2 });
   const largest = Math.max(probe.width, probe.height);
   probe.free();
   const zoom = Math.max(0.1, Math.min(SCALE, MAX_PNG_SIDE / largest));
-  const resvg = new Resvg2(svg, { font, fitTo: { mode: "zoom", value: zoom }, background: "white" });
+  const resvg = new Resvg2(svg, { font: font2, fitTo: { mode: "zoom", value: zoom }, background: "white" });
   try {
     const image = resvg.render();
     const png = image.asPng();
@@ -110502,23 +110523,23 @@ async function run(assets) {
   await mkdir2(outDir, { recursive: true });
   const attempt = Number(process.env.GITHUB_RUN_ATTEMPT || "1");
   const suffix = `${id === "default" ? "" : `-${id}`}${attempt > 1 ? `-attempt${attempt}` : ""}`;
-  const urls = {};
-  for (const [side, schema, title] of [
-    ["before", before, `Before: base ${baseSha.slice(0, 7)}`],
-    ["after", after, `After: merge ${headSha.slice(0, 7)} (PR #${pr.number})`]
-  ]) {
-    const dot = buildDot({ schema, diff, selected: selection.tables, side, title, omitted: selection.omitted });
-    const file = path4.join(outDir, `er-${side}${suffix}.png`);
-    await writeFile2(file, renderer.dotToPng(dot));
-    urls[side] = await uploadImage({ path: file, retentionDays, rootDir: outDir, repoUrl, runId: context5.runId });
-    setOutput(`${side}-url`, urls[side]);
-  }
+  const dot = buildDot({
+    before,
+    after,
+    diff,
+    selected: selection.tables,
+    title: `PR #${pr.number}: base ${baseSha.slice(0, 7)} \u2192 merge ${headSha.slice(0, 7)}`,
+    omitted: selection.omitted
+  });
+  const file = path4.join(outDir, `er-diff${suffix}.png`);
+  await writeFile2(file, renderer.dotToPng(dot));
+  const imageUrl = await uploadImage({ path: file, retentionDays, rootDir: outDir, repoUrl, runId: context5.runId });
+  setOutput("image-url", imageUrl);
   const marker2 = formatMarker({ id, ...trees, expires: expiryFrom(retentionDays) });
   const body2 = buildChangesBody({
     marker: marker2,
     dir,
-    beforeUrl: urls.before,
-    afterUrl: urls.after,
+    imageUrl,
     diff,
     selection: { ...selection, scope },
     retentionDays,
@@ -110541,7 +110562,7 @@ async function writeComment(octokit, { owner, repo, issueNumber }, existing, bod
   } catch (err) {
     if (err?.status === 403) {
       warning(
-        "Could not write the pull request comment (403). Pull requests from forks get a read-only token; the diagrams are linked from the job summary instead."
+        "Could not write the pull request comment (403). Pull requests from forks get a read-only token; the diagram is linked from the job summary instead."
       );
       return;
     }
