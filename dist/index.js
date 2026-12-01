@@ -33865,8 +33865,7 @@ var INPUT_DEFAULT = {
   ID: "default",
   MAX_TABLES: "40",
   MAX_PIXELS: "40000000",
-  RETENTION_DAYS: "7",
-  IMAGE_BRANCH: "er-diff-images"
+  RETENTION_DAYS: "7"
 };
 var BOOLEAN_INPUT = {
   TRUE: "true",
@@ -33884,30 +33883,13 @@ var HTTP_STATUS = {
 var OUTPUT = {
   COMMENT_URL: "comment-url"
 };
-var BRANCH_NAME = /^(?!refs\/)(?!.*\.\.)(?!.*\.(?:lock)?(?:\/|$))[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
-var MAX_BRANCH_NAME = 100;
-var HEAD_REF = "HEAD";
-var IMAGE_FILE_NAME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-pr\d+-[A-Za-z0-9._-]{1,64}-[0-9a-f]{16}\.png$/;
-var KEY_IN_FILE_NAME = 16;
+var IMAGE_REF_PREFIX = "er-diff-action/";
+var IMAGE_REF_NAME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-pr(\d+)-([A-Za-z0-9._-]{1,64})-r(\d+)-(\d+)$/;
 var DATE_SEPARATORS = /[-:]/g;
-var IMAGE_COMMIT_MESSAGE = "er-diff-action images";
+var IMAGE_COMMIT_MESSAGE = "er-diff-action image";
 var GIT_ENTRY = {
   MODE: "100644",
   TYPE: "blob"
-};
-var LOCK_TTL_MS = 6e4;
-var MAX_PUBLISH_ATTEMPTS = 10;
-var RETRY_DELAY_MS = 2e3;
-var PUBLISH_STEP = {
-  DONE: "done",
-  RETRY: "retry",
-  NOT_OURS: "not-ours",
-  REFUSED: "refused"
-};
-var REF_WRITE = {
-  DONE: "done",
-  UNPROCESSABLE: "unprocessable",
-  FAILED: "failed"
 };
 
 // src/action/comment.ts
@@ -33958,9 +33940,6 @@ var writeComment = async (octokit, { owner, repo, issueNumber }, existing, body2
 };
 var isForbidden = (err2) => typeof err2 === "object" && err2 !== null && "status" in err2 && err2.status === HTTP_STATUS.FORBIDDEN;
 
-// src/action/imageBranch.ts
-import { setTimeout as sleep } from "node:timers/promises";
-
 // src/comment/const.ts
 var STATE = {
   OK: "ok",
@@ -33972,9 +33951,6 @@ var STATE = {
 };
 var IMAGE_FAILURE = {
   NO_PERMISSION: "no-permission",
-  REFUSED: "refused",
-  NOT_OURS: "not-ours",
-  BUSY: "busy",
   ERROR: "error"
 };
 var IMAGE_BOX = {
@@ -34011,218 +33987,117 @@ var BACKTICK = /`/g;
 var LINE_BREAKS = /[\r\n]+/g;
 var NOT_FOUND = -1;
 
-// src/action/imageBranch.ts
-var SYSTEM_CLOCK = { now: Date.now, sleep };
-var assertImageBranch = (branch, reserved) => {
-  if (branch.length > MAX_BRANCH_NAME || !BRANCH_NAME.test(branch)) {
-    throw new Error(
-      `image-branch must be a branch name of letters, digits, ".", "_" and "-", with "/" between parts (got "${branch}").`
-    );
+// src/action/imageRef.ts
+var publishImage = async (octokit, target, image, now = Date.now()) => {
+  const name2 = buildRefName(image);
+  const fileName = `pr${image.pullNumber}-${image.id}.png`;
+  const commit = await storeImage(octokit, target, name2, fileName, image.png).catch(reportFailure);
+  if (typeof commit !== "string") {
+    return commit;
   }
-  const clash = [HEAD_REF, ...reserved].find((name2) => name2.toLowerCase() === branch.toLowerCase());
-  if (clash !== void 0) {
-    throw new Error(`image-branch must not be ${clash}: the action replaces the branch's history.`);
-  }
+  await removeOldImages(octokit, target, name2, now);
+  return {
+    url: `${target.serverUrl}/${target.owner}/${target.repo}/raw/${commit}/${fileName}`,
+    failure: null
+  };
 };
-var publishImage = async (octokit, target, image, clock = SYSTEM_CLOCK) => {
-  const path2 = buildImageFileName(image);
-  try {
-    const { data: blob } = await octokit.rest.git.createBlob({
-      owner: target.owner,
-      repo: target.repo,
-      content: Buffer.from(image.png).toString("base64"),
-      encoding: "base64"
-    });
-    const file = { path: path2, sha: blob.sha };
-    for (let attempt = 1; attempt <= MAX_PUBLISH_ATTEMPTS; attempt++) {
-      if (attempt > 1) {
-        await clock.sleep(RETRY_DELAY_MS * (1 + Math.random()));
-      }
-      const step = await tryPublish(octokit, target, file, clock.now());
-      switch (step) {
-        case PUBLISH_STEP.DONE:
-          return { url: buildImageUrl(target, path2), failure: null };
-        case PUBLISH_STEP.NOT_OURS:
-          return fail(
-            IMAGE_FAILURE.NOT_OURS,
-            `the branch ${target.branch} has commits or files the action did not write.`
-          );
-        case PUBLISH_STEP.REFUSED:
-          return fail(
-            IMAGE_FAILURE.REFUSED,
-            `GitHub refused to update the branch ${target.branch} (branch protection or a ruleset).`
-          );
-      }
-    }
-    return fail(
-      IMAGE_FAILURE.BUSY,
-      `the branch ${target.branch} kept changing under other jobs (${MAX_PUBLISH_ATTEMPTS} attempts).`
-    );
-  } catch (err2) {
-    if (!hasHttpStatus(err2)) {
-      throw err2;
-    }
-    const detail = `writing to the branch ${target.branch} failed (${err2.status}: ${err2.message}).`;
-    return err2.status === HTTP_STATUS.FORBIDDEN || err2.status === HTTP_STATUS.NOT_FOUND ? fail(
-      IMAGE_FAILURE.NO_PERMISSION,
-      `${detail} The workflow needs "contents: write"; pull requests from forks get a read-only token.`
-    ) : fail(IMAGE_FAILURE.ERROR, detail);
-  }
-};
-var buildImageFileName = ({ expires, pullNumber, id, key }) => {
-  const name2 = `${expires.replace(DATE_SEPARATORS, "")}-pr${pullNumber}-${id}-${key.slice(0, KEY_IN_FILE_NAME)}.png`;
-  if (!IMAGE_FILE_NAME.test(name2)) {
-    throw new Error(`Invalid image file name: ${name2}`);
+var buildRefName = ({ expires, pullNumber, id, runId, runAttempt }) => {
+  const name2 = `${expires.replace(DATE_SEPARATORS, "")}-pr${pullNumber}-${id}-r${runId}-${runAttempt}`;
+  if (!IMAGE_REF_NAME.test(name2)) {
+    throw new Error(`Invalid image ref name: ${name2}`);
   }
   return name2;
 };
-var tryPublish = async (octokit, target, file, now) => {
-  const tip = await readTip(octokit, target);
-  if (tip === null) {
-    const tree2 = await createTree(octokit, target, [file]);
-    const commit = await createCommit(octokit, target, tree2, []);
-    const created = await writeRef(
-      octokit.rest.git.createRef({
-        owner: target.owner,
-        repo: target.repo,
-        ref: `refs/${branchRef(target)}`,
-        sha: commit
-      })
-    );
-    if (created === REF_WRITE.DONE) {
-      return confirm(octokit, target, file);
-    }
-    const isRace = created === REF_WRITE.UNPROCESSABLE && await readRefSha(octokit, target) !== null;
-    return isRace ? PUBLISH_STEP.RETRY : PUBLISH_STEP.REFUSED;
-  }
-  if (!isOurs(tip)) {
-    return PUBLISH_STEP.NOT_OURS;
-  }
-  if (tip.parentCount > 0) {
-    const isStale = now - tip.committedAt >= LOCK_TTL_MS;
-    if (!isStale) {
-      return PUBLISH_STEP.RETRY;
-    }
-    info2(`Taking over a lock on ${target.branch} left by a job that did not finish.`);
-  }
-  const kept = tip.entries.filter((entry) => entry.path !== file.path && !hasExpired(entry, now));
-  const tree = await createTree(octokit, target, [...kept, file]);
-  const lock = await createCommit(octokit, target, tree, [tip.sha]);
-  const replacement = await createCommit(octokit, target, tree, []);
-  const locked = await writeRef(
-    octokit.rest.git.updateRef({
-      owner: target.owner,
-      repo: target.repo,
-      ref: branchRef(target),
-      sha: lock,
-      force: false
-    })
-  );
-  if (locked !== REF_WRITE.DONE) {
-    const isRace = locked === REF_WRITE.UNPROCESSABLE && await readRefSha(octokit, target) !== tip.sha;
-    return isRace ? PUBLISH_STEP.RETRY : PUBLISH_STEP.REFUSED;
-  }
-  const replaced = await writeRef(
-    octokit.rest.git.updateRef({
-      owner: target.owner,
-      repo: target.repo,
-      ref: branchRef(target),
-      sha: replacement,
-      force: true
-    })
-  );
-  return replaced === REF_WRITE.DONE ? confirm(octokit, target, file) : PUBLISH_STEP.REFUSED;
-};
-var readTip = async (octokit, target) => {
-  const { owner, repo } = target;
-  const sha = await readRefSha(octokit, target);
-  if (sha === null) {
-    return null;
-  }
-  const { data: commit } = await octokit.rest.git.getCommit({ owner, repo, commit_sha: sha });
-  const { data: tree } = await octokit.rest.git.getTree({ owner, repo, tree_sha: commit.tree.sha });
-  return {
-    sha: commit.sha,
-    message: commit.message,
-    parentCount: commit.parents.length,
-    committedAt: Date.parse(commit.committer.date),
-    isTruncated: tree.truncated,
-    entries: tree.tree.map((entry) => ({
-      path: entry.path,
-      mode: entry.mode,
-      type: entry.type,
-      sha: entry.sha
-    }))
-  };
-};
-var branchRef = ({ branch }) => `heads/${branch}`;
-var createTree = async (octokit, { owner, repo }, entries) => {
-  const { data } = await octokit.rest.git.createTree({
+var storeImage = async (octokit, { owner, repo }, name2, fileName, png) => {
+  const { data: blob } = await octokit.rest.git.createBlob({
     owner,
     repo,
-    tree: entries.map((entry) => ({
-      path: entry.path,
-      mode: GIT_ENTRY.MODE,
-      type: GIT_ENTRY.TYPE,
-      sha: entry.sha
-    }))
+    content: Buffer.from(png).toString("base64"),
+    encoding: "base64"
   });
-  return data.sha;
-};
-var createCommit = async (octokit, { owner, repo }, tree, parents) => {
-  const { data } = await octokit.rest.git.createCommit({
+  const { data: tree } = await octokit.rest.git.createTree({
+    owner,
+    repo,
+    tree: [
+      {
+        path: fileName,
+        mode: GIT_ENTRY.MODE,
+        type: GIT_ENTRY.TYPE,
+        sha: blob.sha
+      }
+    ]
+  });
+  const { data: commit } = await octokit.rest.git.createCommit({
     owner,
     repo,
     message: IMAGE_COMMIT_MESSAGE,
-    tree,
-    parents
+    tree: tree.sha,
+    parents: []
   });
-  return data.sha;
+  await octokit.rest.git.createRef({ owner, repo, ref: `refs/${imageRef(name2)}`, sha: commit.sha });
+  return commit.sha;
 };
-var readRefSha = async (octokit, target) => {
-  const { owner, repo } = target;
-  try {
-    const { data } = await octokit.rest.git.getRef({ owner, repo, ref: branchRef(target) });
-    return data.object.sha;
-  } catch (err2) {
-    if (hasHttpStatus(err2) && err2.status === HTTP_STATUS.NOT_FOUND) {
-      return null;
-    }
+var imageRef = (name2) => `${IMAGE_REF_PREFIX}${name2}`;
+var reportFailure = (err2) => {
+  if (!hasHttpStatus(err2)) {
     throw err2;
   }
+  const isDenied = err2.status === HTTP_STATUS.FORBIDDEN || err2.status === HTTP_STATUS.NOT_FOUND;
+  warning(
+    `The comment shows no diagram: storing the image failed (${err2.status}: ${err2.message}).` + (isDenied ? ' The workflow needs "contents: write"; pull requests from forks get a read-only token.' : "")
+  );
+  return { url: null, failure: isDenied ? IMAGE_FAILURE.NO_PERMISSION : IMAGE_FAILURE.ERROR };
 };
-var writeRef = async (request2) => {
+var removeOldImages = async (octokit, target, ownName, now) => {
+  const { owner, repo } = target;
+  const own = parseRefName(ownName);
   try {
-    await request2;
-    return REF_WRITE.DONE;
+    const refs = await octokit.paginate(octokit.rest.git.listMatchingRefs, {
+      owner,
+      repo,
+      ref: IMAGE_REF_PREFIX
+    });
+    const fullPrefix = `refs/${IMAGE_REF_PREFIX}`;
+    const oldNames = refs.filter(({ ref }) => ref.startsWith(fullPrefix)).map(({ ref }) => ref.slice(fullPrefix.length)).filter((name2) => {
+      const other = parseRefName(name2);
+      return other !== null && own !== null && isOld(other, own, now);
+    });
+    for (const name2 of oldNames) {
+      await octokit.rest.git.deleteRef({ owner, repo, ref: imageRef(name2) }).catch((err2) => {
+        if (hasHttpStatus(err2) && (err2.status === HTTP_STATUS.NOT_FOUND || err2.status === HTTP_STATUS.UNPROCESSABLE)) {
+          return;
+        }
+        throw err2;
+      });
+    }
   } catch (err2) {
     if (!hasHttpStatus(err2)) {
       throw err2;
     }
-    info2(`GitHub did not update the ref (${err2.status}: ${err2.message}).`);
-    return err2.status === HTTP_STATUS.UNPROCESSABLE ? REF_WRITE.UNPROCESSABLE : REF_WRITE.FAILED;
+    warning(`Old diagram images were not removed (${err2.status}: ${err2.message}).`);
   }
 };
-var confirm = async (octokit, target, file) => {
-  const tip = await readTip(octokit, target);
-  const hasFile = tip?.entries.some((entry) => entry.path === file.path && entry.sha === file.sha);
-  return hasFile ? PUBLISH_STEP.DONE : PUBLISH_STEP.RETRY;
-};
-var isOurs = (tip) => tip.message.trim() === IMAGE_COMMIT_MESSAGE && tip.parentCount <= 1 && !tip.isTruncated && tip.entries.every(
-  (entry) => entry.type === GIT_ENTRY.TYPE && entry.mode === GIT_ENTRY.MODE && IMAGE_FILE_NAME.test(entry.path)
-);
-var hasExpired = ({ path: path2 }, now) => {
-  const match = IMAGE_FILE_NAME.exec(path2);
+var parseRefName = (name2) => {
+  const match = IMAGE_REF_NAME.exec(name2);
   if (!match) {
-    return false;
+    return null;
   }
-  const [, year, month, day, hour, minute, second] = match;
-  return Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`) <= now;
+  const [, year, month, day, hour, minute, second, pullNumber, id, runId, runAttempt] = match;
+  return {
+    expiresAt: Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`),
+    pullNumber: Number(pullNumber),
+    id: id ?? "",
+    runId: Number(runId),
+    runAttempt: Number(runAttempt)
+  };
 };
-var buildImageUrl = ({ serverUrl, owner, repo, branch }, path2) => `${serverUrl}/${owner}/${repo}/raw/${branch}/${path2}`;
-var fail = (failure, detail) => {
-  warning(`The comment shows no diagram: ${detail}`);
-  return { url: null, failure };
+var isOld = (other, own, now) => {
+  if (other.expiresAt <= now) {
+    return true;
+  }
+  const isSameComment = other.pullNumber === own.pullNumber && other.id === own.id;
+  const isEarlierRun = other.runId < own.runId || other.runId === own.runId && other.runAttempt < own.runAttempt;
+  return isSameComment && isEarlierRun;
 };
 var hasHttpStatus = (err2) => err2 instanceof Error && "status" in err2 && typeof err2.status === "number";
 
@@ -34535,7 +34410,6 @@ var readInputs = () => {
     direction: readChoice("direction", DIRECTION, DIRECTION.VERTICAL),
     collapse: readChoice("collapse-columns", BOOLEAN_INPUT, BOOLEAN_INPUT.TRUE) === BOOLEAN_INPUT.TRUE,
     id,
-    imageBranch: getInput("image-branch") || INPUT_DEFAULT.IMAGE_BRANCH,
     token: getInput("github-token", { required: true })
   };
 };
@@ -34648,20 +34522,7 @@ var embedImage = ({ url, width, height }) => {
   const src = escapeAttribute(url);
   return `<a href="${src}"><img src="${src}" alt="ER diagram" width="${Math.max(1, Math.round(width * scale))}" height="${Math.max(1, Math.round(height * scale))}"></a>`;
 };
-var describeImageFailure = ({ reason, branch }) => {
-  switch (reason) {
-    case IMAGE_FAILURE.NO_PERMISSION:
-      return "To show the diagram here, give the workflow `contents: write` permission.";
-    case IMAGE_FAILURE.REFUSED:
-      return `The diagram is missing: GitHub refused to update the branch \`${branch}\` (branch protection or a ruleset).`;
-    case IMAGE_FAILURE.NOT_OURS:
-      return `The diagram is missing: the branch \`${branch}\` has files this action did not write. Set another \`image-branch\`.`;
-    case IMAGE_FAILURE.BUSY:
-      return `The diagram is missing: other jobs kept changing the branch \`${branch}\`. Re-run the workflow.`;
-    case IMAGE_FAILURE.ERROR:
-      return "The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.";
-  }
-};
+var describeImageFailure = (reason) => reason === IMAGE_FAILURE.NO_PERMISSION ? "To show the diagram here, give the workflow `contents: write` permission." : "The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.";
 var describeOthers = (objects, verb) => objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`));
 var lineCost = (line) => line.length + 1;
 var fitList = (items, budget) => {
@@ -39286,9 +39147,7 @@ var assertObjectId = (sha) => {
 };
 var listParents = async (cwd, commit) => {
   assertObjectId(commit);
-  const known = await readParents(cwd, commit);
-  const found = known ?? await fetchCommit(cwd, commit).then(() => readParents(cwd, commit));
-  return (found ?? []).map(assertObjectId);
+  return (await readParents(cwd, commit)).map(assertObjectId);
 };
 var readParents = async (cwd, commit) => {
   try {
@@ -39297,22 +39156,9 @@ var readParents = async (cwd, commit) => {
     await Promise.all(
       parents.map((parent) => runGit(cwd, ["cat-file", "-e", `${parent}^{commit}`]))
     );
-    return parents.length > 0 ? parents : null;
+    return parents;
   } catch {
-    return null;
-  }
-};
-var fetchCommit = async (cwd, commit) => {
-  try {
-    await runGit(cwd, [
-      "fetch",
-      "--no-tags",
-      "--no-recurse-submodules",
-      "--depth=2",
-      "origin",
-      commit
-    ]);
-  } catch {
+    return [];
   }
 };
 
@@ -40235,12 +40081,6 @@ var run2 = async (assets) => {
   }
   const inputs = readInputs();
   const { id } = inputs;
-  assertImageBranch(
-    inputs.imageBranch,
-    [context3.payload.repository?.default_branch, pr.base?.ref].filter(
-      (name2) => typeof name2 === "string"
-    )
-  );
   const cwd = process.env.GITHUB_WORKSPACE || process.cwd();
   const { owner, repo } = context3.repo;
   const repoUrl = `${context3.serverUrl}/${owner}/${repo}`;
@@ -40394,21 +40234,21 @@ var run2 = async (assets) => {
       {
         owner,
         repo,
-        branch: inputs.imageBranch,
         serverUrl: context3.serverUrl
       },
       {
         png: renderer.renderPng(svg),
         pullNumber: pr.number,
         id,
-        key,
+        runId: context3.runId,
+        runAttempt: context3.runAttempt,
         expires: expires2
       }
     );
     if (url === null) {
       return {
         image: null,
-        imageFailure: { reason: failure, branch: inputs.imageBranch },
+        imageFailure: failure,
         omittedReason: null,
         expires: null
       };
