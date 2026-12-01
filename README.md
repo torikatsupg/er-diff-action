@@ -2,24 +2,47 @@
 
 Comment a colored ER diagram of migration changes on pull requests.
 
-When a pull request changes SQL migrations, this action builds the schema before
-and after the change, draws one ER diagram that overlays both with Graphviz,
-and links the PNG image from a single pull request comment.
+When a pull request changes SQL migrations, this action applies the migrations
+of the base and of the pull request to two empty databases, compares the
+schemas, and keeps one pull request comment with:
 
-- Removed tables and columns are red; added ones are green. A removed or added
-  table has its header in the same color.
-- Columns whose type, NOT NULL, default or keys (PK, FK, UK markers) changed are
-  yellow, and the row shows each change as `old → new`.
-- Relationships are never yellow. When a relationship changes (its referencing
-  columns, its target, or its cardinality), the old line is drawn as a dashed red
-  line and the new one as a green line.
+1. a list of **changes to review** (drops, NOT NULL without a default, type
+   changes, new unique constraints and foreign keys, ON DELETE CASCADE, dropped
+   indexes, and added or removed views, triggers and other objects),
+2. a link to **one ER diagram (PNG)** that overlays the schema before and after
+   the change,
+3. a list of all changes.
+
+Supported databases: **SQLite** and **PostgreSQL**. Everything runs inside
+Node: SQLite through `node:sqlite`, PostgreSQL through
+[PGlite](https://github.com/electric-sql/pglite), and Graphviz through
+WebAssembly. No database server, Graphviz or fonts are needed on the runner.
+
+## The diagram
+
+The diagram uses crow's foot notation and has no legend.
+
+- A line connects two tables and shows the cardinality at both ends (exactly
+  one, zero or one, one or more, zero or more), derived from the foreign key's
+  NOT NULL and uniqueness. Which columns take part is shown by the markers in
+  the boxes: `PK`, `FK`, `UQ` (unique index or constraint) and `IX` (index).
+  When a table has several keys of a kind, or a composite one, they are numbered
+  (`FK1`, `FK2`) so the columns that belong together share a number.
+- `?` after a type means the column allows NULL. Defaults are shown after the type.
+- Referential actions other than `NO ACTION` are listed under the columns
+  (`FK1 → members ON DELETE CASCADE`).
+- **Red**: removed tables, columns and indexes. **Green**: added ones. A removed
+  or added table has its header in the same color.
+- **Yellow**: columns whose type, NULL, default or keys (PK, FK, UQ) changed.
+  The row shows each change as `old → new`, e.g. `INTEGER → TEXT` or `— → FK`.
+- Lines are never yellow. When a relationship's target table, the cardinality
+  at either end, or its ON DELETE / ON UPDATE changes, the old line is drawn
+  dashed red and the new line green, each with a white label. When only the
+  columns it uses change (for example, it becomes a composite foreign key),
+  it stays one line and the change shows on the yellow column rows.
 - Everything that did not change is drawn in muted gray.
-- Relationship ends use crow's foot notation (exactly one, zero or one, one or
-  more, zero or more), derived from the foreign key's NOT NULL and uniqueness
-  constraints. There is no legend; the notation is the usual one.
-
-Only what the pull request brings in is shown: the action compares the first
-parent of the pull request's merge commit (the latest base) with the merge commit.
+- Tables with many columns show only changed and key columns, with a count of
+  the rest (`+12 unchanged columns`), unless `collapse-columns: false`.
 
 ## Usage
 
@@ -50,49 +73,69 @@ jobs:
           persist-credentials: false
       - uses: torikatsupg/er-diff-action@<commit SHA>
         with:
-          migrations-dir: db/migrations
+          dialect: postgres
+          migrations: db/migrations/*.sql
+          exclude: '*.down.sql'
 ```
 
 Refer to the action by a full commit SHA (or a release tag once there is one).
+
+The action compares the first parent of the pull request's merge commit (the
+latest base) with the merge commit, so only what the pull request brings in is
+shown.
 
 ## Inputs
 
 | Name | Default | Description |
 | --- | --- | --- |
-| `migrations-dir` | (required) | Directory, relative to the repository root. Its `.sql` files (not subdirectories) are applied in file name order to an empty SQLite database. |
-| `github-token` | `${{ github.token }}` | Token used to read and write the comment. |
-| `scope` | `related` | `related`: the changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
-| `max-tables` | `40` | Maximum number of tables in the diagram. Changed tables are kept first; the rest are cut in name order, and the diagram and comment say how many were left out. |
+| `migrations` | (required) | File patterns, one per line or comma-separated, relative to the repository root. `*`, `**`, `?`, `[...]` and `{a,b}` are supported. |
+| `exclude` | | Patterns to leave out, e.g. `*.down.sql`. A pattern without `/` also matches the file name alone. |
+| `dialect` | `sqlite` | `sqlite` or `postgres`. |
+| `order` | `numeric` | Order to apply files in, by file name: `numeric` compares numbers as numbers (`2_x.sql` before `10_x.sql`); `lexical` compares characters. Ties are broken by the full path. |
+| `scope` | `related` | `related`: changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
+| `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
+| `max-pixels` | `40000000` | Leave the diagram out when the PNG would have more pixels (width × height). |
 | `retention-days` | `7` | Days to keep the PNG artifact. |
-| `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two migration directories). Each `id` gets its own comment and artifact names. |
+| `edge-style` | `ortho` | `ortho`: right-angled lines between table boxes. `curved`: curves from the referencing row to the referenced row. |
+| `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
+| `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and artifact. |
+| `github-token` | `${{ github.token }}` | Token used to read and write the comment. |
 
 ## Outputs
 
 | Name | Description |
 | --- | --- |
 | `changed` | `true` when the pull request changes the schema. |
-| `skipped` | `true` when the migrations are the same as for the existing comment, so nothing was drawn. |
-| `image-url` | URL of the PNG artifact. |
+| `skipped` | `true` when the comment already showed these migrations, so nothing was done. |
+| `risky-changes` | Number of changes listed for review. |
+| `image-url` | URL of the PNG artifact, when the diagram was drawn. |
 | `comment-url` | URL of the comment, when one was written. |
 
 ## The comment
 
-The action keeps one comment per pull request (per `id`). It finds its comment by a
-hidden marker, updates it when it exists, and creates it otherwise. The comment
-is in English.
+The action keeps one comment per pull request (per `id`), in English. It finds
+its comment by a hidden marker, updates it when it exists, and creates it
+otherwise. Only comments written by a bot account are considered, so a marker
+pasted by a person cannot take over or suppress the comment.
 
-- When the pull request changes the schema, the comment links the image and
-  lists the changes.
-- When a later push removes the schema changes, the comment is replaced with
-  "No schema changes". If there is no comment yet, none is created.
-- The marker records the git tree SHAs of the migrations directory at the two
-  commits compared, when the image expires, and the version of the comment's
-  format. When a run finds the same pair as the existing comment, the image has
-  not expired and the format is current, it ends without drawing anything. Together with `on.pull_request.paths` and
-  `concurrency` (see the example above), this avoids needless work.
+- **Changes**: the list of changes to review (when there are any), the link to
+  the diagram with the date the image is available until, and all changes in a
+  collapsed section. Very long lists are cut with "and N more" to stay under
+  GitHub's size limit.
+- **No changes**: when a later push removes the schema changes, the comment is
+  replaced with "No schema changes". If there is no comment yet, none is created.
+- **A migration fails**: the comment names the file and shows the database's
+  error, and the job fails.
+- **Conflicts**: when the pull request has conflicts there is no merge commit;
+  the comment says "Resolve conflicts to see the schema diff".
+- **Too large**: when the diagram would exceed `max-tables` or `max-pixels`, it
+  is left out and the comment keeps the lists.
 
-Only comments written by a bot account are considered, so a marker pasted by a
-person cannot take over or suppress the comment.
+The marker records a fingerprint of the migration files compared (paths and
+contents on both sides) and of the inputs, and when the image expires. When a
+run finds the same fingerprint and the image has not expired, it ends without
+doing anything. Together with `on.pull_request.paths` and `concurrency` (see
+the example above), this avoids needless work.
 
 ## Where the image is stored
 
@@ -102,9 +145,9 @@ opens the PNG directly. Nothing is pushed to the repository, and no branch is
 created.
 
 - The artifact is kept for `retention-days` days (default 7), or less if the
-  repository's artifact retention setting is lower. After that GitHub deletes
-  it, and the link in the comment stops working. The next run for the pull
-  request (a push, or re-running the workflow) draws it again.
+  repository's artifact retention setting is lower. The comment says until
+  when. After that the link stops working; the next push (or re-running the
+  workflow) draws it again.
 - Viewing an artifact requires signing in to GitHub with read access to the
   repository, so the image of a private repository stays private.
 
@@ -122,7 +165,7 @@ permissions:
 Artifact uploads use the runner's own token and need no extra permission.
 
 **Pull requests from forks**: GitHub gives these runs a read-only token, so the
-comment cannot be written. The action then logs a warning and puts the link in
+comment cannot be written. The action then logs a warning and puts the result in
 the job summary instead. Do not switch to `pull_request_target` to work around
 this: it runs with the base branch's commit, so it would not compare the
 pull request's changes, and it would run migrations from the fork with a
@@ -132,41 +175,50 @@ The action never passes pull request content (file names, table names, SQL) to a
 shell. Git is called with argument lists, and names are escaped before they are
 put into the diagram or the comment.
 
-## Requirements and limitations
+## Limitations
 
 - Event: `pull_request` only. Other events fail with a message.
-- Database: SQLite only. The migrations run in `node:sqlite` with an in-memory
-  database, foreign key enforcement off and double-quoted string literals on,
-  like the `sqlite3` shell. A migration that fails makes the step fail with the
-  file name.
-- The diagram shows tables, columns (type, NOT NULL, primary key, default),
-  foreign keys (including composite ones) and unique indexes. Partial unique
-  indexes and expression indexes are not treated as unique. Views, triggers and
-  check constraints are not shown.
-- Tables and columns are matched by name (case-insensitive). A renamed table
-  appears as a removed table and an added table, and a renamed column as a
-  removed column and an added column: SQL migrations do not record renames in a
-  way that can be told apart from dropping and creating.
-- Text is rendered with the bundled Liberation Sans font. Characters it does not
-  cover (for example CJK) are not drawn correctly.
+- Relationships come only from foreign keys that exist in the schema. A
+  reference without a foreign key constraint (for example, a `user_id` column
+  with no `REFERENCES`) is not drawn. Relationships are not guessed from names
+  and cannot be declared in a configuration file.
+- Tables are matched by name (case-insensitive). A renamed table appears as a
+  removed table and an added table, and a renamed column as a removed column
+  and an added column: SQL migrations do not record renames in a way that can be
+  told apart from dropping and creating. When a removed and an added table have
+  the same columns, both are marked "possibly renamed".
+- Views, materialized views, triggers, CHECK constraints, generated columns and
+  virtual tables are not drawn in this version. Their additions and removals
+  are listed in the changes to review.
+- Text is drawn with the bundled Liberation Sans font only; no CJK or other
+  fonts are bundled. Names in other scripts (for example Japanese) may be drawn
+  as boxes or garbled.
+- SQLite: migrations run in an in-memory database with foreign key enforcement
+  off and double-quoted string literals on, like the `sqlite3` shell. Primary
+  key columns count as NOT NULL.
+- PostgreSQL: migrations run in PGlite (PostgreSQL compiled to WebAssembly) with
+  no extensions loaded, so `CREATE EXTENSION` fails. Tables in the `public`
+  schema are shown without the schema name; others as `schema.table`.
 - The migrations run inside the job, like any other code in the pull request.
   `pull_request` runs from forks already run the fork's code with a read-only
   token.
 
 ## How it works
 
-1. Find the merge commit's first parent with git (fetching it if the checkout is
-   too shallow) and the tree SHAs of the migrations directory at both commits.
-2. If the existing comment's marker has the same tree SHAs, stop.
-3. Apply each side's `.sql` files to an empty SQLite database and read the
-   schema from `PRAGMA table_info`, `foreign_key_list`, `index_list` and
-   `index_info`.
-4. Diff the two schemas, choose the tables to draw, and build one Graphviz DOT
-   graph with HTML-like labels that overlays both versions.
-5. Lay out with [`@viz-js/viz`](https://github.com/mdaines/viz-js) (Graphviz
-   compiled to WebAssembly) and rasterize with
-   [`@resvg/resvg-wasm`](https://github.com/thx/resvg-js). Everything runs inside
-   Node; no system Graphviz or fonts are used.
+1. Find the merge commit's parents with git (fetching them if the checkout is
+   too shallow) and pick the migration files of both commits with `migrations`,
+   `exclude` and `order`.
+2. If the existing comment's marker has the same fingerprint, stop.
+3. Apply each side's files to an empty database and read the schema
+   (`PRAGMA` functions for SQLite; `information_schema` and `pg_catalog` for
+   PostgreSQL) into a common shape (`src/model.js`). Adding a database means
+   adding a reader in `src/dialects/`.
+4. Diff the two schemas, find the changes to review, choose the tables to draw,
+   and build one Graphviz DOT graph with HTML-like labels.
+5. Lay out with [`@viz-js/viz`](https://github.com/mdaines/viz-js) (Graphviz in
+   WebAssembly) and rasterize with [`@resvg/resvg-wasm`](https://github.com/thx/resvg-js)
+   using the bundled font. Text is drawn slightly smaller than Graphviz
+   measured it, so it is never cut off.
 6. Upload the PNG with [`@actions/artifact`](https://github.com/actions/toolkit/tree/main/packages/artifact)
    (the version `actions/upload-artifact` v7.0.2 uses, with `skipArchive`), then
    write the comment.
@@ -177,13 +229,12 @@ put into the diagram or the comment.
 npm ci
 npm test                 # unit tests (node:test)
 npm run build            # bundle into dist/ with esbuild; commit dist/
-npm run render-local -- path/to/before path/to/after out/   # draw the diff of two local directories
+npm run render-local -- sqlite path/to/before path/to/after out/ [ortho|curved]
 ```
 
 Requires Node.js 22.13 or later (`node:sqlite`). The action itself runs on the
-`node24` runtime.
-
-`dist/` contains the bundle, the resvg WebAssembly file and the fonts.
+`node24` runtime. `dist/` contains the bundle, the WebAssembly files of resvg
+and PGlite, and the font.
 
 `npm audit` reports moderate advisories for `glob` and `minimatch` through
 `@actions/artifact` → `archiver`. `actions/upload-artifact` ships the same
@@ -192,13 +243,14 @@ user input to those packages.
 
 ## Demo
 
-[`demo/migrations`](demo/migrations) holds the schema of a fictional lending
-library, and [`.github/workflows/demo.yml`](.github/workflows/demo.yml) runs the
-action on it for pull requests to this repository.
+[`demo/sqlite/migrations`](demo/sqlite/migrations) and
+[`demo/postgres/migrations`](demo/postgres/migrations) hold the schema of a
+fictional lending library, and [`.github/workflows/demo.yml`](.github/workflows/demo.yml)
+runs the action on both for pull requests to this repository.
 
 ## License
 
-MIT. The bundled Liberation Sans fonts are under the SIL Open Font License 1.1
+MIT. The bundled Liberation Sans font is under the SIL Open Font License 1.1
 ([`fonts/OFL.txt`](fonts/OFL.txt)). The bundled npm packages keep their own
 licenses (MIT, Apache-2.0 and similar); the license comments esbuild extracted
 are in [`dist/index.js.LEGAL.txt`](dist/index.js.LEGAL.txt).

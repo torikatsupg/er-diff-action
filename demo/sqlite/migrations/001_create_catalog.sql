@@ -13,11 +13,13 @@ CREATE TABLE publishers (
 CREATE TABLE books (
   id           INTEGER PRIMARY KEY,
   title        TEXT    NOT NULL,
-  isbn         TEXT    UNIQUE,
+  isbn         TEXT,
   author_id    INTEGER NOT NULL REFERENCES authors (id),
   imprint_id   INTEGER REFERENCES publishers (id),
   published_on TEXT
 );
+CREATE UNIQUE INDEX books_title_author ON books (title, author_id);
+CREATE INDEX books_published_on ON books (published_on);
 
 CREATE TABLE opening_hours (
   weekday   INTEGER PRIMARY KEY,
