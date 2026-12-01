@@ -29,7 +29,7 @@ inputs:
     required: false
     default: '7'
   collapse-columns:
-    description: In tables with many columns, show only changed and key columns and count the rest ("+12 unchanged columns"). true or false.
+    description: Tables without changes always show only key columns, and changed tables with many columns show only changed and key columns. The rest is counted ("+12 unchanged columns"). true or false.
     required: false
     default: 'true'
   id:
