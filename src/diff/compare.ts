@@ -2,7 +2,7 @@ import { loadSchema } from '../schema/load.ts'
 import { MigrationError } from '../schema/migrationError.ts'
 import { filterEffectiveRenames, findRenames } from '../schema/renames.ts'
 import type { Dialect, MigrationFile } from '../schema/type.ts'
-import { COMPARISON, SIDE } from './const.ts'
+import { COMPARISON, SIDE, SIDE_LOAD } from './const.ts'
 import { applyRenames, diffSchemas } from './diff.ts'
 import { findRisks } from './risk.ts'
 import type { MigrationSides, Side } from './type.ts'
@@ -13,13 +13,13 @@ import type { MigrationSides, Side } from './type.ts'
  */
 export const compareMigrations = async (sides: MigrationSides, dialect: Dialect) => {
   const base = await loadSide(SIDE.BASE, sides.base, dialect)
-  if (base.kind === COMPARISON.FAILED) {
-    return base
+  if (base.kind === SIDE_LOAD.FAILED) {
+    return base.failure
   }
 
   const head = await loadSide(SIDE.PULL_REQUEST, sides.head, dialect)
-  if (head.kind === COMPARISON.FAILED) {
-    return head
+  if (head.kind === SIDE_LOAD.FAILED) {
+    return head.failure
   }
 
   // Table renames are taken from ALTER TABLE ... RENAME TO in the migrations
@@ -48,7 +48,7 @@ export const compareMigrations = async (sides: MigrationSides, dialect: Dialect)
 const loadSide = async (side: Side, files: readonly MigrationFile[], dialect: Dialect) => {
   try {
     return {
-      kind: COMPARISON.LOADED,
+      kind: SIDE_LOAD.LOADED,
       schema: await loadSchema(dialect, files),
     }
   } catch (err) {
@@ -57,9 +57,12 @@ const loadSide = async (side: Side, files: readonly MigrationFile[], dialect: Di
     }
 
     return {
-      kind: COMPARISON.FAILED,
-      side,
-      error: err,
+      kind: SIDE_LOAD.FAILED,
+      failure: {
+        kind: COMPARISON.FAILED,
+        side,
+        error: err,
+      },
     }
   }
 }

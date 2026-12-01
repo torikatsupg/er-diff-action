@@ -10,10 +10,15 @@ export const SIDE = {
   PULL_REQUEST: 'pull request',
 } as const
 
-/** How applying and comparing the migrations of both sides ended. */
+/** How compareMigrations ended. */
 export const COMPARISON = {
-  LOADED: 'loaded',
   COMPARED: 'compared',
+  FAILED: 'failed',
+} as const
+
+/** How applying one side's migrations ended, inside compareMigrations. */
+export const SIDE_LOAD = {
+  LOADED: 'loaded',
   FAILED: 'failed',
 } as const
 

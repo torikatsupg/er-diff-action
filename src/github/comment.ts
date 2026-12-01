@@ -68,6 +68,7 @@ export const writeComment = async (
           issue_number: pullNumber,
           body,
         })
+
     return data.html_url
   } catch (err) {
     if (!isForbidden(err)) {

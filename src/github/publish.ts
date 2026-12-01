@@ -78,7 +78,7 @@ export const publishChanges = async (
   const marker = formatMarker({
     id: pr.inputs.id,
     hasChanges: true,
-    ...publishDiagram(diagram, migrations.key),
+    ...reportDiagram(diagram, migrations.key),
   })
   const body = buildChangesBody({
     marker,
@@ -95,8 +95,11 @@ export const publishChanges = async (
   await postComment(pr, comment, body)
 }
 
-/** Sets the image-url output or logs why there is no diagram, and returns the marker's key and expiry. */
-const publishDiagram = (diagram: StoredDiagram, key: string) => {
+/**
+ * Reports the diagram (the image-url output, or why it is missing in the log) and returns
+ * the key and expiry the marker gets for it.
+ */
+const reportDiagram = (diagram: StoredDiagram, key: string) => {
   switch (diagram.kind) {
     case STORED_DIAGRAM.STORED:
       core.setOutput(OUTPUT.IMAGE_URL, diagram.image.url)
