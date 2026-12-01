@@ -32794,7 +32794,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 13;
+var FORMAT = 14;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -33368,7 +33368,10 @@ var escapeLabel = (text) => {
   const wide = (text.match(NON_ASCII) ?? []).length;
   return escapeHtml(text).replace(CONTROL_CHARS, " ") + " ".repeat(wide);
 };
-var truncate = (text, max = MAX_TEXT_LENGTH) => text.length > max ? `${text.slice(0, max - ELLIPSIS.length)}${ELLIPSIS}` : text;
+var truncate = (text, max = MAX_TEXT_LENGTH) => {
+  const chars = [...text];
+  return chars.length > max ? `${chars.slice(0, max - ELLIPSIS.length).join("")}${ELLIPSIS}` : text;
+};
 var listActions = (fk) => [
   ...fk.onDelete === ACTION.NO_ACTION ? [] : [`ON DELETE ${fk.onDelete}`],
   ...fk.onUpdate === ACTION.NO_ACTION ? [] : [`ON UPDATE ${fk.onUpdate}`]
