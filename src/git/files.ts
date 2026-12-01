@@ -47,15 +47,17 @@ export const selectFiles = (all: readonly FileEntry[], options: SelectOptions) =
 }
 
 /** Reads the files one after another; a repository can have thousands of them. */
-export const readFiles = async (cwd: string, files: readonly FileEntry[]) => {
-  const read = [] as MigrationFile[]
-  for (const file of files) {
-    const sql = await runGit(cwd, ['cat-file', 'blob', assertObjectId(file.sha)])
-    read.push({ name: file.path, sql })
-  }
-
-  return read
-}
+export const readFiles = (cwd: string, files: readonly FileEntry[]) =>
+  files.reduce<Promise<MigrationFile[]>>(
+    async (previous, file) => [
+      ...(await previous),
+      {
+        name: file.path,
+        sql: await runGit(cwd, ['cat-file', 'blob', assertObjectId(file.sha)]),
+      },
+    ],
+    Promise.resolve([]),
+  )
 
 /**
  * A fingerprint of the files applied on each side and the options that

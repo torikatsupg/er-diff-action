@@ -34,12 +34,13 @@ export const assertObjectId = (sha: string) => {
  */
 export const listParents = async (cwd: string, commit: string) => {
   assertObjectId(commit)
-  const found = (await readParents(cwd, commit)) ?? (await fetchAndReadParents(cwd, commit))
+  const known = await readParents(cwd, commit)
+  const found = known ?? (await fetchCommit(cwd, commit).then(() => readParents(cwd, commit)))
 
   return (found ?? []).map(assertObjectId)
 }
 
-const fetchAndReadParents = async (cwd: string, commit: string) => {
+const fetchCommit = async (cwd: string, commit: string) => {
   try {
     await runGit(cwd, [
       'fetch',
@@ -52,8 +53,6 @@ const fetchAndReadParents = async (cwd: string, commit: string) => {
   } catch {
     // Fall through: the caller reports what is missing.
   }
-
-  return readParents(cwd, commit)
 }
 
 /** Null when the parents are unknown, so the caller can fetch and try again. */

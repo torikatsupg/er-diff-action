@@ -35,13 +35,11 @@ export const findRenames = (files: readonly MigrationFile[], dialect: Dialect): 
   const chains = steps.reduce<Rename[]>((joined, step) => {
     // A rename that starts where another ended extends that chain.
     const chain = joined.find((c) => isSameName(c.to, step.from))
-    if (chain) {
-      chain.to = step.to
-    } else {
-      joined.push(step)
+    if (!chain) {
+      return joined.concat(step)
     }
 
-    return joined
+    return joined.map((c) => (c === chain ? { from: c.from, to: step.to } : c))
   }, [])
 
   return chains.filter((c) => !isSameName(c.from, c.to))
