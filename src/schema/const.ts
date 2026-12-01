@@ -30,6 +30,7 @@ export const SQL_CHAR = {
   OPEN_PAREN: '(',
   CLOSE_PAREN: ')',
   COMMA: ',',
+  SEMICOLON: ';',
 } as const
 
 export const IDENTIFIER_START = /[A-Za-z_]/
@@ -75,8 +76,8 @@ export const QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]
 /** The words of the statements that write a file: ATTACH and VACUUM INTO. */
 export const SQLITE_FILE_KEYWORD = /ATTACH|VACUUM/i
 export const SQLITE_RENAME_KEYWORD = /RENAME/i
-/** A name SQLite reads without quotes, unless it is a keyword. */
-export const SQLITE_PLAIN_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+/** A name of identifier characters only, which SQLite reads as one name without quotes. */
+export const SQLITE_PLAIN_NAME = /^[A-Za-z_\u0080-\uffff][A-Za-z0-9_$\u0080-\uffff]*$/
 export const SQLITE_FILE_WRITE = /^(?:ATTACH\b|VACUUM\b[\s\S]*\bINTO\b)/i
 export const SQLITE_LEADING_FILLER = /^(?:\s+|;|--[^\n]*(?:\n|$)|\/\*[\s\S]*?(?:\*\/|$))*/
 

@@ -166,4 +166,27 @@ describe('compareMigrations', () => {
       ])
     },
   )
+
+  it.each([
+    ['backticks', 'ALTER TABLE `p` RENAME COLUMN `a` TO `b`;'],
+    ['double quotes', 'ALTER TABLE p RENAME COLUMN a TO "b";'],
+    ['a bare name', 'ALTER TABLE p RENAME a TO b;'],
+    ['quotes, then bare', 'ALTER TABLE p RENAME a TO "x"; ALTER TABLE p RENAME x TO b;'],
+    ['bare, then quotes', 'ALTER TABLE p RENAME a TO x; ALTER TABLE p RENAME x TO [b];'],
+  ])(
+    'sqlite: views, triggers and CHECK constraints follow a new name written with %s',
+    async (_, change) => {
+      const comparison = await compare(
+        DIALECT.SQLITE,
+        `CREATE TABLE p (id INTEGER PRIMARY KEY, a INT CHECK (a > 0));
+       CREATE TABLE log (x INT);
+       CREATE VIEW v AS SELECT a FROM p;
+       CREATE TRIGGER tr AFTER UPDATE OF a ON p BEGIN INSERT INTO log VALUES (new.a); END;`,
+        change,
+      )
+
+      expect(listNotes(comparison)).toEqual({ p: ['column b: renamed from a'] })
+      expect(comparison.risks.map((r) => r.text)).toEqual(['Renames column p.a to b'])
+    },
+  )
 })

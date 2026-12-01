@@ -49,6 +49,36 @@ export const splitList = (sql: string) => {
   return starts.map((start, i) => sql.slice(start, commas[i] ?? sql.length).trim())
 }
 
+/**
+ * Whether the last name of a statement is quoted ("b", `b` or [b]). Spaces,
+ * comments and ";" after it do not count.
+ */
+export const isLastNameQuoted = (sql: string) => {
+  let i = 0
+  let isQuoted = false
+
+  while (i < sql.length) {
+    const ch = sql.charAt(i)
+
+    if (QUOTE_CHARS.has(ch)) {
+      isQuoted = ch !== SQL_CHAR.SINGLE_QUOTE
+      i = skipQuoted(sql, i, ch)
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      isQuoted = true
+      i = skipBracketed(sql, i)
+    } else if (isCommentStart(sql, i)) {
+      i = skipComment(sql, i)
+    } else if (WHITESPACE.test(ch) || ch === SQL_CHAR.SEMICOLON) {
+      i += 1
+    } else {
+      isQuoted = false
+      i = IDENTIFIER_START.test(ch) ? skipWord(sql, i) : i + 1
+    }
+  }
+
+  return isQuoted
+}
+
 function* scanChecks(sql: string) {
   let i = 0
 

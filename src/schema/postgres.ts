@@ -490,6 +490,15 @@ const readRename = (stmt: Node | undefined): RenameStep[] => {
     rename.renameType === PG_OBJECT_TYPE.COLUMN && rename.relationType === PG_OBJECT_TYPE.TABLE
 
   return isTableColumn && from !== undefined
-    ? [{ kind: RENAME_KIND.COLUMN, table: toDisplayName({ schema, name: table }), from, to }]
+    ? [
+        {
+          kind: RENAME_KIND.COLUMN,
+          table: toDisplayName({ schema, name: table }),
+          from,
+          to,
+          // format('%I') quotes the base rename as PostgreSQL needs (loadPostgres).
+          isQuoted: false,
+        },
+      ]
     : []
 }

@@ -26,7 +26,7 @@ import {
 import { MigrationError } from './migrationError.ts'
 import { createNameRules } from './name.ts'
 import { buildSchema, normalizeAction, normalizeType } from './schema.ts'
-import { collapseWhitespace, findChecks, matchParen } from './sql.ts'
+import { collapseWhitespace, findChecks, isLastNameQuoted, matchParen } from './sql.ts'
 import type {
   Column,
   ColumnRename,
@@ -104,14 +104,20 @@ export const findSqliteRenames = (
 
       // Array.from reads the columns of every table right after each statement runs.
       const snapshots = [
-        listTableColumns(db),
-        ...Array.from(runStatements(db, file.sql), () => listTableColumns(db)),
+        { statement: '', columns: listTableColumns(db) },
+        ...Array.from(runStatements(db, file.sql), (statement) => ({
+          statement,
+          columns: listTableColumns(db),
+        })),
       ]
 
       return snapshots.slice(1).flatMap((after, i) => {
-        const before = snapshots[i] ?? new Map<string, string[]>()
+        const before = snapshots[i]?.columns ?? new Map<string, string[]>()
 
-        return [...findRename(before, after), ...findColumnRename(before, after)]
+        return [
+          ...findRename(before, after.columns),
+          ...findColumnRename(before, after.columns, after.statement),
+        ]
       })
     })
   } finally {
@@ -121,30 +127,24 @@ export const findSqliteRenames = (
 
 /**
  * SQLite writes the new name into the views, triggers and CHECK constraints it
- * rewrites as the rename spells it, and migrations usually spell a plain name
- * without quotes; a keyword fails that way and is tried quoted. A rename that
- * SQLite refuses on the base (a view there that no longer resolves, for
- * example) is left out: the column then stays a removed and an added one.
+ * rewrites quoted when the rename or the old name quoted it, and bare
+ * otherwise. So the base gets the name quoted when a rename of the migrations
+ * quoted it (isQuoted). A name goes in bare only when it is all identifier
+ * characters (SQLITE_PLAIN_NAME), and otherwise quoted with its quotes doubled
+ * (quoteName), so no name can end the statement or add another.
+ * A rename that SQLite refuses on the base (a view there that no longer
+ * resolves, for example) is left out: the column stays a removed and an added one.
  */
 const renameColumn = (db: DatabaseSync, rename: ColumnRename) => {
-  const quoted = quoteName(rename.to)
-  const spellings = SQLITE_PLAIN_NAME.test(rename.to) ? [rename.to, quoted] : [quoted]
-  const prefix = `ALTER TABLE ${quoteName(rename.table)} RENAME COLUMN ${quoteName(rename.from)} TO `
+  const to =
+    rename.isQuoted || !SQLITE_PLAIN_NAME.test(rename.to) ? quoteName(rename.to) : rename.to
 
-  for (const to of spellings) {
-    if (tryStatement(db, prefix + to)) {
-      return
-    }
-  }
-}
-
-/** prepare compiles one statement only, so a name cannot add another. */
-const tryStatement = (db: DatabaseSync, sql: string) => {
   try {
-    db.prepare(sql).run()
-    return true
+    db.prepare(
+      `ALTER TABLE ${quoteName(rename.table)} RENAME COLUMN ${quoteName(rename.from)} TO ${to}`,
+    ).run()
   } catch {
-    return false
+    // The base keeps the old name; see above.
   }
 }
 
@@ -494,6 +494,7 @@ const findRename = (
 const findColumnRename = (
   before: ReadonlyMap<string, readonly string[]>,
   after: ReadonlyMap<string, readonly string[]>,
+  statement: string,
 ): RenameStep[] => {
   const isSameTables = before.size === after.size && [...after.keys()].every((t) => before.has(t))
   const [table, ...otherTables] = [...after].flatMap(([name, columns]) =>
@@ -514,7 +515,10 @@ const findColumnRename = (
     to !== undefined &&
     otherPositions.length === 0
 
-  return isRename ? [{ kind: RENAME_KIND.COLUMN, table, from, to }] : []
+  // The new name is the last name of ALTER TABLE ... RENAME COLUMN ... TO <name>.
+  return isRename
+    ? [{ kind: RENAME_KIND.COLUMN, table, from, to, isQuoted: isLastNameQuoted(statement) }]
+    : []
 }
 
 const isSameList = (a: readonly string[], b: readonly string[]) =>

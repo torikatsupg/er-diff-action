@@ -44,7 +44,7 @@ describe('findRenames', () => {
         { from: 'staff', to: 'employees' },
         { from: 'Old', to: 'New' },
       ],
-      columns: [{ table: 't', from: 'a', to: 'b' }],
+      columns: [{ table: 't', from: 'a', to: 'b', isQuoted: false }],
     })
   })
 
@@ -57,7 +57,7 @@ describe('findRenames', () => {
 
     expect(renames).toEqual({
       tables: [{ from: 'staff', to: 'employees' }],
-      columns: [{ table: 't', from: 'a', to: 'b' }],
+      columns: [{ table: 't', from: 'a', to: 'b', isQuoted: false }],
     })
   })
 
@@ -70,7 +70,7 @@ describe('findRenames', () => {
       ALTER TABLE u RENAME COLUMN y TO x;`
     const expected = {
       tables: [{ from: 't', to: 'u' }],
-      columns: [{ table: 't', from: 'a', to: 'c' }],
+      columns: [{ table: 't', from: 'a', to: 'c', isQuoted: false }],
     }
 
     expect(await findIn(DIALECT.SQLITE, sql)).toEqual(expected)
@@ -87,10 +87,10 @@ describe('findRenames', () => {
       'ALTER TABLE IF EXISTS ONLY app.t RENAME COLUMN "Old" TO New; ALTER TABLE t RENAME COLUMN Old TO "New";',
     )
 
-    expect(sqlite.columns).toEqual([{ table: 't', from: 'Old Name', to: 'New`s' }])
+    expect(sqlite.columns).toEqual([{ table: 't', from: 'Old Name', to: 'New`s', isQuoted: true }])
     expect(postgres.columns).toEqual([
-      { table: 'app.t', from: 'Old', to: 'new' },
-      { table: 't', from: 'old', to: 'New' },
+      { table: 'app.t', from: 'Old', to: 'new', isQuoted: false },
+      { table: 't', from: 'old', to: 'New', isQuoted: false },
     ])
   })
 
@@ -199,7 +199,9 @@ describe('filterEffectiveRenames', () => {
       DIALECT.SQLITE,
     )
 
-    expect(renames.columns).toEqual([{ table: 'books_new', from: 'title', to: 'name' }])
+    expect(renames.columns).toEqual([
+      { table: 'books_new', from: 'title', to: 'name', isQuoted: false },
+    ])
     expect(filterEffectiveRenames(renames, before, after)).toEqual({ tables: [], columns: [] })
   })
 
@@ -220,7 +222,7 @@ describe('filterEffectiveRenames', () => {
     // mail is back under its old name, so its rename does not explain the schemas.
     expect(filterEffectiveRenames(renames, before, after)).toEqual({
       tables: [{ from: 'staff', to: 'employees' }],
-      columns: [{ table: 'staff', from: 'name', to: 'full_name' }],
+      columns: [{ table: 'staff', from: 'name', to: 'full_name', isQuoted: false }],
     })
   })
 

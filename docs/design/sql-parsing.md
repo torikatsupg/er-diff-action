@@ -40,7 +40,11 @@ The column renames kept start from a base column and end on a name the base does
 
 `compareMigrations` loads the base again and runs the column renames on that database (`loadSchema` with `renames`). The database itself then rewrites the keys, foreign keys, indexes, views, triggers and CHECK constraints that use each column, so they compare equal to the head. Nothing is rewritten as text.
 
-Each rename runs as one statement. SQLite gets the names double-quoted, and the new name bare first when it is a plain name, because SQLite writes it into what it rewrites as the rename spells it. PostgreSQL builds the statement with `format('%I')` from the table found by its display name. A rename the database refuses on the base is left out, and the column stays a removed and an added one.
+Each rename runs as one statement. PostgreSQL builds it with `format('%I')` and bound parameters, from the table found by its display name. A rename the database refuses on the base is left out, and the column stays a removed and an added one.
+
+SQLite writes the new name into the views, triggers and CHECK constraints it rewrites quoted when the rename quoted it, in any quote style, and keeps it quoted after that. So `findSqliteRenames` records whether the rename statement quoted the new name (`isLastNameQuoted`), and a chain is quoted when any of its renames was.
+
+On the base, SQLite gets the table and old names double-quoted with `"` doubled. The new name goes in quoted when the migrations quoted it, and bare only when it is also all identifier characters (`SQLITE_PLAIN_NAME`).
 
 `applyRenames` in `src/diff/diff.ts` then renames the tables of the base, so each is compared with itself, and marks each renamed column with `renamedFrom`.
 
@@ -57,7 +61,7 @@ A rename inside a transaction that the migration rolls back is still found. Only
 
 ## 脅威モデル (Threat model)
 
-The migrations are still untrusted input from the PR (B1 and B2 of DESIGN-0001). This design adds one place that reads them: libpg-query parses the PostgreSQL migrations inside the Action's process.
+The migrations are still untrusted input from the PR (B1 and B2 of DESIGN-0001). This design adds two places that use them. libpg-query parses the PostgreSQL migrations inside the Action's process. A column rename found in them is run as DDL on the base database, built from names the PR chose.
 
 ### Assets
 
@@ -71,6 +75,7 @@ The migrations are still untrusted input from the PR (B1 and B2 of DESIGN-0001).
 | ID | Boundary | Data that crosses | Direction |
 | --- | --- | --- | --- |
 | B1 | Action → libpg-query (WebAssembly in the same process) | Migration SQL | Inbound |
+| B2 | Action → base database (rename DDL, `renameColumn` in `src/schema/sqlite.ts` and `postgres.ts`) | Table and column names from the PR | Inbound |
 
 ### Threats and mitigations
 
@@ -78,8 +83,11 @@ The migrations are still untrusted input from the PR (B1 and B2 of DESIGN-0001).
 | --- | --- | --- | --- | --- | --- | --- |
 | TM1 | B1 | E | SQL crafted against a bug in libpg-query reaches the runner's files or network | The parser runs as WebAssembly. Its loader opens no file or socket for it; its reads and writes go to Emscripten's in-memory streams | P3, P5 | A bug in the JavaScript loader is outside the sandbox. The version is pinned in `package.json` and the lockfile |
 | TM2 | B1 | D | Deeply nested or huge SQL crashes the parser or runs it out of memory | `parseStatements` in `src/schema/postgres.ts` treats any parse failure as SQL that does not parse, and the migration runs whole on PGlite | P4, P8 | Time spent parsing has no limit. The effect is the same as TM9 of DESIGN-0001 |
+| TM3 | B2 | T, E | A crafted name ends the rename statement and runs other SQL on the base, such as ATTACH writing a file | SQLite: names double-quoted with `"` doubled (`quoteName`); a bare new name must match `SQLITE_PLAIN_NAME`. PostgreSQL: `format('%I')` with bound parameters | P3, P8 | None known. The names only reach the in-memory database of the base |
+| TM4 | B2 | D | Column renames make the base load a second time, doubling its run time | The second load runs only when a column rename took effect, on the same migrations that already loaded once | P5 | No time limit, as TM9 of DESIGN-0001. Accepted for the same reason |
 
 These classes did not apply.
 
 - S, R of B1: It is an in-process call that only receives the PR's SQL.
 - T, I of B1: The parser returns a parse tree and nothing else. Statement positions from it only cut the same SQL text.
+- S, R, I of B2: The statement runs on the Action's own in-memory database, which the PR's migrations already ran on, and returns nothing but the schema.

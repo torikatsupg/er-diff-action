@@ -41,7 +41,7 @@ export const findRenames = async (
     tables: chains.tables.filter((c) => !names.isSame(c.from, c.to)),
     columns: chains.columns
       .filter((c) => !names.isSame(c.from, c.to))
-      .map((c) => ({ table: c.table, from: c.from, to: c.to })),
+      .map((c) => ({ table: c.table, from: c.from, to: c.to, isQuoted: c.isQuoted })),
   }
 }
 
@@ -81,7 +81,9 @@ export const filterEffectiveRenames = (renames: Renames, before: Schema, after: 
       !findColumn(old, rename.to, names) &&
       !findColumn(now, rename.from, names)
 
-    return isExplained ? [{ table: old.name, from: from.name, to: to.name }] : []
+    return isExplained
+      ? [{ table: old.name, from: from.name, to: to.name, isQuoted: rename.isQuoted }]
+      : []
   })
   // Two renames from or to one name of a table cannot both have happened as written.
   const columns = explained.filter(
@@ -120,7 +122,10 @@ const joinStep = (joined: RenameChains, step: RenameStep, names: NameRules): Ren
   if (chain) {
     return {
       tables: joined.tables,
-      columns: joined.columns.map((c) => (c === chain ? { ...c, to: step.to } : c)),
+      // SQLite keeps a name quoted once a rename quoted it, so one quoted step is enough.
+      columns: joined.columns.map((c) =>
+        c === chain ? { ...c, to: step.to, isQuoted: c.isQuoted || step.isQuoted } : c,
+      ),
     }
   }
 
@@ -134,6 +139,7 @@ const joinStep = (joined: RenameChains, step: RenameStep, names: NameRules): Ren
       current: step.table,
       from: step.from,
       to: step.to,
+      isQuoted: step.isQuoted,
     }),
   }
 }

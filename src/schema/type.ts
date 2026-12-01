@@ -101,6 +101,8 @@ export type ColumnRename = {
   table: string
   from: string
   to: string
+  /** Whether a rename of the chain quoted the new name; only SQLite reads it (loadSqlite). */
+  isQuoted: boolean
 }
 
 /** The renames a pull request makes, in base names (`from`) and head names (`to`). */
