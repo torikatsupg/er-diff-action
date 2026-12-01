@@ -18,7 +18,7 @@ Dependencies run in one direction: `index.ts → run.ts → github, git, comment
 
 - `src/schema` runs the migrations on a database and reads the result into a common shape (`src/schema/type.ts`). `createNameRules` in `src/schema/name.ts` says how a dialect compares names. A module that compares names creates the rules from the schema's dialect and passes them to the helpers that need them; nothing keeps the dialect in module state.
 - `src/diff` compares two schemas and finds the changes and the risky changes. A `TableDiff` and a `ColumnDiff` hold both versions of what they compare, so their users do not look the tables and columns up again. It decides whether a column's keys changed (`buildKeySignature`) but knows nothing about how keys or relationships are drawn.
-  - `compareMigrations` in `src/diff/compare.ts` is the whole comparison: it applies each side's migrations, matches renamed tables, diffs the schemas and finds the risks. A migration that fails to apply comes back as a `COMPARISON.FAILED` result with its side instead of being thrown. `src/run.ts` and `scripts/renderLocal.ts` both use it.
+  - `compareMigrations` in `src/diff/compare.ts` is the whole comparison: it applies each side's migrations, matches renamed tables and columns, diffs the schemas and finds the risks. A migration that fails to apply comes back as a `COMPARISON.FAILED` result with its side instead of being thrown. `src/run.ts` and `scripts/renderLocal.ts` both use it.
 - `src/diagram` chooses what the diagram covers, builds the DOT, and renders it to PNG. It owns everything about how the diagram looks, including the crow's foot arrow shapes (`SYMBOL`) and the key markers in the boxes (`KEY_LABEL`, `buildKeyLabels`).
   - `planDiagram` in `src/diagram/diagram.ts` returns the DOT, or why the diagram is left out (no table to draw, more than `max-tables`). `renderDiagram` returns the PNG with its size, or why it is left out (more than `MAX_PIXELS`). Each result carries a `kind` from `DIAGRAM`.
 - `src/comment` builds the comment body and the marker. It does not write to GitHub. `FORMAT` in `src/comment/const.ts` is part of the marker's key, so raising it redraws existing comments.
@@ -39,6 +39,7 @@ A failed migration is one branch: it publishes the error comment and then fails 
 
 - A change that makes an existing column NOT NULL is reported even when it has a default value. A default value does not fill the NULLs in existing rows.
 - A change of the primary key (the set of columns changes) is reported.
+- A renamed table or column is reported, because code that uses the old name breaks. A rename is not a removal, so it is not reported as one.
 - A change to the definition of things the diagram does not draw, such as CHECK constraints, views, and triggers, is reported.
 
 ## 4. Out of scope

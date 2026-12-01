@@ -1,11 +1,12 @@
 import { compareNames, createNameRules } from '../schema/name.ts'
+import { renameIndexColumn } from '../schema/renames.ts'
 import type {
   Column,
   ForeignKey,
   Index,
   NameRules,
   OtherObject,
-  Rename,
+  Renames,
   Schema,
   Table,
 } from '../schema/type.ts'
@@ -51,28 +52,53 @@ export const diffSchemas = (before: Schema, after: Schema): SchemaDiff => {
 }
 
 /**
- * Applies table renames to the base schema, so a renamed table is compared with
- * itself and foreign keys that point at it keep pointing at it. `renames` are the
- * ones that took effect (filterEffectiveRenames).
+ * Applies table and column renames to the base schema, so a renamed table or
+ * column is compared with itself, and the keys, foreign keys and indexes that
+ * use it follow the rename. `renames` are the ones that took effect
+ * (filterEffectiveRenames).
  */
-export const applyRenames = (before: Schema, renames: readonly Rename[]): Schema => {
-  if (renames.length === 0) {
+export const applyRenames = (before: Schema, renames: Renames): Schema => {
+  if (renames.tables.length === 0 && renames.columns.length === 0) {
     return before
   }
 
   const names = createNameRules(before.dialect)
-  const renameTable = (name: string) => renames.find((r) => names.isSame(r.from, name))?.to ?? name
+  const renameTable = (name: string) =>
+    renames.tables.find((r) => names.isSame(r.from, name))?.to ?? name
+  // Column renames name the table as it is in the base.
+  const listColumnRenames = (table: string) =>
+    renames.columns.filter((r) => names.isSame(r.table, table))
+  const renameColumn = (table: string, column: string) =>
+    listColumnRenames(table).find((r) => names.isSame(r.from, column))?.to ?? column
   const entries = [...before.tables.values()].map((t): [string, Table] => {
     const name = renameTable(t.name)
     // A rename recorded by an earlier step is replaced by the one applied now.
     const { renamedFrom: _earlier, ...rest } = t
+
     return [
       name,
       {
         ...rest,
         name,
         ...(name === t.name ? {} : { renamedFrom: t.name }),
-        foreignKeys: t.foreignKeys.map((fk) => ({ ...fk, refTable: renameTable(fk.refTable) })),
+        columns: t.columns.map((c) => {
+          const columnName = renameColumn(t.name, c.name)
+
+          return columnName === c.name ? c : { ...c, name: columnName, renamedFrom: c.name }
+        }),
+        foreignKeys: t.foreignKeys.map((fk) => ({
+          ...fk,
+          columns: fk.columns.map((c) => renameColumn(t.name, c)),
+          refTable: renameTable(fk.refTable),
+          refColumns: fk.refColumns.map((c) => renameColumn(fk.refTable, c)),
+        })),
+        indexes: t.indexes.map((index) =>
+          listColumnRenames(t.name).reduce(
+            (renamed, rename) => renameIndexColumn(renamed, rename, before.dialect),
+            index,
+          ),
+        ),
+        uniques: t.uniques.map((set) => set.map((c) => renameColumn(t.name, c))),
       },
     ]
   })
@@ -238,6 +264,7 @@ const diffColumns = (before: Table, after: Table, names: NameRules) => {
 }
 
 const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, names: NameRules) => {
+  const isRenamed = bc.renamedFrom !== undefined
   const isTypeChanged = bc.type !== ac.type
   const isNotNullChanged = bc.notNull !== ac.notNull
   const isDefaultChanged = bc.default !== ac.default
@@ -245,6 +272,7 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, name
   const afterKeys = buildKeySignature(after, ac, names)
   const areKeysChanged = beforeKeys !== afterKeys
   const what = [
+    ...(bc.renamedFrom === undefined ? [] : [`renamed from ${bc.renamedFrom}`]),
     ...(isTypeChanged ? [`type ${bc.type || EMPTY_MARK} → ${ac.type || EMPTY_MARK}`] : []),
     ...(isNotNullChanged ? [ac.notNull ? 'NULL → NOT NULL' : 'NOT NULL → NULL'] : []),
     ...(isDefaultChanged
@@ -257,6 +285,7 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, name
     before: bc,
     after: ac,
     changed: {
+      ...(isRenamed ? { name: true as const } : {}),
       ...(isTypeChanged ? { type: true as const } : {}),
       ...(isNotNullChanged ? { notNull: true as const } : {}),
       ...(isDefaultChanged ? { default: true as const } : {}),

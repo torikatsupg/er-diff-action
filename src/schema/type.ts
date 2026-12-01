@@ -1,6 +1,6 @@
 import type { StatementSync } from 'node:sqlite'
 import type { ValueOf } from '../utils/types.ts'
-import type { ACTION, DIALECT, OTHER_KIND } from './const.ts'
+import type { ACTION, DIALECT, OTHER_KIND, RENAME_KIND, SQL_PIECE } from './const.ts'
 
 /*
  * The common shape every dialect reads its schema into. The diff, the diagram
@@ -20,6 +20,8 @@ export type Column = {
   /** 1-based position in the primary key, 0 when not part of it. */
   pk: number
   default: string | null
+  /** The base name, when a migration renamed the column with ALTER TABLE ... RENAME COLUMN. */
+  renamedFrom?: string
 }
 
 export type ForeignKey = {
@@ -92,6 +94,41 @@ export type MigrationFile = {
 export type Rename = {
   from: string
   to: string
+}
+
+/** A renamed column; `table` names the table as it is in the base, before any table rename. */
+export type ColumnRename = {
+  table: string
+  from: string
+  to: string
+}
+
+/** The renames a pull request makes, in base names (`from`) and head names (`to`). */
+export type Renames = {
+  tables: Rename[]
+  columns: ColumnRename[]
+}
+
+/** One rename statement; `table` of a column rename names the table at that statement. */
+export type RenameStep =
+  | ({ kind: typeof RENAME_KIND.TABLE } & Rename)
+  | ({ kind: typeof RENAME_KIND.COLUMN } & ColumnRename)
+
+/** A column renamed so far: `table` where the chain started, `current` the table's name now. */
+type ColumnRenameChain = ColumnRename & {
+  current: string
+}
+
+export type RenameChains = {
+  tables: Rename[]
+  columns: ColumnRenameChain[]
+}
+
+/** A piece of SQL text, with the name it stands for when it is an identifier. */
+export type SqlPiece = {
+  kind: ValueOf<typeof SQL_PIECE>
+  text: string
+  name: string
 }
 
 /** A foreign key as SQLite lists it; `to` is null for each column of an implicit reference. */

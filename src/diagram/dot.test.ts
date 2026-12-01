@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { diffSchemas } from '../diff/diff.ts'
+import { applyRenames, diffSchemas } from '../diff/diff.ts'
 import type { SchemaDiff } from '../diff/type.ts'
 import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
@@ -309,5 +309,32 @@ describe('buildDot', () => {
     })
 
     expect(text).toContain('<B>+ 表 </B>')
+  })
+
+  it('draws a renamed column as one yellow row, old → new, with its keys unchanged', async () => {
+    const base = await loadSqlite(
+      'CREATE TABLE authors (id INTEGER PRIMARY KEY); CREATE TABLE books (id INTEGER PRIMARY KEY, author INT REFERENCES authors, title TEXT);',
+    )
+    const next = await loadSqlite(
+      'CREATE TABLE authors (id INTEGER PRIMARY KEY); CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INT REFERENCES authors, title TEXT);',
+    )
+    const renamed = applyRenames(base, {
+      tables: [],
+      columns: [{ table: 'books', from: 'author', to: 'author_id' }],
+    })
+    const text = buildDot({
+      before: renamed,
+      after: next,
+      diff: diffSchemas(renamed, next),
+      selected: new Set(['authors', 'books']),
+      title: 'T',
+      collapse: true,
+    })
+    const row = findRow(text, 'books', 'author → author_id')
+
+    expect(row).toContain(COLORS.changed.fill)
+    expect(row).toContain('>FK<')
+    expect(listRows(text, 'books')).toHaveLength(4)
+    expect(listEdges(text).filter((line) => line.includes('color='))).toEqual([])
   })
 })

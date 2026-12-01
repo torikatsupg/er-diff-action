@@ -119,6 +119,17 @@ const listColumnRisks = (td: TableDiff) =>
       return []
     }
 
+    // Code that still uses the old name breaks, as with a renamed table.
+    const renamed =
+      cd.changed.name && before?.renamedFrom
+        ? [
+            {
+              kind: RISK_KIND.COLUMN_RENAMED,
+              table: td.name,
+              text: `Renames column ${td.name}.${before.renamedFrom} to ${after.name}`,
+            },
+          ]
+        : []
     const notNull = describeNotNullRisks(td.name, cd, after).map(
       (text): Risk => ({
         kind: RISK_KIND.NOT_NULL,
@@ -137,7 +148,7 @@ const listColumnRisks = (td: TableDiff) =>
           ]
         : []
 
-    return [...notNull, ...typeChanged]
+    return [...renamed, ...notNull, ...typeChanged]
   })
 
 const describeNotNullRisks = (tableName: string, cd: ColumnDiff, col: Column) => {

@@ -13,18 +13,23 @@ import {
   PG_INDEX_WHERE,
   PG_OBJECT_TYPE,
   PG_OUTSIDE_TRANSACTION,
+  PG_PLAIN_IDENTIFIER,
+  PG_QUOTED_PARTS,
   PG_RELATION_TYPE,
   PG_RELKIND,
   PG_SCHEMA,
   PG_SYSTEM_SCHEMAS,
   QUALIFIED_SEPARATOR,
+  RENAME_KIND,
   SQL_CHAR,
 } from './const.ts'
 import { MigrationError } from './migrationError.ts'
+import { createNameRules } from './name.ts'
 import { buildSchema, normalizeType } from './schema.ts'
-import { collapseWhitespace, matchParen } from './sql.ts'
+import { collapseWhitespace, matchParen, renameColumnInSql } from './sql.ts'
 import type {
   Action,
+  Index,
   IndexParts,
   MigrationFile,
   OtherObject,
@@ -39,6 +44,7 @@ import type {
   PgViewRow,
   RawTable,
   Rename,
+  RenameStep,
 } from './type.ts'
 
 export const loadPostgres = async (files: readonly MigrationFile[]) => {
@@ -64,7 +70,10 @@ export const loadPostgres = async (files: readonly MigrationFile[]) => {
   }
 }
 
-/** Table renames (ALTER TABLE ... RENAME TO) in the migrations named in `touched`, in order. */
+/**
+ * Table and column renames (ALTER TABLE ... RENAME TO / RENAME COLUMN) in the
+ * migrations named in `touched`, in order.
+ */
 export const findPostgresRenames = async (
   files: readonly MigrationFile[],
   touched: ReadonlySet<string>,
@@ -76,6 +85,24 @@ export const findPostgresRenames = async (
   )
 
   return statements.flat().flatMap(({ stmt }) => readRename(stmt))
+}
+
+/** An index of the base with a column renamed, as PostgreSQL would now define it. */
+export const renamePostgresIndexColumn = (index: Index, rename: Rename): Index => {
+  const names = createNameRules(DIALECT.POSTGRES)
+  const open = findKeysParen(index.definition)
+  // Only what follows the keys' "(" names columns; the access method comes before.
+  const definition =
+    open < 0
+      ? index.definition
+      : index.definition.slice(0, open) +
+        renameColumnInSql(index.definition.slice(open), rename, names, PG_PLAIN_IDENTIFIER)
+
+  return {
+    ...index,
+    columns: index.columns?.map((c) => (names.isSame(c, rename.from) ? rename.to : c)) ?? null,
+    ...parseIndexDefinition(definition),
+  }
 }
 
 /**
@@ -317,7 +344,6 @@ const readTable = (catalog: PgCatalog, oid: number, relation: PgRelation) => {
       .filter((idx) => idx.oid === oid)
       .map((idx) => {
         const key = toNumbers(idx.key).slice(0, idx.keyCount)
-        const parts = parseIndexParts(idx.def)
 
         return {
           name: idx.name,
@@ -326,10 +352,7 @@ const readTable = (catalog: PgCatalog, oid: number, relation: PgRelation) => {
             : toAttributeList(key, relation.attnames),
           unique: idx.uniq,
           partial: idx.partial,
-          definition: idx.def,
-          keys: parts.keys,
-          where: parts.where,
-          signature: idx.def.replace(PG_INDEX_NAMES, 'CREATE $1INDEX ON '),
+          ...parseIndexDefinition(idx.def),
         }
       }),
   } satisfies RawTable
@@ -408,25 +431,74 @@ const toNumbers = (value: unknown) => {
     .map(Number)
 }
 
+const parseIndexDefinition = (definition: string) => {
+  const parts = parseIndexParts(definition)
+
+  return {
+    definition,
+    keys: parts.keys,
+    where: parts.where,
+    signature: toSignature(definition),
+  }
+}
+
 const parseIndexParts = (def: string): IndexParts => {
-  const using = def.search(PG_INDEX_USING)
-  const open = def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using)
+  const open = findKeysParen(def)
   const close = matchParen(def, open)
   const where = PG_INDEX_WHERE.exec(def.slice(close + 1))?.[1]
 
   return { keys: def.slice(open + 1, close), where: where ?? null }
 }
 
-const readRename = (stmt: Node | undefined): Rename[] => {
+const findKeysParen = (def: string) => {
+  const using = def.search(PG_INDEX_USING)
+
+  return def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using)
+}
+
+/**
+ * The definition without the index and table names, and with identifiers
+ * unquoted: PostgreSQL quotes a name only when it must, and a renamed column
+ * is written by renamePostgresIndexColumn, which does not know every keyword.
+ */
+const toSignature = (def: string) =>
+  def
+    .replace(PG_INDEX_NAMES, 'CREATE $1INDEX ON ')
+    .split(PG_QUOTED_PARTS)
+    // split keeps the captured quoted parts at the odd positions.
+    .map((part, i) =>
+      i % 2 && part.startsWith(SQL_CHAR.DOUBLE_QUOTE)
+        ? part.slice(1, -1).replaceAll('""', '"')
+        : part,
+    )
+    .join('')
+
+const readRename = (stmt: Node | undefined): RenameStep[] => {
   const rename = stmt !== undefined && 'RenameStmt' in stmt ? stmt.RenameStmt : undefined
-  const from = rename?.relation?.relname
+  const table = rename?.relation?.relname
   const to = rename?.newname
-  if (rename?.renameType !== PG_OBJECT_TYPE.TABLE || from === undefined || to === undefined) {
+  if (rename === undefined || table === undefined || to === undefined) {
     return []
   }
 
   // The new name stays in the schema of the old one.
   const schema = rename.relation?.schemaname ?? PG_SCHEMA.PUBLIC
+  if (rename.renameType === PG_OBJECT_TYPE.TABLE) {
+    return [
+      {
+        kind: RENAME_KIND.TABLE,
+        from: toDisplayName({ schema, name: table }),
+        to: toDisplayName({ schema, name: to }),
+      },
+    ]
+  }
 
-  return [{ from: toDisplayName({ schema, name: from }), to: toDisplayName({ schema, name: to }) }]
+  // ALTER VIEW and ALTER MATERIALIZED VIEW rename columns too; only tables are drawn.
+  const from = rename.subname
+  const isTableColumn =
+    rename.renameType === PG_OBJECT_TYPE.COLUMN && rename.relationType === PG_OBJECT_TYPE.TABLE
+
+  return isTableColumn && from !== undefined
+    ? [{ kind: RENAME_KIND.COLUMN, table: toDisplayName({ schema, name: table }), from, to }]
+    : []
 }

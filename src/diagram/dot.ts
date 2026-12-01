@@ -326,7 +326,9 @@ const drawRow = (
       : row.after
         ? keysAfter
         : keysBefore
-  const name = row.current.pk > 0 ? `<B>${escapeLabel(row.name)}</B>` : escapeLabel(row.name)
+  const renamedFrom = row.diff?.changed.name ? row.diff.before?.renamedFrom : undefined
+  const label = renamedFrom ? `${renamedFrom} → ${row.name}` : row.name
+  const name = row.current.pk > 0 ? `<B>${escapeLabel(label)}</B>` : escapeLabel(label)
 
   return (
     '<TR>' +

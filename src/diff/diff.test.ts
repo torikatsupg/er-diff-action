@@ -299,7 +299,10 @@ describe('applyRenames', () => {
     const after = await loadSqlite(
       'CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT, email TEXT); CREATE TABLE shifts (id INT, staff_id INT REFERENCES employees);',
     )
-    const diff = diffSchemas(applyRenames(before, [{ from: 'staff', to: 'employees' }]), after)
+    const diff = diffSchemas(
+      applyRenames(before, { tables: [{ from: 'staff', to: 'employees' }], columns: [] }),
+      after,
+    )
     const employees = getTableDiff(diff, 'employees')
 
     expect([...diff.tables.keys()]).toEqual(['employees'])
@@ -321,7 +324,7 @@ describe('applyRenames', () => {
   it('returns the same schema when there is nothing to rename', async () => {
     const before = await loadSqlite('CREATE TABLE staff (id INTEGER PRIMARY KEY);')
 
-    expect(applyRenames(before, [])).toBe(before)
+    expect(applyRenames(before, { tables: [], columns: [] })).toBe(before)
   })
 })
 
