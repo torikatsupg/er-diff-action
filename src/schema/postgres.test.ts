@@ -25,4 +25,12 @@ describe('loadPostgres', () => {
     expect(error).toBeInstanceOf(MigrationError)
     expect((error as MigrationError).message).toContain('syntax error at or near "("')
   })
+
+  it('starts every load from an empty database, not from what an earlier load migrated', async () => {
+    await loadFrom('CREATE TABLE a (id int);')
+    const schema = await loadFrom('CREATE TABLE a (id bigint); CREATE TABLE b (id int);')
+
+    expect([...schema.tables.keys()]).toEqual(['a', 'b'])
+    expect(schema.tables.get('a')?.columns.map((c) => c.type)).toEqual(['bigint'])
+  })
 })

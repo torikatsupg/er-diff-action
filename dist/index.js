@@ -37251,6 +37251,36 @@ var MigrationError = class extends Error {
   }
 };
 
+// src/schema/pglite.ts
+var emptyDataDir;
+var startEmptyPglite = async () => {
+  if (emptyDataDir !== void 0) {
+    return startPglite(await emptyDataDir);
+  }
+  const first = startDumpedPglite();
+  emptyDataDir = first.then((started) => started.dataDir);
+  try {
+    await emptyDataDir;
+  } catch (err2) {
+    emptyDataDir = void 0;
+    throw err2;
+  }
+  return (await first).db;
+};
+var startPglite = async (dataDir) => {
+  const { PGlite } = await Promise.resolve().then(() => (init_dist(), dist_exports));
+  return PGlite.create(dataDir === void 0 ? {} : { loadDataDir: dataDir });
+};
+var startDumpedPglite = async () => {
+  const db = await startPglite();
+  try {
+    return { db, dataDir: await db.dumpDataDir("none") };
+  } catch (err2) {
+    await db.close();
+    throw err2;
+  }
+};
+
 // src/schema/schema.ts
 var buildSchema = (dialect, tables, others) => {
   const names = createNameRules(dialect);
@@ -37440,10 +37470,8 @@ function* scanListCommas(sql) {
 
 // src/schema/postgres.ts
 var loadPostgres = async (files, renames = []) => {
-  const { PGlite } = await Promise.resolve().then(() => (init_dist(), dist_exports));
-  const db = new PGlite();
+  const db = await startEmptyPglite();
   try {
-    await db.waitReady;
     for (const file of files) {
       try {
         for (const batch of await splitBatches(file.sql)) {
@@ -37527,14 +37555,14 @@ var readPostgres = async (db) => {
     return buildSchema(DIALECT.POSTGRES, [], views);
   }
   const oids = `(${tableRelations.map((r3) => r3.oid).join(",")})`;
-  const attributes = await readAttributes(db, oids);
+  const attributesByOid = groupByOid(await readAttributes(db, oids));
   const constraints = await readConstraints(db, oids);
   const relationsByOid = new Map(
     tableRelations.map((r3) => [
       r3.oid,
       {
         name: toDisplayName(r3),
-        attnames: toAttributeNames(attributes.filter((a3) => a3.oid === r3.oid))
+        attnames: toAttributeNames(attributesByOid.get(r3.oid) ?? [])
       }
     ])
   );
@@ -37544,10 +37572,10 @@ var readPostgres = async (db) => {
       ...await readReferencedRelations(db, constraints, relationsByOid),
       ...relationsByOid
     ]),
-    attributes,
-    constraints,
-    indexes: await readIndexes(db, oids),
-    triggers: await readTriggers(db, oids)
+    attributesByOid,
+    constraintsByOid: groupByOid(constraints),
+    indexesByOid: groupByOid(await readIndexes(db, oids)),
+    triggersByOid: groupByOid(await readTriggers(db, oids))
   };
   const readings = [...relationsByOid].map(([oid, relation]) => readTable(catalog, oid, relation));
   return buildSchema(
@@ -37556,6 +37584,7 @@ var readPostgres = async (db) => {
     [...views, ...readings.flatMap((reading) => reading.others)]
   );
 };
+var groupByOid = (rows) => Map.groupBy(rows, (row) => row.oid);
 var queryRows = async (db, sql, params = []) => (await db.query(sql, [...params])).rows;
 var readViews = async (db) => {
   const rows = await queryRows(
@@ -37632,9 +37661,9 @@ var readReferencedRelations = async (db, constraints, known) => {
   );
 };
 var readTable = (catalog, oid, relation) => {
-  const ownConstraints = catalog.constraints.filter((c4) => c4.oid === oid);
+  const ownConstraints = catalog.constraintsByOid.get(oid) ?? [];
   const primaryKey = ownConstraints.filter((c4) => c4.type === PG_CONSTRAINT_TYPE.PRIMARY_KEY).flatMap((c4) => toAttributeList(c4.key, relation.attnames));
-  const ownAttributes = catalog.attributes.filter((a3) => a3.oid === oid);
+  const ownAttributes = catalog.attributesByOid.get(oid) ?? [];
   const table = {
     name: relation.name,
     columns: ownAttributes.filter((a3) => !isGenerated(a3)).map((a3) => ({
@@ -37655,7 +37684,7 @@ var readTable = (catalog, oid, relation) => {
         onUpdate: toAction(c4.onupdate)
       };
     }),
-    indexes: catalog.indexes.filter((idx) => idx.oid === oid).map((idx) => {
+    indexes: (catalog.indexesByOid.get(oid) ?? []).map((idx) => {
       const key = toNumbers(idx.key).slice(0, idx.keyCount);
       const parts = parseIndexParts(idx.def);
       return {
@@ -37687,7 +37716,7 @@ var readTable = (catalog, oid, relation) => {
         definition: c4.def
       })
     ),
-    ...catalog.triggers.filter((t2) => t2.oid === oid).map(
+    ...(catalog.triggersByOid.get(oid) ?? []).map(
       (t2) => ({
         kind: OTHER_KIND.TRIGGER,
         name: `${relation.name}: ${t2.name}`,

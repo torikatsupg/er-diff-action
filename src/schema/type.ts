@@ -241,8 +241,8 @@ export type PgCatalog = {
   relations: Map<number, PgRelation>
   /** The tables plus any table outside them that a foreign key points at. */
   parents: Map<number, PgRelation>
-  attributes: PgAttributeRow[]
-  constraints: PgConstraintRow[]
-  indexes: PgIndexRow[]
-  triggers: PgTriggerRow[]
+  attributesByOid: Map<number, PgAttributeRow[]>
+  constraintsByOid: Map<number, PgConstraintRow[]>
+  indexesByOid: Map<number, PgIndexRow[]>
+  triggersByOid: Map<number, PgTriggerRow[]>
 }
