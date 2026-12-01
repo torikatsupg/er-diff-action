@@ -1,0 +1,54 @@
+name: Bug report
+description: The action fails, or the comment or diagram is wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities here. See [SECURITY.md](https://github.com/torikatsupg/er-diff-action/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Action version
+      description: The tag or commit SHA after `torikatsupg/er-diff-action@`.
+      placeholder: v0
+    validations:
+      required: true
+  - type: dropdown
+    id: dialect
+    attributes:
+      label: Dialect
+      options:
+        - sqlite
+        - postgres
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Workflow snippet
+      description: The step that uses the action, with its `with:` inputs.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: migration
+    attributes:
+      label: Migration excerpt or minimal reproduction
+      description: The smallest SQL (or a link to a repository) that shows the problem.
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Comment or log output
+      description: What the pull request comment or the job log shows. Paste text or attach a screenshot.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: false

@@ -1,110 +1,110 @@
-# PR コメントへの ER 図の埋め込み
+# Embedding the ER diagram in the PR comment
 
-- 日付: 2026-12-01
-- ステータス: accepted
-- カテゴリ: コメント
-- 関連設計書: docs/design/image-ref.md
-- 関連 ADR: なし
+- Date: 2026-12-01
+- Status: accepted
+- Category: comment
+- Related design: docs/design/image-ref.md
+- Related ADR: none
 
-## 概要
+## Overview
 
-PR のコメントに ER 図を画像として表示する。画像はリポジトリの `refs/er-diff-action/` の下の ref に置く。利用者のワークフローには `contents: write` が要る。画像を置けないときは、図の位置に 1 行を出して図の無いコメントにする。
+Show the ER diagram as an image in the PR comment. The image is stored in a ref under `refs/er-diff-action/` of the repository. The user's workflow needs `contents: write`. When the image cannot be stored, the comment has one line in place of the diagram and no diagram.
 
-## 背景
+## Background
 
-Issue #8 は、PR のコメントの中に ER 図をそのまま表示することを求めている。コメントに図を表示するには、GitHub が `<img>` として読める URL が要る。ref に置いた commit の SHA で指す URL は、閲覧者自身の権限で読めるので、private リポジトリでも図が表示される。ブランチに置くとブランチの一覧と clone に出る。
+Issue #8 asks to show the ER diagram directly inside the PR comment. To show a diagram in a comment, GitHub needs a URL it can read as an `<img>`. A URL that points to the SHA of a commit stored in a ref can be read with the viewer's own permissions, so the diagram also shows in a private repository. Storing it on a branch would make it appear in the branch list and in clones.
 
-## 機能要件
+## Functional requirements
 
-### FR-1: 図の埋め込み
+### FR-1: Embedding the diagram
 
-- 説明: 画像を置けたとき、コメントに図を `<img>` で載せる。
-- 優先度: Must
-- 受け入れ条件:
-  - [ ] AC-1: コメントに、画像の URL へのリンクを付けた `<img>`（alt は `ER diagram`）が 1 行で載る
-  - [ ] AC-2: 図は縦横比を保って 800 × 360 の箱に収まる大きさで表示し、箱より小さい図は拡大しない
-  - [ ] AC-3: コメントに色の凡例の段落と画像の期限の文は載らない
-  - [ ] AC-21: 画像の URL に `"` や `<` があっても、HTML の属性の外に出ない
+- Description: When the image was stored, the comment shows the diagram as an `<img>`.
+- Priority: Must
+- Acceptance criteria:
+  - [ ] AC-1: The comment has one line with an `<img>` (alt is `ER diagram`) wrapped in a link to the image URL
+  - [ ] AC-2: The diagram is shown at a size that keeps its aspect ratio and fits in an 800 × 360 box, and a diagram smaller than the box is not enlarged
+  - [ ] AC-3: The comment has no paragraph for the color legend and no sentence about image expiry
+  - [ ] AC-21: Even if the image URL contains `"` or `<`, it does not break out of the HTML attribute
 
-### FR-2: 画像の置き場
+### FR-2: Where the image is stored
 
-- 説明: 画像 1 枚ごとに、`refs/er-diff-action/` の下に ref を 1 つ作る。
-- 優先度: Must
-- 受け入れ条件:
-  - [ ] AC-4: 画像は `refs/er-diff-action/` の下の ref が指す、親の無い commit に置かれる
-  - [ ] AC-5: 画像の URL は `<server>/<owner>/<repo>/raw/<commit の SHA>/pr<PR の番号>-<id>.png` である
-  - [ ] AC-6: 画像の期限は、入力 `retention-days`（既定 7）の日数後である
+- Description: For each image, create one ref under `refs/er-diff-action/`.
+- Priority: Must
+- Acceptance criteria:
+  - [ ] AC-4: The image is stored in a parentless commit that a ref under `refs/er-diff-action/` points to
+  - [ ] AC-5: The image URL is `<server>/<owner>/<repo>/raw/<commit SHA>/pr<PR number>-<id>.png`
+  - [ ] AC-6: The image expires after the number of days given by the input `retention-days` (default 7)
 
-### FR-3: 古い画像の掃除
+### FR-3: Cleaning up old images
 
-- 説明: 画像を書くたびに、不要になった画像の ref を消す。
-- 優先度: Must
-- 受け入れ条件:
-  - [ ] AC-7: 期限を過ぎた画像の ref を消す
-  - [ ] AC-8: 同じ PR と id で、先の run の画像の ref を消す
-  - [ ] AC-9: 同じ PR と id で、後の run の画像の ref を残す。そのコメントが既にその画像を指している場合があるため
-  - [ ] AC-10: 別の PR や別の id の画像の ref と、名前の形に合わない ref を残す
-  - [ ] AC-11: 別のジョブが先に消した画像の ref があっても、ジョブは失敗せず、図を載せる
-  - [ ] AC-12: 古い画像の一覧や削除が HTTP のエラーで失敗しても、警告を出して図を載せる
+- Description: Every time an image is written, delete the refs of images that are no longer needed.
+- Priority: Must
+- Acceptance criteria:
+  - [ ] AC-7: Delete the refs of images that are past their expiry
+  - [ ] AC-8: Delete the refs of images of earlier runs for the same PR and id
+  - [ ] AC-9: Keep the refs of images of later runs for the same PR and id, because their comments may already point to those images
+  - [ ] AC-10: Keep the refs of images of other PRs or other ids, and refs whose names do not match the format
+  - [ ] AC-11: Even if another job already deleted an image ref, the job does not fail and shows the diagram
+  - [ ] AC-12: Even if listing or deleting old images fails with an HTTP error, log a warning and show the diagram
 
-### FR-4: 画像を置けないとき
+### FR-4: When the image cannot be stored
 
-- 説明: GitHub が書き込みを拒むか、エラーを返したときは、図の位置に直し方を書いた 1 行を載せ、ほかの内容は変えずにコメントを書く。
-- 優先度: Must
-- 受け入れ条件:
-  - [ ] AC-13: GitHub が 403 か 404 を返すと、図の位置に `contents: write` が要ることを書いた 1 行が載り、`<img>` は載らない
-  - [ ] AC-14: GitHub がそのほかの HTTP のエラーを返すと、図の位置に再実行を促す 1 行が載り、`<img>` は載らない
-  - [ ] AC-15: 書き込みに失敗すると、ジョブは失敗せず、理由を警告に出す
-  - [ ] AC-16: HTTP のエラーでない例外が起きると、ジョブは失敗する
-  - [ ] AC-17: 図を置けなかったコメントは、migration が同じでも、再実行で図を描き直す
+- Description: When GitHub refuses the write or returns an error, write the comment with one line at the diagram's position that says how to fix it, and leave the rest unchanged.
+- Priority: Must
+- Acceptance criteria:
+  - [ ] AC-13: When GitHub returns 403 or 404, one line that says `contents: write` is needed appears at the diagram's position, and no `<img>` appears
+  - [ ] AC-14: When GitHub returns any other HTTP error, one line that asks to re-run appears at the diagram's position, and no `<img>` appears
+  - [ ] AC-15: When the write fails, the job does not fail and the reason goes to a warning
+  - [ ] AC-16: When an exception that is not an HTTP error occurs, the job fails
+  - [ ] AC-17: A comment whose diagram could not be stored is redrawn on a re-run, even when the migrations are the same
 
-### FR-5: 入力 `id` の検証
+### FR-5: Validating the input `id`
 
-- 説明: `id` は画像の ref の名前に入る。git の ref 名は `..` を含められないので、入力の時点で拒む。
-- 優先度: Must
-- 受け入れ条件:
-  - [ ] AC-18: `id` が `..` を含むと、入力の検証がエラーにして、ジョブが失敗する
+- Description: `id` goes into the name of the image ref. A git ref name cannot contain `..`, so it is rejected at input.
+- Priority: Must
+- Acceptance criteria:
+  - [ ] AC-18: When `id` contains `..`, the input validation reports an error and the job fails
 
-### FR-6: 利用者から見える表示
+### FR-6: What users see
 
-- 説明: 利用者が自分のリポジトリで、図の表示と ref の見え方を確かめる。
-- 優先度: Must
-- 受け入れ条件:
-  - [ ] AC-19（手動）: `contents: write` を渡したワークフローで private リポジトリの PR を出すと、閲覧者がコメントの図を見られる
-  - [ ] AC-20（手動）: 画像を置いた後も、ブランチとタグの一覧に画像の ref は出ない
+- Description: Users check, in their own repository, how the diagram shows and how the ref appears.
+- Priority: Must
+- Acceptance criteria:
+  - [ ] AC-19（手動）: When a PR is opened in a private repository with a workflow that has `contents: write`, the viewer can see the diagram in the comment
+  - [ ] AC-20（手動）: Even after the image is stored, the image ref does not appear in the branch and tag lists
 
-## 非機能要件
+## Non-functional requirements
 
-### NFR-1: 並んで走るジョブ
+### NFR-1: Parallel jobs
 
-- 説明: 同じ PR の複数の id のジョブと、別の PR のジョブが並んで走る。
-- 基準: ジョブは別の名前の ref を作るので、互いの書き込みを待たず、画像を壊し合わない。
+- Description: Jobs for several ids on the same PR, and jobs for other PRs, run in parallel.
+- Criterion: Each job creates a ref with a different name, so jobs do not wait for each other's writes and do not corrupt each other's images.
 
-## ユーザーストーリー
+## User stories
 
-- 利用者として、PR を開いたまま図をコメントで読みたい。リンクを開く手間を省くため。
-- リポジトリの管理者として、画像がブランチやタグの一覧を埋めないでほしい。普段の操作を邪魔されないため。
+- As a user, I want to read the diagram in the comment while the PR stays open, so that I do not have to open a link.
+- As a repository administrator, I do not want images to fill the branch and tag lists, so that my usual work is not disturbed.
 
-## 制約・前提条件
+## Constraints and assumptions
 
-- 利用者のワークフローに `contents: write` と `pull-requests: write` がある。fork からの PR の token は読み取り専用なので、図の無いコメントになる。
-- 画像が残る期間は `retention-days` で決まる。期限を過ぎた画像は、次の push か再実行で描き直す。それまでは alt の `ER diagram` が出る。
-- 画像の ref は UI に出ない。public リポジトリの画像は、URL を知る人なら誰でも読める。
+- The user's workflow has `contents: write` and `pull-requests: write`. The token of a PR from a fork is read-only, so the comment has no diagram.
+- How long an image stays is decided by `retention-days`. An image past its expiry is redrawn on the next push or re-run. Until then the alt text `ER diagram` shows.
+- Image refs do not appear in the UI. The image of a public repository can be read by anyone who knows the URL.
 
-## 用語定義
+## Glossary
 
-| 用語 | 定義 |
+| Term | Definition |
 |------|------|
-| 画像の ref | `refs/er-diff-action/<名前>`。PNG 1 枚だけを持つ親の無い commit を指す |
-| 期限 | 画像を消してよくなる時刻。コメントの目印の `expires` と同じ |
-| 同じ PR と id | 画像の名前に入る PR の番号と `id` が同じこと。同じコメントの画像になる |
+| Image ref | `refs/er-diff-action/<name>`. It points to a parentless commit that holds exactly one PNG |
+| Expiry | The time after which the image may be deleted. It is the same as `expires` in the comment's marker |
+| Same PR and id | The PR number and `id` in the image name are the same. They are images of the same comment |
 
-## やらないこと
+## Out of scope
 
-- 画像を書かない設定。`contents: write` を渡さなければ、図の無いコメントになる。
-- 画像の ref の接頭辞を入力にすること。
-- 図の見た目の変更と、図への凡例の追加。
+- A setting to not write images. If you do not pass `contents: write`, the comment has no diagram.
+- Making the prefix of the image ref an input.
+- Changing the look of the diagram, and adding a legend to the diagram.
 
-## 未決事項
+## Open questions
 
-なし。
+None.

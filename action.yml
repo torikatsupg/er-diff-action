@@ -16,10 +16,6 @@ inputs:
     description: Database the migrations are written for. sqlite or postgres.
     required: false
     default: sqlite
-  order:
-    description: Order to apply the files in. numeric compares numbers in file names as numbers (2_x.sql before 10_x.sql); lexical compares characters.
-    required: false
-    default: numeric
   scope:
     description: related draws changed tables and the tables directly linked to them by foreign keys; all draws every table.
     required: false
@@ -28,22 +24,10 @@ inputs:
     description: Leave the diagram out (keep the list of changes) when it would have more tables than this.
     required: false
     default: '40'
-  max-pixels:
-    description: Leave the diagram out when the PNG would have more pixels (width × height) than this.
-    required: false
-    default: '40000000'
   retention-days:
     description: Days to keep the PNG. The first run after that removes it.
     required: false
     default: '7'
-  direction:
-    description: vertical places referencing tables above the tables they reference; horizontal places them to the left.
-    required: false
-    default: vertical
-  edge-style:
-    description: ortho draws right-angled lines between tables; curved draws curves (from the referencing row to the referenced row when horizontal).
-    required: false
-    default: ortho
   collapse-columns:
     description: In tables with many columns, show only changed and key columns and count the rest ("+12 unchanged columns"). true or false.
     required: false

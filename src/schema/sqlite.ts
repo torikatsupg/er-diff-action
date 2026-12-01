@@ -15,6 +15,7 @@ import {
   SQLITE_INDEX_ORIGIN,
   SQLITE_INDEX_WHERE,
   SQLITE_LEADING_FILLER,
+  SQLITE_RENAME_KEYWORD,
   SQLITE_ROWID_TYPE,
   SQLITE_TABLE_TYPE,
   TRAILING_SEMICOLON,
@@ -31,6 +32,7 @@ import type {
   IndexParts,
   MigrationFile,
   OtherObject,
+  Rename,
   SqliteForeignKey,
   SqliteQueries,
   SqliteTable,
@@ -63,20 +65,62 @@ export const loadSqlite = async (files: readonly MigrationFile[]) => {
 }
 
 /**
- * Runs a migration but refuses ATTACH and VACUUM INTO, which would write files
- * on the runner outside the in-memory database. node:sqlite in Node 22 has no
- * authorizer or limits, so each statement is checked before it runs.
+ * Table renames (ALTER TABLE ... RENAME TO) in the migrations named in
+ * `touched`, in order. SQLite splits a migration into statements only on the
+ * schema the migrations before it built, so all of `files` run again here.
  */
+export const findSqliteRenames = (
+  files: readonly MigrationFile[],
+  touched: ReadonlySet<string>,
+) => {
+  // The options of loadSqlite, so the migrations read the same way again.
+  const db = new DatabaseSync(':memory:', {
+    enableForeignKeyConstraints: false,
+    enableDoubleQuotedStringLiterals: true,
+  })
+
+  try {
+    return files.flatMap((file) => {
+      // SQL keywords cannot be escaped, so text that never spells RENAME renames no table.
+      if (!touched.has(file.name) || !SQLITE_RENAME_KEYWORD.test(file.sql)) {
+        applySql(db, file.sql)
+        return []
+      }
+
+      // Array.from reads the tables right after each statement runs.
+      const tables = [
+        listTables(db),
+        ...Array.from(runStatements(db, file.sql), () => listTables(db)),
+      ]
+
+      return tables.slice(1).flatMap((after, i) => findRename(tables[i] ?? [], after))
+    })
+  } finally {
+    db.close()
+  }
+}
+
 const applySql = (db: DatabaseSync, sql: string) => {
-  // SQL keywords cannot be escaped, so text that never spells them runs whole.
+  // SQL keywords cannot be escaped, so text that never spells ATTACH or VACUUM runs whole.
   if (!SQLITE_FILE_KEYWORD.test(sql)) {
     db.exec(sql)
     return
   }
 
+  Array.from(runStatements(db, sql))
+}
+
+/**
+ * Runs a migration one statement at a time, yielding each after it ran, and
+ * refuses ATTACH and VACUUM INTO, which would write files on the runner
+ * outside the in-memory database. node:sqlite in Node 22 has no authorizer or
+ * limits, so each statement is checked before it runs. SQLite's own parser
+ * finds where each statement ends (sourceSQL), so no quoting trick can hide one.
+ */
+function* runStatements(db: DatabaseSync, sql: string) {
   let rest = sql.replace(SQLITE_LEADING_FILLER, '')
+
   while (rest.length > 0) {
-    // SQLite's own parser finds where the first statement ends, so no quoting trick can hide one.
     const statement = db.prepare(rest).sourceSQL
     if (SQLITE_FILE_WRITE.test(statement)) {
       throw new Error(
@@ -85,6 +129,7 @@ const applySql = (db: DatabaseSync, sql: string) => {
     }
 
     db.exec(statement)
+    yield statement
     rest = rest.slice(statement.length).replace(SQLITE_LEADING_FILLER, '')
   }
 }
@@ -357,3 +402,19 @@ const readTriggers = (db: DatabaseSync) =>
         definition: String(r.sql ?? ''),
       }),
     )
+
+const listTables = (db: DatabaseSync) =>
+  db
+    .prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table'")
+    .all()
+    .map((r) => String(r.name))
+
+/** Only ALTER TABLE ... RENAME TO makes one table go and another appear in a single statement. */
+const findRename = (before: readonly string[], after: readonly string[]): Rename[] => {
+  const [from, ...otherGone] = before.filter((name) => !after.includes(name))
+  const [to, ...otherNew] = after.filter((name) => !before.includes(name))
+  const isRename =
+    from !== undefined && to !== undefined && otherGone.length === 0 && otherNew.length === 0
+
+  return isRename ? [{ from, to }] : []
+}

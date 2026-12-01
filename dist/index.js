@@ -1,4 +1,4 @@
-import { createRequire as __erDiffCreateRequire } from 'node:module'; const require = __erDiffCreateRequire(import.meta.url);
+import { createRequire as __erDiffCreateRequire } from 'node:module'; const require = __erDiffCreateRequire(import.meta.url); const __dirname = import.meta.dirname;
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -87,44 +87,44 @@ var require_tunnel = __commonJS({
       return agent;
     }
     function TunnelingAgent(options) {
-      var self = this;
-      self.options = options || {};
-      self.proxyOptions = self.options.proxy || {};
-      self.maxSockets = self.options.maxSockets || http.Agent.defaultMaxSockets;
-      self.requests = [];
-      self.sockets = [];
-      self.on("free", function onFree(socket, host, port, localAddress) {
+      var self2 = this;
+      self2.options = options || {};
+      self2.proxyOptions = self2.options.proxy || {};
+      self2.maxSockets = self2.options.maxSockets || http.Agent.defaultMaxSockets;
+      self2.requests = [];
+      self2.sockets = [];
+      self2.on("free", function onFree(socket, host, port, localAddress) {
         var options2 = toOptions(host, port, localAddress);
-        for (var i2 = 0, len = self.requests.length; i2 < len; ++i2) {
-          var pending = self.requests[i2];
+        for (var i2 = 0, len = self2.requests.length; i2 < len; ++i2) {
+          var pending = self2.requests[i2];
           if (pending.host === options2.host && pending.port === options2.port) {
-            self.requests.splice(i2, 1);
+            self2.requests.splice(i2, 1);
             pending.request.onSocket(socket);
             return;
           }
         }
         socket.destroy();
-        self.removeSocket(socket);
+        self2.removeSocket(socket);
       });
     }
     util.inherits(TunnelingAgent, events.EventEmitter);
     TunnelingAgent.prototype.addRequest = function addRequest(req, host, port, localAddress) {
-      var self = this;
-      var options = mergeOptions({ request: req }, self.options, toOptions(host, port, localAddress));
-      if (self.sockets.length >= this.maxSockets) {
-        self.requests.push(options);
+      var self2 = this;
+      var options = mergeOptions({ request: req }, self2.options, toOptions(host, port, localAddress));
+      if (self2.sockets.length >= this.maxSockets) {
+        self2.requests.push(options);
         return;
       }
-      self.createSocket(options, function(socket) {
+      self2.createSocket(options, function(socket) {
         socket.on("free", onFree);
         socket.on("close", onCloseOrRemove);
         socket.on("agentRemove", onCloseOrRemove);
         req.onSocket(socket);
         function onFree() {
-          self.emit("free", socket, options);
+          self2.emit("free", socket, options);
         }
         function onCloseOrRemove(err2) {
-          self.removeSocket(socket);
+          self2.removeSocket(socket);
           socket.removeListener("free", onFree);
           socket.removeListener("close", onCloseOrRemove);
           socket.removeListener("agentRemove", onCloseOrRemove);
@@ -132,10 +132,10 @@ var require_tunnel = __commonJS({
       });
     };
     TunnelingAgent.prototype.createSocket = function createSocket(options, cb) {
-      var self = this;
+      var self2 = this;
       var placeholder = {};
-      self.sockets.push(placeholder);
-      var connectOptions = mergeOptions({}, self.proxyOptions, {
+      self2.sockets.push(placeholder);
+      var connectOptions = mergeOptions({}, self2.proxyOptions, {
         method: "CONNECT",
         path: options.host + ":" + options.port,
         agent: false,
@@ -151,7 +151,7 @@ var require_tunnel = __commonJS({
         connectOptions.headers["Proxy-Authorization"] = "Basic " + new Buffer(connectOptions.proxyAuth).toString("base64");
       }
       debug2("making CONNECT request");
-      var connectReq = self.request(connectOptions);
+      var connectReq = self2.request(connectOptions);
       connectReq.useChunkedEncodingByDefault = false;
       connectReq.once("response", onResponse);
       connectReq.once("upgrade", onUpgrade);
@@ -178,7 +178,7 @@ var require_tunnel = __commonJS({
           var error2 = new Error("tunneling socket could not be established, statusCode=" + res.statusCode);
           error2.code = "ECONNRESET";
           options.request.emit("error", error2);
-          self.removeSocket(placeholder);
+          self2.removeSocket(placeholder);
           return;
         }
         if (head.length > 0) {
@@ -187,11 +187,11 @@ var require_tunnel = __commonJS({
           var error2 = new Error("got illegal response body from proxy");
           error2.code = "ECONNRESET";
           options.request.emit("error", error2);
-          self.removeSocket(placeholder);
+          self2.removeSocket(placeholder);
           return;
         }
         debug2("tunneling connection has established");
-        self.sockets[self.sockets.indexOf(placeholder)] = socket;
+        self2.sockets[self2.sockets.indexOf(placeholder)] = socket;
         return cb(socket);
       }
       function onError(cause) {
@@ -204,7 +204,7 @@ var require_tunnel = __commonJS({
         var error2 = new Error("tunneling socket could not be established, cause=" + cause.message);
         error2.code = "ECONNRESET";
         options.request.emit("error", error2);
-        self.removeSocket(placeholder);
+        self2.removeSocket(placeholder);
       }
     };
     TunnelingAgent.prototype.removeSocket = function removeSocket(socket) {
@@ -221,15 +221,15 @@ var require_tunnel = __commonJS({
       }
     };
     function createSecureSocket(options, cb) {
-      var self = this;
-      TunnelingAgent.prototype.createSocket.call(self, options, function(socket) {
+      var self2 = this;
+      TunnelingAgent.prototype.createSocket.call(self2, options, function(socket) {
         var hostHeader = options.request.getHeader("host");
-        var tlsOptions = mergeOptions({}, self.options, {
+        var tlsOptions = mergeOptions({}, self2.options, {
           socket,
           servername: hostHeader ? hostHeader.replace(/:.*$/, "") : options.host
         });
         var secureSocket = tls.connect(0, tlsOptions);
-        self.sockets[self.sockets.indexOf(socket)] = secureSocket;
+        self2.sockets[self2.sockets.indexOf(socket)] = secureSocket;
         cb(secureSocket);
       });
     }
@@ -9608,11 +9608,11 @@ var require_readable = __commonJS({
         });
       }
     };
-    function isLocked(self) {
-      return self[kBody] && self[kBody].locked === true || self[kConsume];
+    function isLocked(self2) {
+      return self2[kBody] && self2[kBody].locked === true || self2[kConsume];
     }
-    function isUnusable(self) {
-      return util.isDisturbed(self) || isLocked(self);
+    function isUnusable(self2) {
+      return util.isDisturbed(self2) || isLocked(self2);
     }
     async function consume(stream, type) {
       assert(!stream[kConsume]);
@@ -9999,42 +9999,42 @@ var require_abort_signal = __commonJS({
     var { RequestAbortedError } = require_errors();
     var kListener = /* @__PURE__ */ Symbol("kListener");
     var kSignal = /* @__PURE__ */ Symbol("kSignal");
-    function abort2(self) {
-      if (self.abort) {
-        self.abort(self[kSignal]?.reason);
+    function abort2(self2) {
+      if (self2.abort) {
+        self2.abort(self2[kSignal]?.reason);
       } else {
-        self.reason = self[kSignal]?.reason ?? new RequestAbortedError();
+        self2.reason = self2[kSignal]?.reason ?? new RequestAbortedError();
       }
-      removeSignal(self);
+      removeSignal(self2);
     }
-    function addSignal(self, signal) {
-      self.reason = null;
-      self[kSignal] = null;
-      self[kListener] = null;
+    function addSignal(self2, signal) {
+      self2.reason = null;
+      self2[kSignal] = null;
+      self2[kListener] = null;
       if (!signal) {
         return;
       }
       if (signal.aborted) {
-        abort2(self);
+        abort2(self2);
         return;
       }
-      self[kSignal] = signal;
-      self[kListener] = () => {
-        abort2(self);
+      self2[kSignal] = signal;
+      self2[kListener] = () => {
+        abort2(self2);
       };
-      addAbortListener(self[kSignal], self[kListener]);
+      addAbortListener(self2[kSignal], self2[kListener]);
     }
-    function removeSignal(self) {
-      if (!self[kSignal]) {
+    function removeSignal(self2) {
+      if (!self2[kSignal]) {
         return;
       }
-      if ("removeEventListener" in self[kSignal]) {
-        self[kSignal].removeEventListener("abort", self[kListener]);
+      if ("removeEventListener" in self2[kSignal]) {
+        self2[kSignal].removeEventListener("abort", self2[kListener]);
       } else {
-        self[kSignal].removeListener("abort", self[kListener]);
+        self2[kSignal].removeListener("abort", self2[kListener]);
       }
-      self[kSignal] = null;
-      self[kListener] = null;
+      self2[kSignal] = null;
+      self2[kListener] = null;
     }
     module2.exports = {
       addSignal,
@@ -29182,6 +29182,3086 @@ var init_dist = __esm({
   }
 });
 
+// node_modules/.pnpm/@pgsql+types@18.0.0/node_modules/@pgsql/types/types.js
+var require_types = __commonJS({
+  "node_modules/.pnpm/@pgsql+types@18.0.0/node_modules/@pgsql/types/types.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+  }
+});
+
+// node_modules/.pnpm/@pgsql+types@18.0.0/node_modules/@pgsql/types/enums.js
+var require_enums = __commonJS({
+  "node_modules/.pnpm/@pgsql+types@18.0.0/node_modules/@pgsql/types/enums.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+  }
+});
+
+// node_modules/.pnpm/@pgsql+types@18.0.0/node_modules/@pgsql/types/index.js
+var require_types2 = __commonJS({
+  "node_modules/.pnpm/@pgsql+types@18.0.0/node_modules/@pgsql/types/index.js"(exports) {
+    "use strict";
+    var __createBinding = exports && exports.__createBinding || (Object.create ? (function(o5, m7, k4, k22) {
+      if (k22 === void 0) k22 = k4;
+      var desc = Object.getOwnPropertyDescriptor(m7, k4);
+      if (!desc || ("get" in desc ? !m7.__esModule : desc.writable || desc.configurable)) {
+        desc = { enumerable: true, get: function() {
+          return m7[k4];
+        } };
+      }
+      Object.defineProperty(o5, k22, desc);
+    }) : (function(o5, m7, k4, k22) {
+      if (k22 === void 0) k22 = k4;
+      o5[k22] = m7[k4];
+    }));
+    var __exportStar = exports && exports.__exportStar || function(m7, exports2) {
+      for (var p5 in m7) if (p5 !== "default" && !Object.prototype.hasOwnProperty.call(exports2, p5)) __createBinding(exports2, m7, p5);
+    };
+    Object.defineProperty(exports, "__esModule", { value: true });
+    __exportStar(require_types(), exports);
+    __exportStar(require_enums(), exports);
+  }
+});
+
+// node_modules/.pnpm/libpg-query@18.2.4/node_modules/libpg-query/wasm/libpg-query.js
+var require_libpg_query = __commonJS({
+  "node_modules/.pnpm/libpg-query@18.2.4/node_modules/libpg-query/wasm/libpg-query.js"(exports, module2) {
+    var PgQueryModule = (() => {
+      var _scriptName2 = globalThis.document?.currentScript?.src;
+      return async function(moduleArg2 = {}) {
+        var Module3 = moduleArg2;
+        var ENVIRONMENT_IS_WEB2 = !!globalThis.window;
+        var ENVIRONMENT_IS_WORKER2 = !!globalThis.WorkerGlobalScope;
+        var ENVIRONMENT_IS_NODE2 = globalThis.process?.versions?.node && globalThis.process?.type != "renderer";
+        if (ENVIRONMENT_IS_NODE2 && typeof __dirname == "undefined") ENVIRONMENT_IS_NODE2 = false;
+        if (ENVIRONMENT_IS_WORKER2 && !globalThis.self?.location) ENVIRONMENT_IS_WORKER2 = false;
+        var programArgs2 = [];
+        var thisProgram2 = "./this.program";
+        var quit_2 = (status, toThrow) => {
+          throw toThrow;
+        };
+        if (typeof __filename != "undefined") {
+          _scriptName2 = __filename;
+        } else if (ENVIRONMENT_IS_WORKER2) {
+          _scriptName2 = self.location.href;
+        }
+        var scriptDirectory2 = "";
+        function locateFile2(path2) {
+          if (Module3["locateFile"]) {
+            return Module3["locateFile"](path2, scriptDirectory2);
+          }
+          return scriptDirectory2 + path2;
+        }
+        var readAsync2, readBinary2;
+        if (ENVIRONMENT_IS_NODE2) {
+          var fs4 = __require("node:fs");
+          scriptDirectory2 = __dirname + "/";
+          readBinary2 = (filename) => {
+            filename = isFileURI2(filename) ? new URL(filename) : filename;
+            var ret = fs4.readFileSync(filename);
+            return ret;
+          };
+          readAsync2 = async (filename, binary2 = true) => {
+            filename = isFileURI2(filename) ? new URL(filename) : filename;
+            var ret = fs4.readFileSync(filename, binary2 ? void 0 : "utf8");
+            return ret;
+          };
+          if (process.argv.length > 1) {
+            thisProgram2 = process.argv[1].replace(/\\/g, "/");
+          }
+          programArgs2 = process.argv.slice(2);
+          quit_2 = (status, toThrow) => {
+            process.exitCode = status;
+            throw toThrow;
+          };
+        } else if (ENVIRONMENT_IS_WEB2 || ENVIRONMENT_IS_WORKER2) {
+          try {
+            scriptDirectory2 = new URL(".", _scriptName2).href;
+          } catch {
+          }
+          {
+            if (ENVIRONMENT_IS_WORKER2) {
+              readBinary2 = (url) => {
+                var xhr = new XMLHttpRequest();
+                xhr.open("GET", url, false);
+                xhr.responseType = "arraybuffer";
+                xhr.send(null);
+                return new Uint8Array(xhr.response);
+              };
+            }
+            readAsync2 = async (url) => {
+              var response = await fetch(url, { credentials: "same-origin" });
+              if (response.ok) {
+                return response.arrayBuffer();
+              }
+              throw new Error(response.status + " : " + response.url);
+            };
+          }
+        } else {
+        }
+        var out2 = console.log.bind(console);
+        var err2 = console.error.bind(console);
+        var wasmBinary2;
+        var ABORT2 = false;
+        var EXITSTATUS2;
+        var isFileURI2 = (filename) => filename.startsWith("file://");
+        class EmscriptenEH2 {
+        }
+        class EmscriptenSjLj2 extends EmscriptenEH2 {
+        }
+        var runtimeInitialized2 = false;
+        function getMemoryBuffer2() {
+          return wasmMemory2.buffer;
+        }
+        function updateMemoryViews2() {
+          if (HEAP82?.buffer?.resizable) return;
+          var b4 = getMemoryBuffer2();
+          HEAP82 = new Int8Array(b4);
+          HEAP162 = new Int16Array(b4);
+          Module3["HEAPU8"] = HEAPU82 = new Uint8Array(b4);
+          HEAPU162 = new Uint16Array(b4);
+          HEAP322 = new Int32Array(b4);
+          Module3["HEAPU32"] = HEAPU322 = new Uint32Array(b4);
+          HEAPF322 = new Float32Array(b4);
+          HEAPF642 = new Float64Array(b4);
+          HEAP642 = new BigInt64Array(b4);
+          HEAPU642 = new BigUint64Array(b4);
+        }
+        function preRun2() {
+          var preRun3 = Module3["preRun"];
+          if (preRun3) {
+            if (typeof preRun3 == "function") preRun3 = [preRun3];
+            onPreRuns2.push(...preRun3);
+          }
+          callRuntimeCallbacks2(onPreRuns2);
+        }
+        function initRuntime2() {
+          runtimeInitialized2 = true;
+          if (!Module3["noFSInit"] && !FS2.initialized) FS2.init();
+          TTY2.init();
+          wasmExports2["A"]();
+          FS2.ignorePermissions = false;
+        }
+        function postRun2() {
+          var postRun3 = Module3["postRun"];
+          if (postRun3) {
+            if (typeof postRun3 == "function") postRun3 = [postRun3];
+            onPostRuns2.push(...postRun3);
+          }
+          callRuntimeCallbacks2(onPostRuns2);
+        }
+        function abort2(what) {
+          Module3["onAbort"]?.(what);
+          what = `Aborted(${what})`;
+          err2(what);
+          ABORT2 = true;
+          what += ". Build with -sASSERTIONS for more info.";
+          var e = new WebAssembly.RuntimeError(what);
+          throw e;
+        }
+        var wasmBinaryFile2;
+        function findWasmBinary2() {
+          return locateFile2("libpg-query.wasm");
+        }
+        function getBinarySync2(file) {
+          if (readBinary2) {
+            return readBinary2(file);
+          }
+          throw "both async and sync fetching of the wasm failed";
+        }
+        async function getWasmBinary2(binaryFile) {
+          if (!wasmBinary2) {
+            try {
+              var response = await readAsync2(binaryFile);
+              return new Uint8Array(response);
+            } catch {
+            }
+          }
+          return getBinarySync2(binaryFile);
+        }
+        async function instantiateArrayBuffer2(binaryFile, imports) {
+          try {
+            var binary2 = await getWasmBinary2(binaryFile);
+            var instance3 = await WebAssembly.instantiate(binary2, imports);
+            return instance3;
+          } catch (reason) {
+            err2(`failed to asynchronously prepare wasm: ${reason}`);
+            abort2(reason);
+          }
+        }
+        async function instantiateAsync2(binary2, binaryFile, imports) {
+          if (!binary2 && !ENVIRONMENT_IS_NODE2) {
+            try {
+              var response = fetch(binaryFile, { credentials: "same-origin" });
+              var instantiationResult = await WebAssembly.instantiateStreaming(response, imports);
+              return instantiationResult;
+            } catch (reason) {
+              err2(`wasm streaming compile failed: ${reason}`);
+              err2("falling back to ArrayBuffer instantiation");
+            }
+          }
+          return instantiateArrayBuffer2(binaryFile, imports);
+        }
+        function getWasmImports2() {
+          var imports = { a: wasmImports2 };
+          return imports;
+        }
+        async function createWasm2() {
+          function receiveInstance(instance3) {
+            wasmExports2 = instance3.exports;
+            assignWasmExports2(wasmExports2);
+            updateMemoryViews2();
+            return wasmExports2;
+          }
+          function receiveInstantiationResult(result2) {
+            return receiveInstance(result2["instance"]);
+          }
+          var info3 = getWasmImports2();
+          var instantiateWasm = Module3["instantiateWasm"];
+          if (instantiateWasm) {
+            return new Promise((resolve2) => {
+              instantiateWasm(info3, (inst) => resolve2(receiveInstance(inst)));
+            });
+          }
+          wasmBinaryFile2 ??= findWasmBinary2();
+          var result = await instantiateAsync2(wasmBinary2, wasmBinaryFile2, info3);
+          var exports2 = receiveInstantiationResult(result);
+          return exports2;
+        }
+        class ExitStatus2 {
+          name = "ExitStatus";
+          constructor(status) {
+            this.message = `Program terminated with exit(${status})`;
+            this.status = status;
+          }
+        }
+        var HEAP162;
+        var HEAP322;
+        var HEAP642;
+        var HEAP82;
+        var HEAPF322;
+        var HEAPF642;
+        var HEAPU162;
+        var HEAPU322;
+        var HEAPU642;
+        var HEAPU82;
+        var callRuntimeCallbacks2 = (callbacks) => {
+          while (callbacks.length > 0) {
+            callbacks.shift()(Module3);
+          }
+        };
+        var onPostRuns2 = [];
+        var onPreRuns2 = [];
+        function getValue2(ptr, type = "i8") {
+          if (type.endsWith("*")) type = "*";
+          switch (type) {
+            case "i1":
+              return HEAP82[ptr];
+            case "i8":
+              return HEAP82[ptr];
+            case "i16":
+              return HEAP162[ptr >> 1];
+            case "i32":
+              return HEAP322[ptr >> 2];
+            case "i64":
+              return HEAP642[ptr >> 3];
+            case "float":
+              return HEAPF322[ptr >> 2];
+            case "double":
+              return HEAPF642[ptr >> 3];
+            case "*":
+              return HEAPU322[ptr >> 2];
+            default:
+              abort2(`invalid type for getValue: ${type}`);
+          }
+        }
+        var noExitRuntime2 = true;
+        var stackRestore2 = (val) => __emscripten_stack_restore2(val);
+        var stackSave2 = () => _emscripten_stack_get_current2();
+        var UTF8Decoder2 = globalThis.TextDecoder && new TextDecoder();
+        var findStringEnd2 = (heapOrArray, idx, maxBytesToRead, ignoreNul) => {
+          var maxIdx = idx + maxBytesToRead;
+          if (ignoreNul) return maxIdx;
+          while (heapOrArray[idx] && !(idx >= maxIdx)) ++idx;
+          return idx;
+        };
+        var UTF8ArrayToString2 = (heapOrArray, idx = 0, maxBytesToRead, ignoreNul) => {
+          var endPtr = findStringEnd2(heapOrArray, idx, maxBytesToRead, ignoreNul);
+          if (endPtr - idx > 16 && heapOrArray.buffer && UTF8Decoder2) {
+            return UTF8Decoder2.decode(heapOrArray.subarray(idx, endPtr));
+          }
+          var str = "";
+          while (idx < endPtr) {
+            var u0 = heapOrArray[idx++];
+            if (!(u0 & 128)) {
+              str += String.fromCharCode(u0);
+              continue;
+            }
+            var u1 = heapOrArray[idx++] & 63;
+            if ((u0 & 224) == 192) {
+              str += String.fromCharCode((u0 & 31) << 6 | u1);
+              continue;
+            }
+            var u22 = heapOrArray[idx++] & 63;
+            if ((u0 & 240) == 224) {
+              u0 = (u0 & 15) << 12 | u1 << 6 | u22;
+            } else {
+              u0 = (u0 & 7) << 18 | u1 << 12 | u22 << 6 | heapOrArray[idx++] & 63;
+            }
+            if (u0 < 65536) {
+              str += String.fromCharCode(u0);
+            } else {
+              var ch = u0 - 65536;
+              str += String.fromCharCode(55296 | ch >> 10, 56320 | ch & 1023);
+            }
+          }
+          return str;
+        };
+        var UTF8ToString2 = (ptr, maxBytesToRead, ignoreNul) => ptr ? UTF8ArrayToString2(HEAPU82, ptr, maxBytesToRead, ignoreNul) : "";
+        var ___assert_fail2 = (condition, filename, line, func2) => abort2(`Assertion failed: ${UTF8ToString2(condition)}, at: ` + [filename ? UTF8ToString2(filename) : "unknown filename", line, func2 ? UTF8ToString2(func2) : "unknown function"]);
+        var __abort_js2 = () => abort2("");
+        var runtimeKeepaliveCounter2 = 0;
+        var __emscripten_runtime_keepalive_clear2 = () => {
+          noExitRuntime2 = false;
+          runtimeKeepaliveCounter2 = 0;
+        };
+        var __emscripten_throw_longjmp2 = () => {
+          throw new EmscriptenSjLj2();
+        };
+        var timers2 = {};
+        var handleException2 = (e) => {
+          if (e instanceof ExitStatus2 || e == "unwind") {
+            return EXITSTATUS2;
+          }
+          quit_2(1, e);
+        };
+        var keepRuntimeAlive2 = () => noExitRuntime2 || runtimeKeepaliveCounter2 > 0;
+        var _proc_exit2 = (code) => {
+          EXITSTATUS2 = code;
+          if (!keepRuntimeAlive2()) {
+            Module3["onExit"]?.(code);
+            ABORT2 = true;
+          }
+          quit_2(code, new ExitStatus2(code));
+        };
+        var exitJS2 = (status, implicit) => {
+          EXITSTATUS2 = status;
+          _proc_exit2(status);
+        };
+        var _exit2 = exitJS2;
+        var maybeExit2 = () => {
+          if (!keepRuntimeAlive2()) {
+            try {
+              _exit2(EXITSTATUS2);
+            } catch (e) {
+              handleException2(e);
+            }
+          }
+        };
+        var callUserCallback2 = (func2) => {
+          if (ABORT2) {
+            return;
+          }
+          try {
+            return func2();
+          } catch (e) {
+            handleException2(e);
+          } finally {
+            maybeExit2();
+          }
+        };
+        var _emscripten_get_now2 = () => performance.now();
+        var __setitimer_js2 = (which2, timeout_ms) => {
+          if (timers2[which2]) {
+            clearTimeout(timers2[which2].id);
+            delete timers2[which2];
+          }
+          if (!timeout_ms) return 0;
+          var id = setTimeout(() => {
+            delete timers2[which2];
+            callUserCallback2(() => __emscripten_timeout2(which2, _emscripten_get_now2()));
+          }, timeout_ms);
+          timers2[which2] = { id, timeout_ms };
+          return 0;
+        };
+        var getHeapMax2 = () => 1073741824;
+        var alignMemory2 = (size, alignment) => Math.ceil(size / alignment) * alignment;
+        var growMemory2 = (size) => {
+          var oldHeapSize = wasmMemory2.buffer.byteLength;
+          var pages = (size - oldHeapSize + 65535) / 65536 | 0;
+          try {
+            wasmMemory2.grow(pages);
+            updateMemoryViews2();
+            return 1;
+          } catch (e) {
+          }
+        };
+        var _emscripten_resize_heap2 = (requestedSize) => {
+          var oldSize = HEAPU82.length;
+          requestedSize >>>= 0;
+          var maxHeapSize = getHeapMax2();
+          if (requestedSize > maxHeapSize) {
+            return false;
+          }
+          for (var cutDown = 1; cutDown <= 4; cutDown *= 2) {
+            var overGrownHeapSize = oldSize * (1 + 0.2 / cutDown);
+            overGrownHeapSize = Math.min(overGrownHeapSize, requestedSize + 100663296);
+            var newSize = Math.min(maxHeapSize, alignMemory2(Math.max(requestedSize, overGrownHeapSize), 65536));
+            var replacement = growMemory2(newSize);
+            if (replacement) {
+              return true;
+            }
+          }
+          return false;
+        };
+        var PATH2 = { isAbs: (path2) => path2.charAt(0) === "/", splitPath: (filename) => {
+          var splitPathRe = /^(\/?|)([\s\S]*?)((?:\.{1,2}|[^\/]+?|)(\.[^.\/]*|))(?:[\/]*)$/;
+          return splitPathRe.exec(filename).slice(1);
+        }, normalizeArray: (parts, allowAboveRoot) => {
+          var up = 0;
+          for (var i2 = parts.length - 1; i2 >= 0; i2--) {
+            var last = parts[i2];
+            if (last === ".") {
+              parts.splice(i2, 1);
+            } else if (last === "..") {
+              parts.splice(i2, 1);
+              up++;
+            } else if (up) {
+              parts.splice(i2, 1);
+              up--;
+            }
+          }
+          if (allowAboveRoot) {
+            for (; up; up--) {
+              parts.unshift("..");
+            }
+          }
+          return parts;
+        }, normalize: (path2) => {
+          var isAbsolute = PATH2.isAbs(path2), trailingSlash = path2.slice(-1) === "/";
+          path2 = PATH2.normalizeArray(path2.split("/").filter((p5) => !!p5), !isAbsolute).join("/");
+          if (!path2 && !isAbsolute) {
+            path2 = ".";
+          }
+          if (path2 && trailingSlash) {
+            path2 += "/";
+          }
+          return (isAbsolute ? "/" : "") + path2;
+        }, dirname: (path2) => {
+          var result = PATH2.splitPath(path2), root = result[0], dir = result[1];
+          if (!root && !dir) {
+            return ".";
+          }
+          if (dir) {
+            dir = dir.slice(0, -1);
+          }
+          return root + dir;
+        }, basename: (path2) => path2 && path2.match(/([^\/]+|\/)\/*$/)[1], join: (...paths) => PATH2.normalize(paths.join("/")), join2: (l2, r3) => PATH2.normalize(l2 + "/" + r3) };
+        var initRandomFill2 = () => {
+          if (ENVIRONMENT_IS_NODE2) {
+            var nodeCrypto = __require("node:crypto");
+            return (view) => (nodeCrypto.randomFillSync(view), 0);
+          }
+          return (view) => (crypto.getRandomValues(view), 0);
+        };
+        var randomFill2 = (view) => (randomFill2 = initRandomFill2())(view);
+        var PATH_FS2 = { resolve: (...args2) => {
+          var resolvedPath = "", resolvedAbsolute = false;
+          for (var i2 = args2.length - 1; i2 >= -1 && !resolvedAbsolute; i2--) {
+            var path2 = i2 >= 0 ? args2[i2] : FS2.cwd();
+            if (typeof path2 != "string") {
+              throw new TypeError("Arguments to path.resolve must be strings");
+            } else if (!path2) {
+              return "";
+            }
+            resolvedPath = path2 + "/" + resolvedPath;
+            resolvedAbsolute = PATH2.isAbs(path2);
+          }
+          resolvedPath = PATH2.normalizeArray(resolvedPath.split("/").filter((p5) => !!p5), !resolvedAbsolute).join("/");
+          return (resolvedAbsolute ? "/" : "") + resolvedPath || ".";
+        }, relative: (from, to) => {
+          from = PATH_FS2.resolve(from).slice(1);
+          to = PATH_FS2.resolve(to).slice(1);
+          function trim(arr) {
+            var start2 = 0;
+            for (; start2 < arr.length; start2++) {
+              if (arr[start2] !== "") break;
+            }
+            var end = arr.length - 1;
+            for (; end >= 0; end--) {
+              if (arr[end] !== "") break;
+            }
+            if (start2 > end) return [];
+            return arr.slice(start2, end - start2 + 1);
+          }
+          var fromParts = trim(from.split("/"));
+          var toParts = trim(to.split("/"));
+          var length = Math.min(fromParts.length, toParts.length);
+          var samePartsLength = length;
+          for (var i2 = 0; i2 < length; i2++) {
+            if (fromParts[i2] !== toParts[i2]) {
+              samePartsLength = i2;
+              break;
+            }
+          }
+          var outputParts = [];
+          for (var i2 = samePartsLength; i2 < fromParts.length; i2++) {
+            outputParts.push("..");
+          }
+          outputParts = outputParts.concat(toParts.slice(samePartsLength));
+          return outputParts.join("/");
+        } };
+        var FS_stdin_getChar_buffer2 = [];
+        var lengthBytesUTF82 = (str) => {
+          var len = 0;
+          for (var i2 = 0; i2 < str.length; ++i2) {
+            var c4 = str.charCodeAt(i2);
+            if (c4 <= 127) {
+              len++;
+            } else if (c4 <= 2047) {
+              len += 2;
+            } else if (c4 >= 55296 && c4 <= 57343) {
+              len += 4;
+              ++i2;
+            } else {
+              len += 3;
+            }
+          }
+          return len;
+        };
+        var stringToUTF8Array2 = (str, heap2, outIdx, maxBytesToWrite) => {
+          if (!(maxBytesToWrite > 0)) return 0;
+          var startIdx = outIdx;
+          var endIdx = outIdx + maxBytesToWrite - 1;
+          for (var i2 = 0; i2 < str.length; ++i2) {
+            var u3 = str.codePointAt(i2);
+            if (u3 <= 127) {
+              if (outIdx >= endIdx) break;
+              heap2[outIdx++] = u3;
+            } else if (u3 <= 2047) {
+              if (outIdx + 1 >= endIdx) break;
+              heap2[outIdx++] = 192 | u3 >> 6;
+              heap2[outIdx++] = 128 | u3 & 63;
+            } else if (u3 <= 65535) {
+              if (outIdx + 2 >= endIdx) break;
+              heap2[outIdx++] = 224 | u3 >> 12;
+              heap2[outIdx++] = 128 | u3 >> 6 & 63;
+              heap2[outIdx++] = 128 | u3 & 63;
+            } else {
+              if (outIdx + 3 >= endIdx) break;
+              heap2[outIdx++] = 240 | u3 >> 18;
+              heap2[outIdx++] = 128 | u3 >> 12 & 63;
+              heap2[outIdx++] = 128 | u3 >> 6 & 63;
+              heap2[outIdx++] = 128 | u3 & 63;
+              i2++;
+            }
+          }
+          heap2[outIdx] = 0;
+          return outIdx - startIdx;
+        };
+        var intArrayFromString2 = (stringy, dontAddNull, length) => {
+          var len = length > 0 ? length : lengthBytesUTF82(stringy) + 1;
+          var u8array = new Array(len);
+          var numBytesWritten = stringToUTF8Array2(stringy, u8array, 0, u8array.length);
+          if (dontAddNull) u8array.length = numBytesWritten;
+          return u8array;
+        };
+        var FS_stdin_getChar2 = () => {
+          if (!FS_stdin_getChar_buffer2.length) {
+            var result = null;
+            if (ENVIRONMENT_IS_NODE2) {
+              var BUFSIZE = 256;
+              var buf = Buffer.alloc(BUFSIZE);
+              var bytesRead = 0;
+              var fd = process.stdin.fd;
+              try {
+                bytesRead = fs4.readSync(fd, buf, 0, BUFSIZE);
+              } catch (e) {
+                if (e.toString().includes("EOF")) bytesRead = 0;
+                else throw e;
+              }
+              if (bytesRead > 0) {
+                result = buf.slice(0, bytesRead).toString("utf-8");
+              }
+            } else if (globalThis.window?.prompt) {
+              result = window.prompt("Input: ");
+              if (result !== null) {
+                result += "\n";
+              }
+            } else {
+            }
+            if (!result) {
+              return null;
+            }
+            FS_stdin_getChar_buffer2 = intArrayFromString2(result, true);
+          }
+          return FS_stdin_getChar_buffer2.shift();
+        };
+        var TTY2 = { ttys: [], init() {
+        }, shutdown() {
+        }, register(dev, ops) {
+          TTY2.ttys[dev] = { input: [], output: [], ops };
+          FS2.registerDevice(dev, TTY2.stream_ops);
+        }, stream_ops: { open(stream) {
+          var tty = TTY2.ttys[stream.node.rdev];
+          if (!tty) {
+            throw new FS2.ErrnoError(43);
+          }
+          stream.tty = tty;
+          stream.seekable = false;
+        }, close(stream) {
+          stream.tty.ops.fsync(stream.tty);
+        }, fsync(stream) {
+          stream.tty.ops.fsync(stream.tty);
+        }, read(stream, buffer, offset, length, pos) {
+          if (!stream.tty || !stream.tty.ops.get_char) {
+            throw new FS2.ErrnoError(60);
+          }
+          var bytesRead = 0;
+          for (var i2 = 0; i2 < length; i2++) {
+            var result;
+            try {
+              result = stream.tty.ops.get_char(stream.tty);
+            } catch (e) {
+              throw new FS2.ErrnoError(29);
+            }
+            if (result === void 0 && bytesRead === 0) {
+              throw new FS2.ErrnoError(6);
+            }
+            if (result === null || result === void 0) break;
+            bytesRead++;
+            buffer[offset + i2] = result;
+          }
+          if (bytesRead) {
+            stream.node.atime = Date.now();
+          }
+          return bytesRead;
+        }, write(stream, buffer, offset, length, pos) {
+          if (!stream.tty || !stream.tty.ops.put_char) {
+            throw new FS2.ErrnoError(60);
+          }
+          try {
+            for (var i2 = 0; i2 < length; i2++) {
+              stream.tty.ops.put_char(stream.tty, buffer[offset + i2]);
+            }
+          } catch (e) {
+            throw new FS2.ErrnoError(29);
+          }
+          if (length) {
+            stream.node.mtime = stream.node.ctime = Date.now();
+          }
+          return i2;
+        } }, default_tty_ops: { get_char(tty) {
+          return FS_stdin_getChar2();
+        }, put_char(tty, val) {
+          if (val === null || val === 10) {
+            out2(UTF8ArrayToString2(tty.output));
+            tty.output = [];
+          } else {
+            if (val != 0) tty.output.push(val);
+          }
+        }, fsync(tty) {
+          if (tty.output?.length > 0) {
+            out2(UTF8ArrayToString2(tty.output));
+            tty.output = [];
+          }
+        }, ioctl_tcgets(tty) {
+          return { c_iflag: 25856, c_oflag: 5, c_cflag: 191, c_lflag: 35387, c_cc: [3, 28, 127, 21, 4, 0, 1, 0, 17, 19, 26, 0, 18, 15, 23, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+        }, ioctl_tcsets(tty, optional_actions, data) {
+          return 0;
+        }, ioctl_tiocgwinsz(tty) {
+          return [24, 80];
+        } }, default_tty1_ops: { put_char(tty, val) {
+          if (val === null || val === 10) {
+            err2(UTF8ArrayToString2(tty.output));
+            tty.output = [];
+          } else {
+            if (val != 0) tty.output.push(val);
+          }
+        }, fsync(tty) {
+          if (tty.output?.length > 0) {
+            err2(UTF8ArrayToString2(tty.output));
+            tty.output = [];
+          }
+        } } };
+        var mmapAlloc2 = (size) => {
+          abort2();
+        };
+        var MEMFS2 = { ops_table: null, mount(mount) {
+          return MEMFS2.createNode(null, "/", 16895, 0);
+        }, createNode(parent, name2, mode, dev) {
+          if (FS2.isBlkdev(mode) || FS2.isFIFO(mode)) {
+            throw new FS2.ErrnoError(63);
+          }
+          MEMFS2.ops_table ||= { dir: { node: { getattr: MEMFS2.node_ops.getattr, setattr: MEMFS2.node_ops.setattr, lookup: MEMFS2.node_ops.lookup, mknod: MEMFS2.node_ops.mknod, rename: MEMFS2.node_ops.rename, unlink: MEMFS2.node_ops.unlink, rmdir: MEMFS2.node_ops.rmdir, readdir: MEMFS2.node_ops.readdir, symlink: MEMFS2.node_ops.symlink }, stream: { llseek: MEMFS2.stream_ops.llseek } }, file: { node: { getattr: MEMFS2.node_ops.getattr, setattr: MEMFS2.node_ops.setattr }, stream: { llseek: MEMFS2.stream_ops.llseek, read: MEMFS2.stream_ops.read, write: MEMFS2.stream_ops.write, mmap: MEMFS2.stream_ops.mmap, msync: MEMFS2.stream_ops.msync } }, link: { node: { getattr: MEMFS2.node_ops.getattr, setattr: MEMFS2.node_ops.setattr, readlink: MEMFS2.node_ops.readlink }, stream: {} }, chrdev: { node: { getattr: MEMFS2.node_ops.getattr, setattr: MEMFS2.node_ops.setattr }, stream: FS2.chrdev_stream_ops } };
+          var node = FS2.createNode(parent, name2, mode, dev);
+          if (FS2.isDir(node.mode)) {
+            node.node_ops = MEMFS2.ops_table.dir.node;
+            node.stream_ops = MEMFS2.ops_table.dir.stream;
+            node.contents = {};
+          } else if (FS2.isFile(node.mode)) {
+            node.node_ops = MEMFS2.ops_table.file.node;
+            node.stream_ops = MEMFS2.ops_table.file.stream;
+            node.usedBytes = 0;
+            node.contents = MEMFS2.emptyFileContents ??= new Uint8Array(0);
+          } else if (FS2.isLink(node.mode)) {
+            node.node_ops = MEMFS2.ops_table.link.node;
+            node.stream_ops = MEMFS2.ops_table.link.stream;
+          } else if (FS2.isChrdev(node.mode)) {
+            node.node_ops = MEMFS2.ops_table.chrdev.node;
+            node.stream_ops = MEMFS2.ops_table.chrdev.stream;
+          }
+          node.atime = node.mtime = node.ctime = Date.now();
+          if (parent) {
+            parent.contents[name2] = node;
+            parent.atime = parent.mtime = parent.ctime = node.atime;
+          }
+          return node;
+        }, getFileDataAsTypedArray(node) {
+          return node.contents.subarray(0, node.usedBytes);
+        }, expandFileStorage(node, newCapacity) {
+          var prevCapacity = node.contents.length;
+          if (prevCapacity >= newCapacity) return;
+          var CAPACITY_DOUBLING_MAX = 1024 * 1024;
+          newCapacity = Math.max(newCapacity, prevCapacity * (prevCapacity < CAPACITY_DOUBLING_MAX ? 2 : 1.125) >>> 0);
+          if (prevCapacity) newCapacity = Math.max(newCapacity, 256);
+          var oldContents = MEMFS2.getFileDataAsTypedArray(node);
+          node.contents = new Uint8Array(newCapacity);
+          node.contents.set(oldContents);
+        }, resizeFileStorage(node, newSize) {
+          if (node.usedBytes == newSize) return;
+          var oldContents = node.contents;
+          node.contents = new Uint8Array(newSize);
+          node.contents.set(oldContents.subarray(0, Math.min(newSize, node.usedBytes)));
+          node.usedBytes = newSize;
+        }, node_ops: { getattr(node) {
+          var attr = {};
+          attr.dev = FS2.isChrdev(node.mode) ? node.id : 1;
+          attr.ino = node.id;
+          attr.mode = node.mode;
+          attr.nlink = 1;
+          attr.uid = 0;
+          attr.gid = 0;
+          attr.rdev = node.rdev;
+          if (FS2.isDir(node.mode)) {
+            attr.size = 4096;
+          } else if (FS2.isFile(node.mode)) {
+            attr.size = node.usedBytes;
+          } else if (FS2.isLink(node.mode)) {
+            attr.size = node.link.length;
+          } else {
+            attr.size = 0;
+          }
+          attr.atime = new Date(node.atime);
+          attr.mtime = new Date(node.mtime);
+          attr.ctime = new Date(node.ctime);
+          attr.blksize = 4096;
+          attr.blocks = Math.ceil(attr.size / attr.blksize);
+          return attr;
+        }, setattr(node, attr) {
+          for (const key of ["mode", "atime", "mtime", "ctime"]) {
+            if (attr[key] != null) {
+              node[key] = attr[key];
+            }
+          }
+          if (attr.size !== void 0) {
+            MEMFS2.resizeFileStorage(node, attr.size);
+          }
+        }, lookup(parent, name2) {
+          if (!MEMFS2.doesNotExistError) {
+            MEMFS2.doesNotExistError = new FS2.ErrnoError(44);
+            MEMFS2.doesNotExistError.stack = "<generic error, no stack>";
+          }
+          throw MEMFS2.doesNotExistError;
+        }, mknod(parent, name2, mode, dev) {
+          return MEMFS2.createNode(parent, name2, mode, dev);
+        }, rename(old_node, new_dir, new_name) {
+          var new_node;
+          try {
+            new_node = FS2.lookupNode(new_dir, new_name);
+          } catch (e) {
+          }
+          if (new_node) {
+            if (FS2.isDir(old_node.mode)) {
+              for (var i2 in new_node.contents) {
+                throw new FS2.ErrnoError(55);
+              }
+            }
+            FS2.hashRemoveNode(new_node);
+          }
+          delete old_node.parent.contents[old_node.name];
+          new_dir.contents[new_name] = old_node;
+          old_node.name = new_name;
+          new_dir.ctime = new_dir.mtime = old_node.parent.ctime = old_node.parent.mtime = Date.now();
+        }, unlink(parent, name2) {
+          delete parent.contents[name2];
+          parent.ctime = parent.mtime = Date.now();
+        }, rmdir(parent, name2) {
+          var node = FS2.lookupNode(parent, name2);
+          for (var i2 in node.contents) {
+            throw new FS2.ErrnoError(55);
+          }
+          delete parent.contents[name2];
+          parent.ctime = parent.mtime = Date.now();
+        }, readdir(node) {
+          return [".", "..", ...Object.keys(node.contents)];
+        }, symlink(parent, newname, oldpath) {
+          var node = MEMFS2.createNode(parent, newname, 511 | 40960, 0);
+          node.link = oldpath;
+          return node;
+        }, readlink(node) {
+          if (!FS2.isLink(node.mode)) {
+            throw new FS2.ErrnoError(28);
+          }
+          return node.link;
+        } }, stream_ops: { read(stream, buffer, offset, length, position) {
+          var contents = stream.node.contents;
+          if (position >= stream.node.usedBytes) return 0;
+          var size = Math.min(stream.node.usedBytes - position, length);
+          buffer.set(contents.subarray(position, position + size), offset);
+          return size;
+        }, write(stream, buffer, offset, length, position, canOwn) {
+          if (buffer.buffer === HEAP82.buffer) {
+            canOwn = false;
+          }
+          if (!length) return 0;
+          var node = stream.node;
+          node.mtime = node.ctime = Date.now();
+          if (canOwn) {
+            node.contents = buffer.subarray(offset, offset + length);
+            node.usedBytes = length;
+          } else if (node.usedBytes === 0 && position === 0) {
+            node.contents = buffer.slice(offset, offset + length);
+            node.usedBytes = length;
+          } else {
+            MEMFS2.expandFileStorage(node, position + length);
+            node.contents.set(buffer.subarray(offset, offset + length), position);
+            node.usedBytes = Math.max(node.usedBytes, position + length);
+          }
+          return length;
+        }, llseek(stream, offset, whence) {
+          var position = offset;
+          if (whence === 1) {
+            position += stream.position;
+          } else if (whence === 2) {
+            if (FS2.isFile(stream.node.mode)) {
+              position += stream.node.usedBytes;
+            }
+          }
+          if (position < 0) {
+            throw new FS2.ErrnoError(28);
+          }
+          return position;
+        }, mmap(stream, length, position, prot, flags2) {
+          if (!FS2.isFile(stream.node.mode)) {
+            throw new FS2.ErrnoError(43);
+          }
+          var ptr;
+          var allocated;
+          var contents = stream.node.contents;
+          if (!(flags2 & 2) && contents.buffer === HEAP82.buffer) {
+            allocated = false;
+            ptr = contents.byteOffset;
+          } else {
+            allocated = true;
+            ptr = mmapAlloc2(length);
+            if (!ptr) {
+              throw new FS2.ErrnoError(48);
+            }
+            if (contents) {
+              if (position > 0 || position + length < contents.length) {
+                if (contents.subarray) {
+                  contents = contents.subarray(position, position + length);
+                } else {
+                  contents = Array.prototype.slice.call(contents, position, position + length);
+                }
+              }
+              HEAP82.set(contents, ptr);
+            }
+          }
+          return { ptr, allocated };
+        }, msync(stream, buffer, offset, length, mmapFlags) {
+          MEMFS2.stream_ops.write(stream, buffer, 0, length, offset, false);
+          return 0;
+        } } };
+        var FS_modeStringToFlags2 = (str) => {
+          if (typeof str != "string") return str;
+          var flagModes = { r: 0, "r+": 2, w: 512 | 64 | 1, "w+": 512 | 64 | 2, a: 1024 | 64 | 1, "a+": 1024 | 64 | 2 };
+          var flags2 = flagModes[str];
+          if (typeof flags2 == "undefined") {
+            throw new Error(`Unknown file open mode: ${str}`);
+          }
+          return flags2;
+        };
+        var FS_fileDataToTypedArray2 = (data) => {
+          if (typeof data == "string") {
+            data = intArrayFromString2(data, true);
+          }
+          if (!data.subarray) {
+            data = new Uint8Array(data);
+          }
+          return data;
+        };
+        var FS_getMode2 = (canRead, canWrite) => {
+          var mode = 0;
+          if (canRead) mode |= 292 | 73;
+          if (canWrite) mode |= 146;
+          return mode;
+        };
+        var asyncLoad2 = async (url) => {
+          var arrayBuffer = await readAsync2(url);
+          return new Uint8Array(arrayBuffer);
+        };
+        var FS_createDataFile2 = (...args2) => FS2.createDataFile(...args2);
+        var getUniqueRunDependency2 = (id) => id;
+        var dependenciesPromise2 = null;
+        var resolveRunDependencies2 = async () => dependenciesPromise2;
+        var runDependencies2 = 0;
+        var dependenciesPromiseResolve2 = null;
+        var removeRunDependency2 = (id) => {
+          runDependencies2--;
+          Module3["monitorRunDependencies"]?.(runDependencies2);
+          if (!runDependencies2) {
+            dependenciesPromiseResolve2();
+          }
+        };
+        var addRunDependency2 = (id) => {
+          if (!runDependencies2) {
+            dependenciesPromise2 = new Promise((resolve2) => dependenciesPromiseResolve2 = resolve2);
+          }
+          runDependencies2++;
+          Module3["monitorRunDependencies"]?.(runDependencies2);
+        };
+        var preloadPlugins2 = [];
+        var FS_handledByPreloadPlugin2 = async (byteArray, fullname) => {
+          if (typeof Browser != "undefined") Browser.init();
+          for (var plugin of preloadPlugins2) {
+            if (plugin["canHandle"](fullname)) {
+              return plugin["handle"](byteArray, fullname);
+            }
+          }
+          return byteArray;
+        };
+        var FS_preloadFile2 = async (parent, name2, url, canRead, canWrite, dontCreateFile, canOwn, preFinish) => {
+          var fullname = name2 ? PATH_FS2.resolve(PATH2.join2(parent, name2)) : parent;
+          var dep = getUniqueRunDependency2(`cp ${fullname}`);
+          addRunDependency2(dep);
+          try {
+            var byteArray = url;
+            if (typeof url == "string") {
+              byteArray = await asyncLoad2(url);
+            }
+            byteArray = await FS_handledByPreloadPlugin2(byteArray, fullname);
+            preFinish?.();
+            if (!dontCreateFile) {
+              FS_createDataFile2(parent, name2, byteArray, canRead, canWrite, canOwn);
+            }
+          } finally {
+            removeRunDependency2(dep);
+          }
+        };
+        var FS_createPreloadedFile2 = (parent, name2, url, canRead, canWrite, onload, onerror, dontCreateFile, canOwn, preFinish) => {
+          FS_preloadFile2(parent, name2, url, canRead, canWrite, dontCreateFile, canOwn, preFinish).then(onload).catch(onerror);
+        };
+        var FS2 = { root: null, mounts: [], devices: {}, streams: [], nextInode: 1, nameTable: null, currentPath: "/", initialized: false, ignorePermissions: true, filesystems: null, syncFSRequests: 0, ErrnoError: class {
+          name = "ErrnoError";
+          constructor(errno) {
+            this.errno = errno;
+          }
+        }, FSStream: class {
+          shared = {};
+          get object() {
+            return this.node;
+          }
+          set object(val) {
+            this.node = val;
+          }
+          get isRead() {
+            return (this.flags & 2097155) !== 1;
+          }
+          get isWrite() {
+            return (this.flags & 2097155) !== 0;
+          }
+          get isAppend() {
+            return this.flags & 1024;
+          }
+          get flags() {
+            return this.shared.flags;
+          }
+          set flags(val) {
+            this.shared.flags = val;
+          }
+          get position() {
+            return this.shared.position;
+          }
+          set position(val) {
+            this.shared.position = val;
+          }
+        }, FSNode: class {
+          node_ops = {};
+          stream_ops = {};
+          readMode = 292 | 73;
+          writeMode = 146;
+          mounted = null;
+          constructor(parent, name2, mode, rdev) {
+            if (!parent) {
+              parent = this;
+            }
+            this.parent = parent;
+            this.mount = parent.mount;
+            this.id = FS2.nextInode++;
+            this.name = name2;
+            this.mode = mode;
+            this.rdev = rdev;
+            this.atime = this.mtime = this.ctime = Date.now();
+          }
+          get read() {
+            return (this.mode & this.readMode) === this.readMode;
+          }
+          set read(val) {
+            val ? this.mode |= this.readMode : this.mode &= ~this.readMode;
+          }
+          get write() {
+            return (this.mode & this.writeMode) === this.writeMode;
+          }
+          set write(val) {
+            val ? this.mode |= this.writeMode : this.mode &= ~this.writeMode;
+          }
+          get isFolder() {
+            return FS2.isDir(this.mode);
+          }
+          get isDevice() {
+            return FS2.isChrdev(this.mode);
+          }
+          addListener(cb, exclusive = false) {
+            var entry = { cb, exclusive };
+            var listeners = this.listeners ??= /* @__PURE__ */ new Set();
+            listeners.add(entry);
+            return { listeners, entry };
+          }
+          notifyListeners(flags2) {
+            if (!this.listeners) return;
+            var excl;
+            for (var entry of this.listeners) {
+              if (entry.exclusive) (excl ||= []).push(entry);
+              else entry.cb(flags2);
+            }
+            if (excl) {
+              var i2 = (this.exclTurn || 0) % excl.length;
+              this.exclTurn = i2 + 1;
+              excl[i2].cb(flags2);
+            }
+          }
+        }, lookupPath(path2, opts = {}) {
+          if (!path2) {
+            throw new FS2.ErrnoError(44);
+          }
+          opts.follow_mount ??= true;
+          if (!PATH2.isAbs(path2)) {
+            path2 = FS2.cwd() + "/" + path2;
+          }
+          linkloop: for (var nlinks = 0; nlinks < 40; nlinks++) {
+            var parts = path2.split("/").filter((p5) => !!p5);
+            var current = FS2.root;
+            var current_path = "/";
+            for (var i2 = 0; i2 < parts.length; i2++) {
+              var islast = i2 === parts.length - 1;
+              if (islast && opts.parent) {
+                break;
+              }
+              if (parts[i2] === ".") {
+                continue;
+              }
+              if (parts[i2] === "..") {
+                current_path = PATH2.dirname(current_path);
+                if (FS2.isRoot(current)) {
+                  path2 = current_path + "/" + parts.slice(i2 + 1).join("/");
+                  nlinks--;
+                  continue linkloop;
+                } else {
+                  current = current.parent;
+                }
+                continue;
+              }
+              current_path = PATH2.join2(current_path, parts[i2]);
+              try {
+                current = FS2.lookupNode(current, parts[i2]);
+              } catch (e) {
+                if (e?.errno === 44 && islast && opts.noent_okay) {
+                  return { path: current_path };
+                }
+                throw e;
+              }
+              if (FS2.isMountpoint(current) && (!islast || opts.follow_mount)) {
+                current = current.mounted.root;
+              }
+              if (FS2.isLink(current.mode) && (!islast || opts.follow)) {
+                if (!current.node_ops.readlink) {
+                  throw new FS2.ErrnoError(52);
+                }
+                var link = current.node_ops.readlink(current);
+                if (!PATH2.isAbs(link)) {
+                  link = PATH2.dirname(current_path) + "/" + link;
+                }
+                path2 = link + "/" + parts.slice(i2 + 1).join("/");
+                continue linkloop;
+              }
+            }
+            return { path: current_path, node: current };
+          }
+          throw new FS2.ErrnoError(32);
+        }, getPath(node) {
+          var path2;
+          while (true) {
+            if (FS2.isRoot(node)) {
+              var mount = node.mount.mountpoint;
+              if (!path2) return mount;
+              return mount[mount.length - 1] !== "/" ? `${mount}/${path2}` : mount + path2;
+            }
+            path2 = path2 ? `${node.name}/${path2}` : node.name;
+            node = node.parent;
+          }
+        }, hashName(parentid, name2) {
+          var hash = 0;
+          for (var i2 = 0; i2 < name2.length; i2++) {
+            hash = (hash << 5) - hash + name2.charCodeAt(i2) | 0;
+          }
+          return (parentid + hash >>> 0) % FS2.nameTable.length;
+        }, hashAddNode(node) {
+          var hash = FS2.hashName(node.parent.id, node.name);
+          node.name_next = FS2.nameTable[hash];
+          FS2.nameTable[hash] = node;
+        }, hashRemoveNode(node) {
+          var hash = FS2.hashName(node.parent.id, node.name);
+          if (FS2.nameTable[hash] === node) {
+            FS2.nameTable[hash] = node.name_next;
+          } else {
+            var current = FS2.nameTable[hash];
+            while (current) {
+              if (current.name_next === node) {
+                current.name_next = node.name_next;
+                break;
+              }
+              current = current.name_next;
+            }
+          }
+        }, lookupNode(parent, name2) {
+          var errCode = FS2.mayLookup(parent);
+          if (errCode) {
+            throw new FS2.ErrnoError(errCode);
+          }
+          var hash = FS2.hashName(parent.id, name2);
+          for (var node = FS2.nameTable[hash]; node; node = node.name_next) {
+            var nodeName = node.name;
+            if (node.parent.id === parent.id && nodeName === name2) {
+              return node;
+            }
+          }
+          return FS2.lookup(parent, name2);
+        }, createNode(parent, name2, mode, rdev) {
+          var node = new FS2.FSNode(parent, name2, mode, rdev);
+          FS2.hashAddNode(node);
+          return node;
+        }, destroyNode(node) {
+          FS2.hashRemoveNode(node);
+        }, isRoot(node) {
+          return node === node.parent;
+        }, isMountpoint(node) {
+          return !!node.mounted;
+        }, isFile(mode) {
+          return (mode & 61440) === 32768;
+        }, isDir(mode) {
+          return (mode & 61440) === 16384;
+        }, isLink(mode) {
+          return (mode & 61440) === 40960;
+        }, isChrdev(mode) {
+          return (mode & 61440) === 8192;
+        }, isBlkdev(mode) {
+          return (mode & 61440) === 24576;
+        }, isFIFO(mode) {
+          return (mode & 61440) === 4096;
+        }, isSocket(mode) {
+          return (mode & 49152) === 49152;
+        }, flagsToPermissionString(flag) {
+          var perms = ["r", "w", "rw"][flag & 3];
+          if (flag & 512) {
+            perms += "w";
+          }
+          return perms;
+        }, nodePermissions(node, perms) {
+          if (FS2.ignorePermissions) {
+            return 0;
+          }
+          if (perms.includes("r") && !(node.mode & 292)) {
+            return 2;
+          }
+          if (perms.includes("w") && !(node.mode & 146)) {
+            return 2;
+          }
+          if (perms.includes("x") && !(node.mode & 73)) {
+            return 2;
+          }
+          return 0;
+        }, mayLookup(dir) {
+          if (!FS2.isDir(dir.mode)) return 54;
+          var errCode = FS2.nodePermissions(dir, "x");
+          if (errCode) return errCode;
+          if (!dir.node_ops.lookup) return 2;
+          return 0;
+        }, mayCreate(dir, name2) {
+          if (!FS2.isDir(dir.mode)) {
+            return 54;
+          }
+          try {
+            var node = FS2.lookupNode(dir, name2);
+            return 20;
+          } catch (e) {
+          }
+          return FS2.nodePermissions(dir, "wx");
+        }, mayDelete(dir, name2, isdir) {
+          var node;
+          try {
+            node = FS2.lookupNode(dir, name2);
+          } catch (e) {
+            return e.errno;
+          }
+          var errCode = FS2.nodePermissions(dir, "wx");
+          if (errCode) {
+            return errCode;
+          }
+          if (isdir) {
+            if (!FS2.isDir(node.mode)) {
+              return 54;
+            }
+            if (FS2.isRoot(node) || FS2.getPath(node) === FS2.cwd()) {
+              return 10;
+            }
+          } else if (FS2.isDir(node.mode)) {
+            return 31;
+          }
+          return 0;
+        }, mayOpen(node, flags2) {
+          if (!node) {
+            return 44;
+          }
+          if (FS2.isLink(node.mode)) {
+            return 32;
+          }
+          var mode = FS2.flagsToPermissionString(flags2);
+          if (FS2.isDir(node.mode)) {
+            if (mode !== "r" || flags2 & (512 | 64)) {
+              return 31;
+            }
+          }
+          return FS2.nodePermissions(node, mode);
+        }, checkOpExists(op, err3) {
+          if (!op) {
+            throw new FS2.ErrnoError(err3);
+          }
+          return op;
+        }, MAX_OPEN_FDS: 4096, nextfd() {
+          for (var fd = 0; fd <= FS2.MAX_OPEN_FDS; fd++) {
+            if (!FS2.streams[fd]) {
+              return fd;
+            }
+          }
+          throw new FS2.ErrnoError(33);
+        }, getStreamChecked(fd) {
+          var stream = FS2.getStream(fd);
+          if (!stream) {
+            throw new FS2.ErrnoError(8);
+          }
+          return stream;
+        }, getStream: (fd) => FS2.streams[fd], createStream(stream, fd = -1) {
+          stream = Object.assign(new FS2.FSStream(), stream);
+          if (fd == -1) {
+            fd = FS2.nextfd();
+          }
+          stream.fd = fd;
+          FS2.streams[fd] = stream;
+          return stream;
+        }, closeStream(fd) {
+          FS2.streams[fd] = null;
+        }, dupStream(origStream, fd = -1) {
+          var stream = FS2.createStream(origStream, fd);
+          stream.stream_ops?.dup?.(stream);
+          return stream;
+        }, doSetAttr(stream, node, attr) {
+          var setattr = stream?.stream_ops.setattr;
+          var arg2 = setattr ? stream : node;
+          setattr ??= node.node_ops.setattr;
+          FS2.checkOpExists(setattr, 63);
+          try {
+            setattr(arg2, attr);
+          } catch (e) {
+            if (e instanceof RangeError) {
+              throw new FS2.ErrnoError(22);
+            }
+            throw e;
+          }
+        }, chrdev_stream_ops: { open(stream) {
+          var device = FS2.getDevice(stream.node.rdev);
+          stream.stream_ops = device.stream_ops;
+          stream.stream_ops.open?.(stream);
+        }, llseek() {
+          throw new FS2.ErrnoError(70);
+        } }, major: (dev) => dev >> 8, minor: (dev) => dev & 255, makedev: (ma, mi) => ma << 8 | mi, registerDevice(dev, ops) {
+          FS2.devices[dev] = { stream_ops: ops };
+        }, getDevice: (dev) => FS2.devices[dev], getMounts(mount) {
+          var mounts = [];
+          var check = [mount];
+          while (check.length) {
+            var m7 = check.pop();
+            mounts.push(m7);
+            check.push(...m7.mounts);
+          }
+          return mounts;
+        }, syncfs(populate, callback) {
+          if (typeof populate == "function") {
+            callback = populate;
+            populate = false;
+          }
+          FS2.syncFSRequests++;
+          if (FS2.syncFSRequests > 1) {
+            err2(`warning: ${FS2.syncFSRequests} FS.syncfs operations in flight at once, probably just doing extra work`);
+          }
+          var mounts = FS2.getMounts(FS2.root.mount);
+          var completed = 0;
+          function doCallback(errCode) {
+            FS2.syncFSRequests--;
+            return callback(errCode);
+          }
+          function done(errCode) {
+            if (errCode) {
+              if (!done.errored) {
+                done.errored = true;
+                return doCallback(errCode);
+              }
+              return;
+            }
+            if (++completed >= mounts.length) {
+              doCallback(null);
+            }
+          }
+          for (var mount of mounts) {
+            if (mount.type.syncfs) {
+              mount.type.syncfs(mount, populate, done);
+            } else {
+              done(null);
+            }
+          }
+        }, mount(type, opts, mountpoint) {
+          var root = mountpoint === "/";
+          var pseudo = !mountpoint;
+          var node;
+          if (root && FS2.root) {
+            throw new FS2.ErrnoError(10);
+          } else if (!root && !pseudo) {
+            var lookup = FS2.lookupPath(mountpoint, { follow_mount: false });
+            mountpoint = lookup.path;
+            node = lookup.node;
+            if (FS2.isMountpoint(node)) {
+              throw new FS2.ErrnoError(10);
+            }
+            if (!FS2.isDir(node.mode)) {
+              throw new FS2.ErrnoError(54);
+            }
+          }
+          var mount = { type, opts, mountpoint, mounts: [] };
+          var mountRoot = type.mount(mount);
+          mountRoot.mount = mount;
+          mount.root = mountRoot;
+          if (root) {
+            FS2.root = mountRoot;
+          } else if (node) {
+            node.mounted = mount;
+            if (node.mount) {
+              node.mount.mounts.push(mount);
+            }
+          }
+          return mountRoot;
+        }, unmount(mountpoint) {
+          var lookup = FS2.lookupPath(mountpoint, { follow_mount: false });
+          if (!FS2.isMountpoint(lookup.node)) {
+            throw new FS2.ErrnoError(28);
+          }
+          var node = lookup.node;
+          var mount = node.mounted;
+          var mounts = FS2.getMounts(mount);
+          for (var [hash, current] of Object.entries(FS2.nameTable)) {
+            while (current) {
+              var next = current.name_next;
+              if (mounts.includes(current.mount)) {
+                FS2.destroyNode(current);
+              }
+              current = next;
+            }
+          }
+          node.mounted = null;
+          var idx = node.mount.mounts.indexOf(mount);
+          node.mount.mounts.splice(idx, 1);
+        }, lookup(parent, name2) {
+          return parent.node_ops.lookup(parent, name2);
+        }, mknod(path2, mode, dev) {
+          var lookup = FS2.lookupPath(path2, { parent: true });
+          var parent = lookup.node;
+          var name2 = PATH2.basename(path2);
+          if (!name2) {
+            throw new FS2.ErrnoError(28);
+          }
+          if (name2 === "." || name2 === "..") {
+            throw new FS2.ErrnoError(20);
+          }
+          var errCode = FS2.mayCreate(parent, name2);
+          if (errCode) {
+            throw new FS2.ErrnoError(errCode);
+          }
+          if (!parent.node_ops.mknod) {
+            throw new FS2.ErrnoError(63);
+          }
+          return parent.node_ops.mknod(parent, name2, mode, dev);
+        }, statfs(path2) {
+          return FS2.statfsNode(FS2.lookupPath(path2, { follow: true }).node);
+        }, statfsStream(stream) {
+          return FS2.statfsNode(stream.node);
+        }, statfsNode(node) {
+          var rtn = { bsize: 4096, frsize: 4096, blocks: 1e6, bfree: 5e5, bavail: 5e5, files: FS2.nextInode, ffree: FS2.nextInode - 1, fsid: 42, flags: 2, namelen: 255 };
+          if (node.node_ops.statfs) {
+            Object.assign(rtn, node.node_ops.statfs(node.mount.opts.root));
+          }
+          return rtn;
+        }, create(path2, mode = 438) {
+          mode &= 4095;
+          mode |= 32768;
+          return FS2.mknod(path2, mode, 0);
+        }, mkdir(path2, mode = 511) {
+          mode &= 511 | 512;
+          mode |= 16384;
+          return FS2.mknod(path2, mode, 0);
+        }, mkdirTree(path2, mode) {
+          var dirs = path2.split("/");
+          var d5 = "";
+          for (var dir of dirs) {
+            if (!dir) continue;
+            if (d5 || PATH2.isAbs(path2)) d5 += "/";
+            d5 += dir;
+            try {
+              FS2.mkdir(d5, mode);
+            } catch (e) {
+              if (e.errno != 20) throw e;
+            }
+          }
+        }, mkdev(path2, mode, dev) {
+          if (typeof dev == "undefined") {
+            dev = mode;
+            mode = 438;
+          }
+          mode |= 8192;
+          return FS2.mknod(path2, mode, dev);
+        }, symlink(oldpath, newpath) {
+          if (!PATH_FS2.resolve(oldpath)) {
+            throw new FS2.ErrnoError(44);
+          }
+          var lookup = FS2.lookupPath(newpath, { parent: true });
+          var parent = lookup.node;
+          if (!parent) {
+            throw new FS2.ErrnoError(44);
+          }
+          var newname = PATH2.basename(newpath);
+          var errCode = FS2.mayCreate(parent, newname);
+          if (errCode) {
+            throw new FS2.ErrnoError(errCode);
+          }
+          if (!parent.node_ops.symlink) {
+            throw new FS2.ErrnoError(63);
+          }
+          return parent.node_ops.symlink(parent, newname, oldpath);
+        }, link(oldpath, newpath, flags2) {
+          var lookup = FS2.lookupPath(newpath, { parent: true });
+          var parent = lookup.node;
+          if (!parent) {
+            throw new FS2.ErrnoError(44);
+          }
+          var newname = PATH2.basename(newpath);
+          var errCode = FS2.mayCreate(parent, newname);
+          if (errCode) {
+            throw new FS2.ErrnoError(errCode);
+          }
+          if (!parent.node_ops.link) {
+            throw new FS2.ErrnoError(34);
+          }
+          return parent.node_ops.link(parent, newname, oldpath, flags2);
+        }, rename(old_path, new_path) {
+          var old_dirname = PATH2.dirname(old_path);
+          var new_dirname = PATH2.dirname(new_path);
+          var old_name = PATH2.basename(old_path);
+          var new_name = PATH2.basename(new_path);
+          var lookup, old_dir, new_dir;
+          lookup = FS2.lookupPath(old_path, { parent: true });
+          old_dir = lookup.node;
+          lookup = FS2.lookupPath(new_path, { parent: true });
+          new_dir = lookup.node;
+          if (!old_dir || !new_dir) throw new FS2.ErrnoError(44);
+          if (old_dir.mount !== new_dir.mount) {
+            throw new FS2.ErrnoError(75);
+          }
+          var old_node = FS2.lookupNode(old_dir, old_name);
+          var relative = PATH_FS2.relative(old_path, new_dirname);
+          if (relative.charAt(0) !== ".") {
+            throw new FS2.ErrnoError(28);
+          }
+          relative = PATH_FS2.relative(new_path, old_dirname);
+          if (relative.charAt(0) !== ".") {
+            throw new FS2.ErrnoError(55);
+          }
+          var new_node;
+          try {
+            new_node = FS2.lookupNode(new_dir, new_name);
+          } catch (e) {
+          }
+          if (old_node === new_node) {
+            return;
+          }
+          var isdir = FS2.isDir(old_node.mode);
+          var errCode = FS2.mayDelete(old_dir, old_name, isdir);
+          if (errCode) {
+            throw new FS2.ErrnoError(errCode);
+          }
+          errCode = new_node ? FS2.mayDelete(new_dir, new_name, isdir) : FS2.mayCreate(new_dir, new_name);
+          if (errCode) {
+            throw new FS2.ErrnoError(errCode);
+          }
+          if (!old_dir.node_ops.rename) {
+            throw new FS2.ErrnoError(63);
+          }
+          if (FS2.isMountpoint(old_node) || new_node && FS2.isMountpoint(new_node)) {
+            throw new FS2.ErrnoError(10);
+          }
+          if (new_dir !== old_dir) {
+            errCode = FS2.nodePermissions(old_dir, "w");
+            if (errCode) {
+              throw new FS2.ErrnoError(errCode);
+            }
+          }
+          FS2.hashRemoveNode(old_node);
+          try {
+            old_dir.node_ops.rename(old_node, new_dir, new_name);
+            old_node.parent = new_dir;
+          } catch (e) {
+            throw e;
+          } finally {
+            FS2.hashAddNode(old_node);
+          }
+        }, rmdir(path2) {
+          var lookup = FS2.lookupPath(path2, { parent: true });
+          var parent = lookup.node;
+          var name2 = PATH2.basename(path2);
+          var node = FS2.lookupNode(parent, name2);
+          var errCode = FS2.mayDelete(parent, name2, true);
+          if (errCode) {
+            throw new FS2.ErrnoError(errCode);
+          }
+          if (!parent.node_ops.rmdir) {
+            throw new FS2.ErrnoError(63);
+          }
+          if (FS2.isMountpoint(node)) {
+            throw new FS2.ErrnoError(10);
+          }
+          parent.node_ops.rmdir(parent, name2);
+          FS2.destroyNode(node);
+        }, readdir(path2) {
+          var lookup = FS2.lookupPath(path2, { follow: true });
+          var node = lookup.node;
+          var readdir2 = FS2.checkOpExists(node.node_ops.readdir, 54);
+          return readdir2(node);
+        }, unlink(path2) {
+          var lookup = FS2.lookupPath(path2, { parent: true });
+          var parent = lookup.node;
+          if (!parent) {
+            throw new FS2.ErrnoError(44);
+          }
+          var name2 = PATH2.basename(path2);
+          var node = FS2.lookupNode(parent, name2);
+          var errCode = FS2.mayDelete(parent, name2, false);
+          if (errCode) {
+            throw new FS2.ErrnoError(errCode);
+          }
+          if (!parent.node_ops.unlink) {
+            throw new FS2.ErrnoError(63);
+          }
+          if (FS2.isMountpoint(node)) {
+            throw new FS2.ErrnoError(10);
+          }
+          parent.node_ops.unlink(parent, name2);
+          FS2.destroyNode(node);
+        }, readlink(path2) {
+          var lookup = FS2.lookupPath(path2);
+          var link = lookup.node;
+          if (!link) {
+            throw new FS2.ErrnoError(44);
+          }
+          if (!link.node_ops.readlink) {
+            throw new FS2.ErrnoError(28);
+          }
+          return link.node_ops.readlink(link);
+        }, stat(path2, dontFollow) {
+          var lookup = FS2.lookupPath(path2, { follow: !dontFollow });
+          var node = lookup.node;
+          var getattr = FS2.checkOpExists(node.node_ops.getattr, 63);
+          return getattr(node);
+        }, fstat(fd) {
+          var stream = FS2.getStreamChecked(fd);
+          var node = stream.node;
+          var getattr = stream.stream_ops.getattr;
+          var arg2 = getattr ? stream : node;
+          getattr ??= node.node_ops.getattr;
+          FS2.checkOpExists(getattr, 63);
+          return getattr(arg2);
+        }, lstat(path2) {
+          return FS2.stat(path2, true);
+        }, doChmod(stream, node, mode, dontFollow) {
+          FS2.doSetAttr(stream, node, { mode: mode & 4095 | node.mode & ~4095, ctime: Date.now(), dontFollow });
+        }, chmod(path2, mode, dontFollow) {
+          var node;
+          if (typeof path2 == "string") {
+            var lookup = FS2.lookupPath(path2, { follow: !dontFollow });
+            node = lookup.node;
+          } else {
+            node = path2;
+          }
+          FS2.doChmod(null, node, mode, dontFollow);
+        }, lchmod(path2, mode) {
+          FS2.chmod(path2, mode, true);
+        }, fchmod(fd, mode) {
+          var stream = FS2.getStreamChecked(fd);
+          FS2.doChmod(stream, stream.node, mode, false);
+        }, doChown(stream, node, dontFollow) {
+          FS2.doSetAttr(stream, node, { timestamp: Date.now(), dontFollow });
+        }, chown(path2, uid, gid, dontFollow) {
+          var node;
+          if (typeof path2 == "string") {
+            var lookup = FS2.lookupPath(path2, { follow: !dontFollow });
+            node = lookup.node;
+          } else {
+            node = path2;
+          }
+          FS2.doChown(null, node, dontFollow);
+        }, lchown(path2, uid, gid) {
+          FS2.chown(path2, uid, gid, true);
+        }, fchown(fd, uid, gid) {
+          var stream = FS2.getStreamChecked(fd);
+          FS2.doChown(stream, stream.node, false);
+        }, doTruncate(stream, node, len) {
+          if (FS2.isDir(node.mode)) {
+            throw new FS2.ErrnoError(31);
+          }
+          if (!FS2.isFile(node.mode)) {
+            throw new FS2.ErrnoError(28);
+          }
+          var errCode = FS2.nodePermissions(node, "w");
+          if (errCode) {
+            throw new FS2.ErrnoError(errCode);
+          }
+          FS2.doSetAttr(stream, node, { size: len, timestamp: Date.now() });
+        }, truncate(path2, len) {
+          if (len < 0) {
+            throw new FS2.ErrnoError(28);
+          }
+          var node;
+          if (typeof path2 == "string") {
+            var lookup = FS2.lookupPath(path2, { follow: true });
+            node = lookup.node;
+          } else {
+            node = path2;
+          }
+          FS2.doTruncate(null, node, len);
+        }, ftruncate(fd, len) {
+          var stream = FS2.getStreamChecked(fd);
+          if (len < 0 || (stream.flags & 2097155) === 0) {
+            throw new FS2.ErrnoError(28);
+          }
+          FS2.doTruncate(stream, stream.node, len);
+        }, utime(path2, atime, mtime, dontFollow) {
+          var lookup = FS2.lookupPath(path2, { follow: !dontFollow });
+          FS2.doSetAttr(null, lookup.node, { atime, mtime, dontFollow });
+        }, open(path2, flags2, mode = 438) {
+          if (path2 === "") {
+            throw new FS2.ErrnoError(44);
+          }
+          flags2 = FS_modeStringToFlags2(flags2);
+          if (flags2 & 64) {
+            mode = mode & 4095 | 32768;
+          } else {
+            mode = 0;
+          }
+          var node;
+          var isDirPath;
+          if (typeof path2 == "object") {
+            node = path2;
+          } else {
+            isDirPath = path2.endsWith("/");
+            var lookup = FS2.lookupPath(path2, { follow: !(flags2 & 131072), noent_okay: true });
+            node = lookup.node;
+            path2 = lookup.path;
+          }
+          var created = false;
+          if (flags2 & 64) {
+            if (node) {
+              if (flags2 & 128) {
+                throw new FS2.ErrnoError(20);
+              }
+            } else if (isDirPath) {
+              throw new FS2.ErrnoError(31);
+            } else {
+              node = FS2.mknod(path2, mode | 511, 0);
+              created = true;
+            }
+          }
+          if (!node) {
+            throw new FS2.ErrnoError(44);
+          }
+          if (FS2.isChrdev(node.mode)) {
+            flags2 &= ~512;
+          }
+          if (flags2 & 65536 && !FS2.isDir(node.mode)) {
+            throw new FS2.ErrnoError(54);
+          }
+          if (!created) {
+            var errCode = FS2.mayOpen(node, flags2);
+            if (errCode) {
+              throw new FS2.ErrnoError(errCode);
+            }
+          }
+          if (flags2 & 512 && !created) {
+            FS2.truncate(node, 0);
+          }
+          flags2 &= ~(128 | 512 | 131072);
+          var stream = FS2.createStream({ node, path: FS2.getPath(node), flags: flags2, seekable: true, position: 0, stream_ops: node.stream_ops, ungotten: [], error: false });
+          if (stream.stream_ops.open) {
+            stream.stream_ops.open(stream);
+          }
+          if (created) {
+            FS2.chmod(node, mode & 511);
+          }
+          return stream;
+        }, close(stream) {
+          if (FS2.isClosed(stream)) {
+            throw new FS2.ErrnoError(8);
+          }
+          if (stream.getdents) stream.getdents = null;
+          stream.node?.notifyListeners(32);
+          try {
+            if (stream.stream_ops.close) {
+              stream.stream_ops.close(stream);
+            }
+          } catch (e) {
+            throw e;
+          } finally {
+            FS2.closeStream(stream.fd);
+          }
+          stream.fd = null;
+        }, isClosed(stream) {
+          return stream.fd === null;
+        }, llseek(stream, offset, whence) {
+          if (FS2.isClosed(stream)) {
+            throw new FS2.ErrnoError(8);
+          }
+          if (!stream.seekable || !stream.stream_ops.llseek) {
+            throw new FS2.ErrnoError(70);
+          }
+          if (whence != 0 && whence != 1 && whence != 2) {
+            throw new FS2.ErrnoError(28);
+          }
+          stream.position = stream.stream_ops.llseek(stream, offset, whence);
+          stream.ungotten = [];
+          return stream.position;
+        }, read(stream, buffer, offset, length, position) {
+          if (length < 0 || position < 0) {
+            throw new FS2.ErrnoError(28);
+          }
+          if (FS2.isClosed(stream)) {
+            throw new FS2.ErrnoError(8);
+          }
+          if ((stream.flags & 2097155) === 1) {
+            throw new FS2.ErrnoError(8);
+          }
+          if (FS2.isDir(stream.node.mode)) {
+            throw new FS2.ErrnoError(31);
+          }
+          if (!stream.stream_ops.read) {
+            throw new FS2.ErrnoError(28);
+          }
+          var seeking = typeof position != "undefined";
+          if (!seeking) {
+            position = stream.position;
+          } else if (!stream.seekable) {
+            throw new FS2.ErrnoError(70);
+          }
+          var bytesRead = stream.stream_ops.read(stream, buffer, offset, length, position);
+          if (!seeking) stream.position += bytesRead;
+          return bytesRead;
+        }, write(stream, buffer, offset, length, position, canOwn) {
+          if (length < 0 || position < 0) {
+            throw new FS2.ErrnoError(28);
+          }
+          if (FS2.isClosed(stream)) {
+            throw new FS2.ErrnoError(8);
+          }
+          if ((stream.flags & 2097155) === 0) {
+            throw new FS2.ErrnoError(8);
+          }
+          if (FS2.isDir(stream.node.mode)) {
+            throw new FS2.ErrnoError(31);
+          }
+          if (!stream.stream_ops.write) {
+            throw new FS2.ErrnoError(28);
+          }
+          if (stream.seekable && stream.flags & 1024) {
+            FS2.llseek(stream, 0, 2);
+          }
+          var seeking = typeof position != "undefined";
+          if (!seeking) {
+            position = stream.position;
+          } else if (!stream.seekable) {
+            throw new FS2.ErrnoError(70);
+          }
+          var bytesWritten = stream.stream_ops.write(stream, buffer, offset, length, position, canOwn);
+          if (!seeking) stream.position += bytesWritten;
+          return bytesWritten;
+        }, mmap(stream, length, position, prot, flags2) {
+          if ((prot & 2) !== 0 && (flags2 & 2) === 0 && (stream.flags & 2097155) !== 2) {
+            throw new FS2.ErrnoError(2);
+          }
+          if ((stream.flags & 2097155) === 1) {
+            throw new FS2.ErrnoError(2);
+          }
+          if (!stream.stream_ops.mmap) {
+            throw new FS2.ErrnoError(43);
+          }
+          if (!length) {
+            throw new FS2.ErrnoError(28);
+          }
+          return stream.stream_ops.mmap(stream, length, position, prot, flags2);
+        }, msync(stream, buffer, offset, length, mmapFlags) {
+          if (!stream.stream_ops.msync) {
+            return 0;
+          }
+          return stream.stream_ops.msync(stream, buffer, offset, length, mmapFlags);
+        }, ioctl(stream, cmd, arg2) {
+          if (!stream.stream_ops.ioctl) {
+            throw new FS2.ErrnoError(59);
+          }
+          return stream.stream_ops.ioctl(stream, cmd, arg2);
+        }, readFile(path2, opts = {}) {
+          opts.flags = opts.flags ?? 0;
+          opts.encoding = opts.encoding ?? "binary";
+          if (opts.encoding !== "utf8" && opts.encoding !== "binary") {
+            abort2(`Invalid encoding type "${opts.encoding}"`);
+          }
+          var stream = FS2.open(path2, opts.flags);
+          var stat2 = FS2.stat(path2);
+          var length = stat2.size;
+          var buf = new Uint8Array(length);
+          FS2.read(stream, buf, 0, length, 0);
+          if (opts.encoding === "utf8") {
+            buf = UTF8ArrayToString2(buf);
+          }
+          FS2.close(stream);
+          return buf;
+        }, writeFile(path2, data, opts = {}) {
+          opts.flags = opts.flags ?? 577;
+          var stream = FS2.open(path2, opts.flags, opts.mode);
+          data = FS_fileDataToTypedArray2(data);
+          FS2.write(stream, data, 0, data.byteLength, void 0, opts.canOwn);
+          FS2.close(stream);
+        }, cwd: () => FS2.currentPath, chdir(path2) {
+          var lookup = FS2.lookupPath(path2, { follow: true });
+          if (lookup.node === null) {
+            throw new FS2.ErrnoError(44);
+          }
+          if (!FS2.isDir(lookup.node.mode)) {
+            throw new FS2.ErrnoError(54);
+          }
+          var errCode = FS2.nodePermissions(lookup.node, "x");
+          if (errCode) {
+            throw new FS2.ErrnoError(errCode);
+          }
+          FS2.currentPath = lookup.path;
+        }, createDefaultDirectories() {
+          FS2.mkdir("/tmp");
+          FS2.mkdir("/home");
+          FS2.mkdir("/home/web_user");
+        }, createDefaultDevices() {
+          FS2.mkdir("/dev");
+          FS2.registerDevice(FS2.makedev(1, 3), { read: () => 0, write: (stream, buffer, offset, length, pos) => length, llseek: () => 0 });
+          FS2.mkdev("/dev/null", FS2.makedev(1, 3));
+          TTY2.register(FS2.makedev(5, 0), TTY2.default_tty_ops);
+          TTY2.register(FS2.makedev(6, 0), TTY2.default_tty1_ops);
+          FS2.mkdev("/dev/tty", FS2.makedev(5, 0));
+          FS2.mkdev("/dev/tty1", FS2.makedev(6, 0));
+          var randomBuffer = new Uint8Array(1024), randomLeft = 0;
+          var randomByte = () => {
+            if (randomLeft === 0) {
+              randomFill2(randomBuffer);
+              randomLeft = randomBuffer.byteLength;
+            }
+            return randomBuffer[--randomLeft];
+          };
+          FS2.createDevice("/dev", "random", randomByte);
+          FS2.createDevice("/dev", "urandom", randomByte);
+          FS2.mkdir("/dev/shm");
+          FS2.mkdir("/dev/shm/tmp");
+        }, createSpecialDirectories() {
+          FS2.mkdir("/proc");
+          var proc_self = FS2.mkdir("/proc/self");
+          FS2.mkdir("/proc/self/fd");
+          FS2.mount({ mount() {
+            var node = FS2.createNode(proc_self, "fd", 16895, 73);
+            node.stream_ops = { llseek: MEMFS2.stream_ops.llseek };
+            node.node_ops = { lookup(parent, name2) {
+              var fd = +name2;
+              var stream = FS2.getStreamChecked(fd);
+              var ret = { parent: null, mount: { mountpoint: "fake" }, node_ops: { readlink: () => stream.path }, id: fd + 1 };
+              ret.parent = ret;
+              return ret;
+            }, readdir() {
+              return Array.from(FS2.streams.entries()).filter(([k4, v5]) => v5).map(([k4, v5]) => k4.toString());
+            } };
+            return node;
+          } }, {}, "/proc/self/fd");
+        }, createStandardStreams(input, output, error2) {
+          if (input) {
+            FS2.createDevice("/dev", "stdin", input);
+          } else {
+            FS2.symlink("/dev/tty", "/dev/stdin");
+          }
+          if (output) {
+            FS2.createDevice("/dev", "stdout", null, output);
+          } else {
+            FS2.symlink("/dev/tty", "/dev/stdout");
+          }
+          if (error2) {
+            FS2.createDevice("/dev", "stderr", null, error2);
+          } else {
+            FS2.symlink("/dev/tty1", "/dev/stderr");
+          }
+          var stdin = FS2.open("/dev/stdin", 0);
+          var stdout = FS2.open("/dev/stdout", 1);
+          var stderr = FS2.open("/dev/stderr", 1);
+        }, staticInit() {
+          FS2.nameTable = new Array(4096);
+          FS2.mount(MEMFS2, {}, "/");
+          FS2.createDefaultDirectories();
+          FS2.createDefaultDevices();
+          FS2.createSpecialDirectories();
+          FS2.filesystems = { MEMFS: MEMFS2 };
+        }, init(input, output, error2) {
+          FS2.initialized = true;
+          input ??= Module3["stdin"];
+          output ??= Module3["stdout"];
+          error2 ??= Module3["stderr"];
+          FS2.createStandardStreams(input, output, error2);
+        }, quit() {
+          FS2.initialized = false;
+          for (var stream of FS2.streams) {
+            if (stream) {
+              FS2.close(stream);
+            }
+          }
+        }, findObject(path2, dontResolveLastLink) {
+          var ret = FS2.analyzePath(path2, dontResolveLastLink);
+          if (!ret.exists) {
+            return null;
+          }
+          return ret.object;
+        }, analyzePath(path2, dontResolveLastLink) {
+          try {
+            var lookup = FS2.lookupPath(path2, { follow: !dontResolveLastLink });
+            path2 = lookup.path;
+          } catch (e) {
+          }
+          var ret = { isRoot: false, exists: false, error: 0, name: null, path: null, object: null, parentExists: false, parentPath: null, parentObject: null };
+          try {
+            var lookup = FS2.lookupPath(path2, { parent: true });
+            ret.parentExists = true;
+            ret.parentPath = lookup.path;
+            ret.parentObject = lookup.node;
+            ret.name = PATH2.basename(path2);
+            lookup = FS2.lookupPath(path2, { follow: !dontResolveLastLink });
+            ret.exists = true;
+            ret.path = lookup.path;
+            ret.object = lookup.node;
+            ret.name = lookup.node.name;
+            ret.isRoot = lookup.path === "/";
+          } catch (e) {
+            ret.error = e.errno;
+          }
+          return ret;
+        }, createPath(parent, path2, canRead, canWrite) {
+          parent = typeof parent == "string" ? parent : FS2.getPath(parent);
+          var parts = path2.split("/").reverse();
+          while (parts.length) {
+            var part = parts.pop();
+            if (!part) continue;
+            var current = PATH2.join2(parent, part);
+            try {
+              FS2.mkdir(current);
+            } catch (e) {
+              if (e.errno != 20) throw e;
+            }
+            parent = current;
+          }
+          return current;
+        }, createFile(parent, name2, properties, canRead, canWrite) {
+          var path2 = PATH2.join2(typeof parent == "string" ? parent : FS2.getPath(parent), name2);
+          var mode = FS_getMode2(canRead, canWrite);
+          return FS2.create(path2, mode);
+        }, createDataFile(parent, name2, data, canRead, canWrite, canOwn) {
+          var path2 = name2;
+          if (parent) {
+            parent = typeof parent == "string" ? parent : FS2.getPath(parent);
+            path2 = name2 ? PATH2.join2(parent, name2) : parent;
+          }
+          var mode = FS_getMode2(canRead, canWrite);
+          var node = FS2.create(path2, mode);
+          if (data) {
+            data = FS_fileDataToTypedArray2(data);
+            FS2.chmod(node, mode | 146);
+            var stream = FS2.open(node, 577);
+            FS2.write(stream, data, 0, data.length, 0, canOwn);
+            FS2.close(stream);
+            FS2.chmod(node, mode);
+          }
+        }, createDevice(parent, name2, input, output) {
+          var path2 = PATH2.join2(typeof parent == "string" ? parent : FS2.getPath(parent), name2);
+          var mode = FS_getMode2(!!input, !!output);
+          FS2.createDevice.major ??= 64;
+          var dev = FS2.makedev(FS2.createDevice.major++, 0);
+          FS2.registerDevice(dev, { open(stream) {
+            stream.seekable = false;
+          }, close(stream) {
+            if (output?.buffer?.length) {
+              output(10);
+            }
+          }, read(stream, buffer, offset, length, pos) {
+            var bytesRead = 0;
+            for (var i2 = 0; i2 < length; i2++) {
+              var result;
+              try {
+                result = input();
+              } catch (e) {
+                throw new FS2.ErrnoError(29);
+              }
+              if (result === void 0 && bytesRead === 0) {
+                throw new FS2.ErrnoError(6);
+              }
+              if (result === null || result === void 0) break;
+              bytesRead++;
+              buffer[offset + i2] = result;
+            }
+            if (bytesRead) {
+              stream.node.atime = Date.now();
+            }
+            return bytesRead;
+          }, write(stream, buffer, offset, length, pos) {
+            for (var i2 = 0; i2 < length; i2++) {
+              try {
+                output(buffer[offset + i2]);
+              } catch (e) {
+                throw new FS2.ErrnoError(29);
+              }
+            }
+            if (length) {
+              stream.node.mtime = stream.node.ctime = Date.now();
+            }
+            return i2;
+          } });
+          return FS2.mkdev(path2, mode, dev);
+        }, forceLoadFile(obj) {
+          if (obj.isDevice || obj.isFolder || obj.link || obj.contents) return true;
+          if (globalThis.XMLHttpRequest) {
+            abort2("Lazy loading should have been performed (contents set) in createLazyFile, but it was not. Lazy loading only works in web workers. Use --embed-file or --preload-file in emcc on the main thread.");
+          } else {
+            try {
+              obj.contents = readBinary2(obj.url);
+            } catch (e) {
+              throw new FS2.ErrnoError(29);
+            }
+          }
+        }, createLazyFile(parent, name2, url, canRead, canWrite) {
+          class LazyUint8Array {
+            lengthKnown = false;
+            chunks = [];
+            get(idx) {
+              if (idx > this.length - 1 || idx < 0) {
+                return void 0;
+              }
+              var chunkOffset = idx % this.chunkSize;
+              var chunkNum = idx / this.chunkSize | 0;
+              return this.getter(chunkNum)[chunkOffset];
+            }
+            setDataGetter(getter) {
+              this.getter = getter;
+            }
+            cacheLength() {
+              var xhr = new XMLHttpRequest();
+              xhr.open("HEAD", url, false);
+              xhr.send(null);
+              if (!(xhr.status >= 200 && xhr.status < 300 || xhr.status === 304)) abort2("Couldn't load " + url + ". Status: " + xhr.status);
+              var datalength = Number(xhr.getResponseHeader("Content-length"));
+              var header;
+              var hasByteServing = (header = xhr.getResponseHeader("Accept-Ranges")) && header === "bytes";
+              var usesGzip = (header = xhr.getResponseHeader("Content-Encoding")) && header === "gzip";
+              var chunkSize = 1024 * 1024;
+              if (!hasByteServing) chunkSize = datalength;
+              var doXHR = (from, to) => {
+                if (from > to) abort2(`invalid range (${from}, ${to}) or no bytes requested!`);
+                if (to > datalength - 1) abort2(`only ${datalength} bytes available! programmer error!`);
+                var xhr2 = new XMLHttpRequest();
+                xhr2.open("GET", url, false);
+                if (datalength !== chunkSize) xhr2.setRequestHeader("Range", "bytes=" + from + "-" + to);
+                xhr2.responseType = "arraybuffer";
+                if (xhr2.overrideMimeType) {
+                  xhr2.overrideMimeType("text/plain; charset=x-user-defined");
+                }
+                xhr2.send(null);
+                if (!(xhr2.status >= 200 && xhr2.status < 300 || xhr2.status === 304)) abort2("Couldn't load " + url + ". Status: " + xhr2.status);
+                if (xhr2.response !== void 0) {
+                  return new Uint8Array(xhr2.response || []);
+                }
+                return intArrayFromString2(xhr2.responseText ?? "", true);
+              };
+              var lazyArray2 = this;
+              lazyArray2.setDataGetter((chunkNum) => {
+                var start2 = chunkNum * chunkSize;
+                var end = (chunkNum + 1) * chunkSize - 1;
+                end = Math.min(end, datalength - 1);
+                if (typeof lazyArray2.chunks[chunkNum] == "undefined") {
+                  lazyArray2.chunks[chunkNum] = doXHR(start2, end);
+                }
+                if (typeof lazyArray2.chunks[chunkNum] == "undefined") abort2("doXHR failed!");
+                return lazyArray2.chunks[chunkNum];
+              });
+              if (usesGzip || !datalength) {
+                chunkSize = datalength = 1;
+                datalength = this.getter(0).length;
+                chunkSize = datalength;
+                out2("LazyFiles on gzip forces download of the whole file when length is accessed");
+              }
+              this._length = datalength;
+              this._chunkSize = chunkSize;
+              this.lengthKnown = true;
+            }
+            get length() {
+              if (!this.lengthKnown) {
+                this.cacheLength();
+              }
+              return this._length;
+            }
+            get chunkSize() {
+              if (!this.lengthKnown) {
+                this.cacheLength();
+              }
+              return this._chunkSize;
+            }
+          }
+          if (globalThis.XMLHttpRequest) {
+            if (!ENVIRONMENT_IS_WORKER2) abort2("Cannot do synchronous binary XHRs outside webworkers in modern browsers. Use --embed-file or --preload-file in emcc");
+            var lazyArray = new LazyUint8Array();
+            var properties = { isDevice: false, contents: lazyArray };
+          } else {
+            var properties = { isDevice: false, url };
+          }
+          var node = FS2.createFile(parent, name2, properties, canRead, canWrite);
+          if (properties.contents) {
+            node.contents = properties.contents;
+          } else if (properties.url) {
+            node.contents = null;
+            node.url = properties.url;
+          }
+          Object.defineProperties(node, { usedBytes: { get: function() {
+            return this.contents.length;
+          } } });
+          var stream_ops = {};
+          for (const [key, fn2] of Object.entries(node.stream_ops)) {
+            stream_ops[key] = (...args2) => {
+              FS2.forceLoadFile(node);
+              return fn2(...args2);
+            };
+          }
+          function writeChunks(stream, buffer, offset, length, position) {
+            var contents = stream.node.contents;
+            if (position >= contents.length) return 0;
+            var size = Math.min(contents.length - position, length);
+            if (contents.slice) {
+              for (var i2 = 0; i2 < size; i2++) {
+                buffer[offset + i2] = contents[position + i2];
+              }
+            } else {
+              for (var i2 = 0; i2 < size; i2++) {
+                buffer[offset + i2] = contents.get(position + i2);
+              }
+            }
+            return size;
+          }
+          stream_ops.read = (stream, buffer, offset, length, position) => {
+            FS2.forceLoadFile(node);
+            return writeChunks(stream, buffer, offset, length, position);
+          };
+          stream_ops.mmap = (stream, length, position, prot, flags2) => {
+            FS2.forceLoadFile(node);
+            var ptr = mmapAlloc2(length);
+            if (!ptr) {
+              throw new FS2.ErrnoError(48);
+            }
+            writeChunks(stream, HEAP82, ptr, length, position);
+            return { ptr, allocated: true };
+          };
+          node.stream_ops = stream_ops;
+          return node;
+        } };
+        var SYSCALLS2 = { currentUmask: 18, calculateAt(dirfd, path2, allowEmpty) {
+          if (PATH2.isAbs(path2)) {
+            return path2;
+          }
+          var dir;
+          if (dirfd === -100) {
+            dir = FS2.cwd();
+          } else {
+            var dirstream = SYSCALLS2.getStreamFromFD(dirfd);
+            dir = dirstream.path;
+          }
+          if (path2.length == 0) {
+            if (!allowEmpty) {
+              throw new FS2.ErrnoError(44);
+            }
+            return dir;
+          }
+          return dir + "/" + path2;
+        }, writeStat(buf, stat2) {
+          HEAPU322[buf >> 2] = stat2.dev;
+          HEAPU322[buf + 4 >> 2] = stat2.mode;
+          HEAPU322[buf + 8 >> 2] = stat2.nlink;
+          HEAPU322[buf + 12 >> 2] = stat2.uid;
+          HEAPU322[buf + 16 >> 2] = stat2.gid;
+          HEAPU322[buf + 20 >> 2] = stat2.rdev;
+          HEAP642[buf + 24 >> 3] = BigInt(stat2.size);
+          HEAP322[buf + 32 >> 2] = 4096;
+          HEAP322[buf + 36 >> 2] = stat2.blocks;
+          var atime = stat2.atime.getTime();
+          var mtime = stat2.mtime.getTime();
+          var ctime = stat2.ctime.getTime();
+          HEAP642[buf + 40 >> 3] = BigInt(Math.floor(atime / 1e3));
+          HEAPU322[buf + 48 >> 2] = atime % 1e3 * 1e3 * 1e3;
+          HEAP642[buf + 56 >> 3] = BigInt(Math.floor(mtime / 1e3));
+          HEAPU322[buf + 64 >> 2] = mtime % 1e3 * 1e3 * 1e3;
+          HEAP642[buf + 72 >> 3] = BigInt(Math.floor(ctime / 1e3));
+          HEAPU322[buf + 80 >> 2] = ctime % 1e3 * 1e3 * 1e3;
+          HEAP642[buf + 88 >> 3] = BigInt(stat2.ino);
+          return 0;
+        }, writeStatFs(buf, stats) {
+          HEAPU322[buf + 4 >> 2] = stats.bsize;
+          HEAPU322[buf + 60 >> 2] = stats.bsize;
+          HEAP642[buf + 8 >> 3] = BigInt(stats.blocks);
+          HEAP642[buf + 16 >> 3] = BigInt(stats.bfree);
+          HEAP642[buf + 24 >> 3] = BigInt(stats.bavail);
+          HEAP642[buf + 32 >> 3] = BigInt(stats.files);
+          HEAP642[buf + 40 >> 3] = BigInt(stats.ffree);
+          HEAPU322[buf + 48 >> 2] = stats.fsid;
+          HEAPU322[buf + 64 >> 2] = stats.flags;
+          HEAPU322[buf + 56 >> 2] = stats.namelen;
+        }, doMsync(addr2, stream, len, flags2, offset) {
+          if (!FS2.isFile(stream.node.mode)) {
+            throw new FS2.ErrnoError(43);
+          }
+          if (flags2 & 2) {
+            return 0;
+          }
+          var buffer = HEAPU82.subarray(addr2, addr2 + len);
+          FS2.msync(stream, buffer, offset, len, flags2);
+        }, getStreamFromFD(fd) {
+          var stream = FS2.getStreamChecked(fd);
+          return stream;
+        }, varargs: void 0, getStr(ptr) {
+          var ret = UTF8ToString2(ptr);
+          return ret;
+        } };
+        function _fd_close2(fd) {
+          try {
+            var stream = SYSCALLS2.getStreamFromFD(fd);
+            FS2.close(stream);
+            return 0;
+          } catch (e) {
+            if (typeof FS2 == "undefined" || !(e.name === "ErrnoError")) throw e;
+            return e.errno;
+          }
+        }
+        var doReadv2 = (stream, iov, iovcnt, offset) => {
+          var ret = 0;
+          for (var i2 = 0; i2 < iovcnt; i2++) {
+            var ptr = HEAPU322[iov >> 2];
+            var len = HEAPU322[iov + 4 >> 2];
+            iov += 8;
+            try {
+              var curr = FS2.read(stream, HEAP82, ptr, len, offset);
+            } catch (e) {
+              if (ret > 0 && e instanceof FS2.ErrnoError && (e.errno == 6 || e.errno == 6)) {
+                break;
+              }
+              throw e;
+            }
+            if (curr < 0) return -1;
+            ret += curr;
+            if (curr < len) break;
+            if (typeof offset != "undefined") {
+              offset += curr;
+            }
+          }
+          return ret;
+        };
+        function _fd_read2(fd, iov, iovcnt, pnum) {
+          try {
+            var stream = SYSCALLS2.getStreamFromFD(fd);
+            var num = doReadv2(stream, iov, iovcnt);
+            HEAPU322[pnum >> 2] = num;
+            return 0;
+          } catch (e) {
+            if (typeof FS2 == "undefined" || !(e.name === "ErrnoError")) throw e;
+            return e.errno;
+          }
+        }
+        var INT53_MAX2 = 9007199254740992;
+        var INT53_MIN2 = -9007199254740992;
+        var bigintToI53Checked2 = (num) => num < INT53_MIN2 || num > INT53_MAX2 ? NaN : Number(num);
+        function _fd_seek2(fd, offset, whence, newOffset) {
+          offset = bigintToI53Checked2(offset);
+          try {
+            if (isNaN(offset)) return 22;
+            var stream = SYSCALLS2.getStreamFromFD(fd);
+            FS2.llseek(stream, offset, whence);
+            HEAP642[newOffset >> 3] = BigInt(stream.position);
+            if (stream.getdents && offset === 0 && whence === 0) stream.getdents = null;
+            return 0;
+          } catch (e) {
+            if (typeof FS2 == "undefined" || !(e.name === "ErrnoError")) throw e;
+            return e.errno;
+          }
+        }
+        var doWritev2 = (stream, iov, iovcnt, offset) => {
+          if (iovcnt == 1) {
+            return FS2.write(stream, HEAP82, HEAPU322[iov >> 2], HEAPU322[iov + 4 >> 2], offset);
+          }
+          var total = 0;
+          for (var i2 = 0, p5 = iov; i2 < iovcnt; i2++, p5 += 8) {
+            total += HEAPU322[p5 + 4 >> 2];
+          }
+          var view = new Uint8Array(total);
+          var voff = 0;
+          for (var i2 = 0; i2 < iovcnt; i2++, iov += 8) {
+            var ptr = HEAPU322[iov >> 2];
+            var len = HEAPU322[iov + 4 >> 2];
+            view.set(HEAPU82.subarray(ptr, ptr + len), voff);
+            voff += len;
+          }
+          return FS2.write(stream, view, 0, total, offset);
+        };
+        function _fd_write2(fd, iov, iovcnt, pnum) {
+          try {
+            var stream = SYSCALLS2.getStreamFromFD(fd);
+            var num = doWritev2(stream, iov, iovcnt);
+            HEAPU322[pnum >> 2] = num;
+            return 0;
+          } catch (e) {
+            if (typeof FS2 == "undefined" || !(e.name === "ErrnoError")) throw e;
+            return e.errno;
+          }
+        }
+        var wasmTableMirror2 = [];
+        var getWasmTableEntry2 = (funcPtr) => {
+          var func2 = wasmTableMirror2[funcPtr];
+          if (!func2) {
+            wasmTableMirror2[funcPtr] = func2 = wasmTable2.get(funcPtr);
+          }
+          return func2;
+        };
+        var stringToUTF82 = (str, outPtr, maxBytesToWrite) => stringToUTF8Array2(str, HEAPU82, outPtr, maxBytesToWrite);
+        FS2.createPreloadedFile = FS_createPreloadedFile2;
+        FS2.preloadFile = FS_preloadFile2;
+        FS2.staticInit();
+        {
+          if (Module3["noExitRuntime"]) noExitRuntime2 = Module3["noExitRuntime"];
+          if (Module3["print"]) out2 = Module3["print"];
+          if (Module3["printErr"]) err2 = Module3["printErr"];
+          if (Module3["arguments"]) programArgs2 = Module3["arguments"];
+          if (Module3["thisProgram"]) thisProgram2 = Module3["thisProgram"];
+          var preInit2 = Module3["preInit"];
+          if (preInit2) {
+            if (typeof preInit2 == "function") Module3["preInit"] = preInit2 = [preInit2];
+            while (preInit2.length > 0) {
+              preInit2.shift()();
+            }
+          }
+        }
+        Module3["getValue"] = getValue2;
+        Module3["UTF8ToString"] = UTF8ToString2;
+        Module3["stringToUTF8"] = stringToUTF82;
+        Module3["lengthBytesUTF8"] = lengthBytesUTF82;
+        var _wasm_parse_query, _malloc2, _free2, _wasm_parse_query_raw, _wasm_free_parse_result, _wasm_parse_plpgsql, _wasm_fingerprint, _wasm_normalize_query, _wasm_parse_query_detailed, _wasm_free_detailed_result, _wasm_scan, _wasm_free_string, __emscripten_timeout2, _setThrew2, __emscripten_stack_restore2, _emscripten_stack_get_current2, memory2, __indirect_function_table2, wasmMemory2, wasmTable2;
+        function assignWasmExports2(wasmExports3) {
+          _wasm_parse_query = Module3["_wasm_parse_query"] = wasmExports3["B"];
+          _malloc2 = Module3["_malloc"] = wasmExports3["C"];
+          _free2 = Module3["_free"] = wasmExports3["E"];
+          _wasm_parse_query_raw = Module3["_wasm_parse_query_raw"] = wasmExports3["F"];
+          _wasm_free_parse_result = Module3["_wasm_free_parse_result"] = wasmExports3["G"];
+          _wasm_parse_plpgsql = Module3["_wasm_parse_plpgsql"] = wasmExports3["H"];
+          _wasm_fingerprint = Module3["_wasm_fingerprint"] = wasmExports3["I"];
+          _wasm_normalize_query = Module3["_wasm_normalize_query"] = wasmExports3["J"];
+          _wasm_parse_query_detailed = Module3["_wasm_parse_query_detailed"] = wasmExports3["K"];
+          _wasm_free_detailed_result = Module3["_wasm_free_detailed_result"] = wasmExports3["L"];
+          _wasm_scan = Module3["_wasm_scan"] = wasmExports3["M"];
+          _wasm_free_string = Module3["_wasm_free_string"] = wasmExports3["N"];
+          __emscripten_timeout2 = wasmExports3["O"];
+          _setThrew2 = wasmExports3["P"];
+          __emscripten_stack_restore2 = wasmExports3["Q"];
+          _emscripten_stack_get_current2 = wasmExports3["R"];
+          memory2 = wasmMemory2 = wasmExports3["z"];
+          __indirect_function_table2 = wasmTable2 = wasmExports3["D"];
+        }
+        var wasmImports2 = { c: ___assert_fail2, x: __abort_js2, w: __emscripten_runtime_keepalive_clear2, p: __emscripten_throw_longjmp2, o: __setitimer_js2, q: _emscripten_resize_heap2, m: _exit2, u: _fd_close2, r: _fd_read2, s: _fd_seek2, t: _fd_write2, g: invoke_i2, b: invoke_ii2, a: invoke_iii2, d: invoke_iiii2, k: invoke_iiiii2, l: invoke_ji2, e: invoke_v2, f: invoke_vi2, h: invoke_vii2, j: invoke_viii2, i: invoke_viiii2, y: invoke_viiiii2, n: invoke_viiiiiiiiiiiii, v: _proc_exit2 };
+        function invoke_iii2(index, a1, a22) {
+          var sp = stackSave2();
+          try {
+            return getWasmTableEntry2(index)(a1, a22);
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_ii2(index, a1) {
+          var sp = stackSave2();
+          try {
+            return getWasmTableEntry2(index)(a1);
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_i2(index) {
+          var sp = stackSave2();
+          try {
+            return getWasmTableEntry2(index)();
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_v2(index) {
+          var sp = stackSave2();
+          try {
+            getWasmTableEntry2(index)();
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_iiii2(index, a1, a22, a3) {
+          var sp = stackSave2();
+          try {
+            return getWasmTableEntry2(index)(a1, a22, a3);
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_viiii2(index, a1, a22, a3, a4) {
+          var sp = stackSave2();
+          try {
+            getWasmTableEntry2(index)(a1, a22, a3, a4);
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_viiiiiiiiiiiii(index, a1, a22, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13) {
+          var sp = stackSave2();
+          try {
+            getWasmTableEntry2(index)(a1, a22, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13);
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_iiiii2(index, a1, a22, a3, a4) {
+          var sp = stackSave2();
+          try {
+            return getWasmTableEntry2(index)(a1, a22, a3, a4);
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_viii2(index, a1, a22, a3) {
+          var sp = stackSave2();
+          try {
+            getWasmTableEntry2(index)(a1, a22, a3);
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_vi2(index, a1) {
+          var sp = stackSave2();
+          try {
+            getWasmTableEntry2(index)(a1);
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_vii2(index, a1, a22) {
+          var sp = stackSave2();
+          try {
+            getWasmTableEntry2(index)(a1, a22);
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_viiiii2(index, a1, a22, a3, a4, a5) {
+          var sp = stackSave2();
+          try {
+            getWasmTableEntry2(index)(a1, a22, a3, a4, a5);
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+          }
+        }
+        function invoke_ji2(index, a1) {
+          var sp = stackSave2();
+          try {
+            return getWasmTableEntry2(index)(a1);
+          } catch (e) {
+            stackRestore2(sp);
+            if (!(e instanceof EmscriptenEH2)) throw e;
+            _setThrew2(1, 0);
+            return 0n;
+          }
+        }
+        async function run3() {
+          preRun2();
+          if (runDependencies2) {
+            await resolveRunDependencies2();
+          }
+          var setStatus = Module3["setStatus"];
+          if (setStatus) {
+            setStatus("Running...");
+            await new Promise((resolve2) => setTimeout(resolve2, 1));
+            setTimeout(setStatus, 1, "");
+          }
+          if (ABORT2) return;
+          initRuntime2();
+          Module3["onRuntimeInitialized"]?.();
+          postRun2();
+        }
+        var wasmExports2;
+        wasmExports2 = await createWasm2();
+        await run3();
+        ;
+        return Module3;
+      };
+    })();
+    if (typeof exports === "object" && typeof module2 === "object") {
+      module2.exports = PgQueryModule;
+      module2.exports.default = PgQueryModule;
+    } else if (typeof define === "function" && define["amd"]) define([], () => PgQueryModule);
+  }
+});
+
+// node_modules/.pnpm/libpg-query@18.2.4/node_modules/libpg-query/wasm/index.cjs
+var require_wasm = __commonJS({
+  "node_modules/.pnpm/libpg-query@18.2.4/node_modules/libpg-query/wasm/index.cjs"(exports) {
+    "use strict";
+    var __createBinding = exports && exports.__createBinding || (Object.create ? (function(o5, m7, k4, k22) {
+      if (k22 === void 0) k22 = k4;
+      var desc = Object.getOwnPropertyDescriptor(m7, k4);
+      if (!desc || ("get" in desc ? !m7.__esModule : desc.writable || desc.configurable)) {
+        desc = { enumerable: true, get: function() {
+          return m7[k4];
+        } };
+      }
+      Object.defineProperty(o5, k22, desc);
+    }) : (function(o5, m7, k4, k22) {
+      if (k22 === void 0) k22 = k4;
+      o5[k22] = m7[k4];
+    }));
+    var __exportStar = exports && exports.__exportStar || function(m7, exports2) {
+      for (var p5 in m7) if (p5 !== "default" && !Object.prototype.hasOwnProperty.call(exports2, p5)) __createBinding(exports2, m7, p5);
+    };
+    var __importDefault = exports && exports.__importDefault || function(mod) {
+      return mod && mod.__esModule ? mod : { "default": mod };
+    };
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.scan = exports.normalize = exports.fingerprint = exports.parsePlPgSQL = exports.parse = exports.SqlError = void 0;
+    exports.hasSqlDetails = hasSqlDetails;
+    exports.formatSqlError = formatSqlError;
+    exports.loadModule = loadModule2;
+    exports.parseSync = parseSync;
+    exports.parsePlPgSQLSync = parsePlPgSQLSync;
+    exports.fingerprintSync = fingerprintSync;
+    exports.normalizeSync = normalizeSync;
+    exports.scanSync = scanSync;
+    __exportStar(require_types2(), exports);
+    var SqlError = class extends Error {
+      sqlDetails;
+      constructor(message, details) {
+        super(message);
+        this.name = "SqlError";
+        this.sqlDetails = details;
+      }
+    };
+    exports.SqlError = SqlError;
+    function hasSqlDetails(error2) {
+      return error2 instanceof SqlError && error2.sqlDetails !== void 0;
+    }
+    function formatSqlError(error2, query, options = {}) {
+      const { showPosition = true, showQuery = true, color = false, maxQueryLength } = options;
+      const lines = [];
+      const red = color ? "\x1B[31m" : "";
+      const yellow = color ? "\x1B[33m" : "";
+      const reset = color ? "\x1B[0m" : "";
+      lines.push(`${red}Error: ${error2.message}${reset}`);
+      if (error2.sqlDetails) {
+        const { cursorPosition, fileName, functionName, lineNumber } = error2.sqlDetails;
+        if (cursorPosition !== void 0 && cursorPosition >= 0) {
+          lines.push(`Position: ${cursorPosition}`);
+        }
+        if (fileName || functionName || lineNumber) {
+          const details = [];
+          if (fileName)
+            details.push(`file: ${fileName}`);
+          if (functionName)
+            details.push(`function: ${functionName}`);
+          if (lineNumber)
+            details.push(`line: ${lineNumber}`);
+          lines.push(`Source: ${details.join(", ")}`);
+        }
+        if (showQuery && showPosition && cursorPosition !== void 0 && cursorPosition >= 0) {
+          let displayQuery = query;
+          let adjustedPosition = cursorPosition;
+          if (maxQueryLength && query.length > maxQueryLength) {
+            const start2 = Math.max(0, cursorPosition - Math.floor(maxQueryLength / 2));
+            const end = Math.min(query.length, start2 + maxQueryLength);
+            displayQuery = (start2 > 0 ? "..." : "") + query.substring(start2, end) + (end < query.length ? "..." : "");
+            adjustedPosition = cursorPosition - start2 + (start2 > 0 ? 3 : 0);
+          }
+          lines.push(displayQuery);
+          lines.push(" ".repeat(adjustedPosition) + `${yellow}^${reset}`);
+        }
+      } else if (showQuery) {
+        let displayQuery = query;
+        if (maxQueryLength && query.length > maxQueryLength) {
+          displayQuery = query.substring(0, maxQueryLength) + "...";
+        }
+        lines.push(`Query: ${displayQuery}`);
+      }
+      return lines.join("\n");
+    }
+    var libpg_query_js_1 = __importDefault(require_libpg_query());
+    var wasmModule;
+    var stale = false;
+    var loading;
+    var failures = 0;
+    var MAX_STALE_FAILURES = 10;
+    var staleFailures = 0;
+    var provided;
+    function createModule() {
+      const module3 = provided;
+      if (!module3)
+        return (0, libpg_query_js_1.default)();
+      return new Promise((resolve2, reject) => {
+        (0, libpg_query_js_1.default)({
+          instantiateWasm(imports, receive) {
+            WebAssembly.instantiate(module3, imports).then(receive, reject);
+            return {};
+          }
+        }).then(resolve2, reject);
+      });
+    }
+    function instantiate() {
+      if (loading)
+        return loading;
+      const promise = createModule().then((module3) => {
+        wasmModule = module3;
+        stale = false;
+        staleFailures = 0;
+        loading = void 0;
+      }, (error2) => {
+        loading = void 0;
+        throw error2;
+      });
+      loading = promise;
+      promise.catch(() => {
+      });
+      return promise;
+    }
+    instantiate();
+    function callWasm(fn2) {
+      const proc = globalThis.process;
+      const exitCode = proc?.exitCode;
+      try {
+        return fn2();
+      } catch (error2) {
+        failures++;
+        stale = true;
+        if (++staleFailures >= MAX_STALE_FAILURES)
+          wasmModule = void 0;
+        instantiate();
+        if (proc)
+          proc.exitCode = exitCode;
+        if (error2 instanceof Error)
+          throw error2;
+        const reason = typeof error2 === "object" && error2 !== null ? error2.message ?? error2.constructor?.name : error2;
+        throw new Error(`libpg_query terminated (${reason}), most likely out of WASM memory; parse large inputs in smaller pieces`, { cause: error2 });
+      }
+    }
+    function ensureLoaded() {
+      if (!wasmModule)
+        throw new Error("WASM module not initialized. Call `loadModule()` first.");
+    }
+    async function loadModule2(...args2) {
+      const wasm2 = args2[0]?.wasm;
+      if (wasm2 !== void 0) {
+        provided = wasm2 instanceof WebAssembly.Module ? wasm2 : await WebAssembly.compile(wasm2);
+        await loading?.catch(() => {
+        });
+        stale = true;
+      }
+      while (!wasmModule || stale)
+        await instantiate();
+    }
+    function awaitInit(fn2) {
+      return (async (...args2) => {
+        while (!wasmModule || stale)
+          await instantiate();
+        return fn2(...args2);
+      });
+    }
+    var SURROGATE = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g;
+    function stringToPtr(str) {
+      ensureLoaded();
+      if (typeof str !== "string") {
+        throw new TypeError(`Expected a string, got ${typeof str}`);
+      }
+      if (str.includes("\0")) {
+        throw new Error("Query must not contain a NUL (U+0000) character");
+      }
+      const wellFormed = str.replace(SURROGATE, (s4) => s4.length === 2 ? s4 : "\uFFFD");
+      const size = wasmModule.lengthBytesUTF8(wellFormed) + 1;
+      const ptr = wasmModule._malloc(size);
+      if (!ptr) {
+        throw new Error("Failed to allocate memory for query");
+      }
+      wasmModule.stringToUTF8(wellFormed, ptr, size);
+      return ptr;
+    }
+    function ptrToString(ptr) {
+      ensureLoaded();
+      if (typeof ptr !== "number") {
+        throw new TypeError(`Expected a number, got ${typeof ptr}`);
+      }
+      return wasmModule.UTF8ToString(ptr);
+    }
+    exports.parse = awaitInit(async (query) => {
+      if (query === null || query === void 0) {
+        throw new Error("Query cannot be null or undefined");
+      }
+      if (query === "") {
+        throw new Error("Query cannot be empty");
+      }
+      const queryPtr = stringToPtr(query);
+      const failuresBefore = failures;
+      let resultPtr = 0;
+      try {
+        resultPtr = callWasm(() => wasmModule._wasm_parse_query_raw(queryPtr));
+        if (!resultPtr) {
+          throw new Error("Failed to parse query: memory allocation failed");
+        }
+        const parseTreePtr = wasmModule.getValue(resultPtr, "i32");
+        const stderrBufferPtr = wasmModule.getValue(resultPtr + 4, "i32");
+        const errorPtr = wasmModule.getValue(resultPtr + 8, "i32");
+        if (errorPtr) {
+          const messagePtr = wasmModule.getValue(errorPtr, "i32");
+          const funcnamePtr = wasmModule.getValue(errorPtr + 4, "i32");
+          const filenamePtr = wasmModule.getValue(errorPtr + 8, "i32");
+          const lineno = wasmModule.getValue(errorPtr + 12, "i32");
+          const cursorpos = wasmModule.getValue(errorPtr + 16, "i32");
+          const message = messagePtr ? wasmModule.UTF8ToString(messagePtr) : "Unknown error";
+          const funcname = funcnamePtr ? wasmModule.UTF8ToString(funcnamePtr) : void 0;
+          const filename = filenamePtr ? wasmModule.UTF8ToString(filenamePtr) : void 0;
+          throw new SqlError(message, {
+            message,
+            cursorPosition: cursorpos > 0 ? cursorpos - 1 : 0,
+            // Convert to 0-based
+            fileName: filename,
+            functionName: funcname,
+            lineNumber: lineno > 0 ? lineno : void 0
+          });
+        }
+        if (!parseTreePtr) {
+          throw new Error("libpg_query returned no parse tree: out of WASM memory (heap limit is WASM_MAXIMUM_MEMORY, 1 GiB); parse large inputs in smaller pieces");
+        }
+        const parseTreeStr = wasmModule.UTF8ToString(parseTreePtr);
+        return JSON.parse(parseTreeStr);
+      } finally {
+        if (failures === failuresBefore) {
+          wasmModule._free(queryPtr);
+          if (resultPtr) {
+            wasmModule._wasm_free_parse_result(resultPtr);
+          }
+        }
+      }
+    });
+    exports.parsePlPgSQL = awaitInit(async (query) => {
+      const queryPtr = stringToPtr(query);
+      const failuresBefore = failures;
+      let resultPtr = 0;
+      try {
+        resultPtr = callWasm(() => wasmModule._wasm_parse_plpgsql(queryPtr));
+        const resultStr = ptrToString(resultPtr);
+        if (!resultStr.startsWith("{")) {
+          throw new Error(resultStr);
+        }
+        return JSON.parse(resultStr);
+      } finally {
+        if (failures === failuresBefore) {
+          wasmModule._free(queryPtr);
+          if (resultPtr) {
+            wasmModule._wasm_free_string(resultPtr);
+          }
+        }
+      }
+    });
+    exports.fingerprint = awaitInit(async (query) => {
+      const queryPtr = stringToPtr(query);
+      const failuresBefore = failures;
+      let resultPtr = 0;
+      try {
+        resultPtr = callWasm(() => wasmModule._wasm_fingerprint(queryPtr));
+        const resultStr = ptrToString(resultPtr);
+        if (resultStr.startsWith("syntax error") || resultStr.startsWith("deparse error") || resultStr.startsWith("ERROR")) {
+          throw new Error(resultStr);
+        }
+        return resultStr;
+      } finally {
+        if (failures === failuresBefore) {
+          wasmModule._free(queryPtr);
+          if (resultPtr) {
+            wasmModule._wasm_free_string(resultPtr);
+          }
+        }
+      }
+    });
+    exports.normalize = awaitInit(async (query) => {
+      const queryPtr = stringToPtr(query);
+      const failuresBefore = failures;
+      let resultPtr = 0;
+      try {
+        resultPtr = callWasm(() => wasmModule._wasm_normalize_query(queryPtr));
+        const resultStr = ptrToString(resultPtr);
+        if (resultStr.startsWith("syntax error") || resultStr.startsWith("deparse error") || resultStr.startsWith("ERROR")) {
+          throw new Error(resultStr);
+        }
+        return resultStr;
+      } finally {
+        if (failures === failuresBefore) {
+          wasmModule._free(queryPtr);
+          if (resultPtr) {
+            wasmModule._wasm_free_string(resultPtr);
+          }
+        }
+      }
+    });
+    function parseSync(query) {
+      if (!wasmModule) {
+        throw new Error("WASM module not initialized. Call loadModule() first.");
+      }
+      if (query === null || query === void 0) {
+        throw new Error("Query cannot be null or undefined");
+      }
+      if (query === "") {
+        throw new Error("Query cannot be empty");
+      }
+      const queryPtr = stringToPtr(query);
+      const failuresBefore = failures;
+      let resultPtr = 0;
+      try {
+        resultPtr = callWasm(() => wasmModule._wasm_parse_query_raw(queryPtr));
+        if (!resultPtr) {
+          throw new Error("Failed to parse query: memory allocation failed");
+        }
+        const parseTreePtr = wasmModule.getValue(resultPtr, "i32");
+        const stderrBufferPtr = wasmModule.getValue(resultPtr + 4, "i32");
+        const errorPtr = wasmModule.getValue(resultPtr + 8, "i32");
+        if (errorPtr) {
+          const messagePtr = wasmModule.getValue(errorPtr, "i32");
+          const funcnamePtr = wasmModule.getValue(errorPtr + 4, "i32");
+          const filenamePtr = wasmModule.getValue(errorPtr + 8, "i32");
+          const lineno = wasmModule.getValue(errorPtr + 12, "i32");
+          const cursorpos = wasmModule.getValue(errorPtr + 16, "i32");
+          const message = messagePtr ? wasmModule.UTF8ToString(messagePtr) : "Unknown error";
+          const funcname = funcnamePtr ? wasmModule.UTF8ToString(funcnamePtr) : void 0;
+          const filename = filenamePtr ? wasmModule.UTF8ToString(filenamePtr) : void 0;
+          throw new SqlError(message, {
+            message,
+            cursorPosition: cursorpos > 0 ? cursorpos - 1 : 0,
+            // Convert to 0-based
+            fileName: filename,
+            functionName: funcname,
+            lineNumber: lineno > 0 ? lineno : void 0
+          });
+        }
+        if (!parseTreePtr) {
+          throw new Error("libpg_query returned no parse tree: out of WASM memory (heap limit is WASM_MAXIMUM_MEMORY, 1 GiB); parse large inputs in smaller pieces");
+        }
+        const parseTreeStr = wasmModule.UTF8ToString(parseTreePtr);
+        return JSON.parse(parseTreeStr);
+      } finally {
+        if (failures === failuresBefore) {
+          wasmModule._free(queryPtr);
+          if (resultPtr) {
+            wasmModule._wasm_free_parse_result(resultPtr);
+          }
+        }
+      }
+    }
+    function parsePlPgSQLSync(query) {
+      if (!wasmModule) {
+        throw new Error("WASM module not initialized. Call loadModule() first.");
+      }
+      const queryPtr = stringToPtr(query);
+      const failuresBefore = failures;
+      let resultPtr = 0;
+      try {
+        resultPtr = callWasm(() => wasmModule._wasm_parse_plpgsql(queryPtr));
+        const resultStr = ptrToString(resultPtr);
+        if (!resultStr.startsWith("{")) {
+          throw new Error(resultStr);
+        }
+        return JSON.parse(resultStr);
+      } finally {
+        if (failures === failuresBefore) {
+          wasmModule._free(queryPtr);
+          if (resultPtr) {
+            wasmModule._wasm_free_string(resultPtr);
+          }
+        }
+      }
+    }
+    function fingerprintSync(query) {
+      if (!wasmModule) {
+        throw new Error("WASM module not initialized. Call loadModule() first.");
+      }
+      const queryPtr = stringToPtr(query);
+      const failuresBefore = failures;
+      let resultPtr = 0;
+      try {
+        resultPtr = callWasm(() => wasmModule._wasm_fingerprint(queryPtr));
+        const resultStr = ptrToString(resultPtr);
+        if (resultStr.startsWith("syntax error") || resultStr.startsWith("deparse error") || resultStr.startsWith("ERROR")) {
+          throw new Error(resultStr);
+        }
+        return resultStr;
+      } finally {
+        if (failures === failuresBefore) {
+          wasmModule._free(queryPtr);
+          if (resultPtr) {
+            wasmModule._wasm_free_string(resultPtr);
+          }
+        }
+      }
+    }
+    function normalizeSync(query) {
+      if (!wasmModule) {
+        throw new Error("WASM module not initialized. Call loadModule() first.");
+      }
+      const queryPtr = stringToPtr(query);
+      const failuresBefore = failures;
+      let resultPtr = 0;
+      try {
+        resultPtr = callWasm(() => wasmModule._wasm_normalize_query(queryPtr));
+        const resultStr = ptrToString(resultPtr);
+        if (resultStr.startsWith("syntax error") || resultStr.startsWith("deparse error") || resultStr.startsWith("ERROR")) {
+          throw new Error(resultStr);
+        }
+        return resultStr;
+      } finally {
+        if (failures === failuresBefore) {
+          wasmModule._free(queryPtr);
+          if (resultPtr) {
+            wasmModule._wasm_free_string(resultPtr);
+          }
+        }
+      }
+    }
+    exports.scan = awaitInit(async (query) => {
+      const queryPtr = stringToPtr(query);
+      const failuresBefore = failures;
+      let resultPtr = 0;
+      try {
+        resultPtr = callWasm(() => wasmModule._wasm_scan(queryPtr));
+        const resultStr = ptrToString(resultPtr);
+        if (resultStr.startsWith("syntax error") || resultStr.startsWith("deparse error") || resultStr.startsWith("ERROR")) {
+          throw new Error(resultStr);
+        }
+        return JSON.parse(resultStr);
+      } finally {
+        if (failures === failuresBefore) {
+          wasmModule._free(queryPtr);
+          if (resultPtr) {
+            wasmModule._wasm_free_string(resultPtr);
+          }
+        }
+      }
+    });
+    function scanSync(query) {
+      if (!wasmModule) {
+        throw new Error("WASM module not initialized. Call loadModule() first.");
+      }
+      const queryPtr = stringToPtr(query);
+      const failuresBefore = failures;
+      let resultPtr = 0;
+      try {
+        resultPtr = callWasm(() => wasmModule._wasm_scan(queryPtr));
+        const resultStr = ptrToString(resultPtr);
+        if (resultStr.startsWith("syntax error") || resultStr.startsWith("deparse error") || resultStr.startsWith("ERROR")) {
+          throw new Error(resultStr);
+        }
+        return JSON.parse(resultStr);
+      } finally {
+        if (failures === failuresBefore) {
+          wasmModule._free(queryPtr);
+          if (resultPtr) {
+            wasmModule._wasm_free_string(resultPtr);
+          }
+        }
+      }
+    }
+  }
+});
+
 // src/index.ts
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29666,6 +32746,17 @@ function getMultilineInput(name2, options) {
     return inputs;
   }
   return inputs.map((input) => input.trim());
+}
+function getBooleanInput(name2, options) {
+  const trueValue = ["true", "True", "TRUE"];
+  const falseValue = ["false", "False", "FALSE"];
+  const val = getInput(name2, options);
+  if (trueValue.includes(val))
+    return true;
+  if (falseValue.includes(val))
+    return false;
+  throw new TypeError(`Input does not meet YAML 1.2 "Core Schema" specification: ${name2}
+Support boolean input list: \`true | True | TRUE | false | False | FALSE\``);
 }
 function setOutput(name2, value) {
   const filePath = process.env["GITHUB_OUTPUT"] || "";
@@ -33864,12 +36955,7 @@ function getOctokit(token, options, ...additionalPlugins) {
 var INPUT_DEFAULT = {
   ID: "default",
   MAX_TABLES: "40",
-  MAX_PIXELS: "40000000",
   RETENTION_DAYS: "7"
-};
-var BOOLEAN_INPUT = {
-  TRUE: "true",
-  FALSE: "false"
 };
 var COMMENT_PAGE_SIZE = 100;
 var USER_TYPE = {
@@ -33978,11 +37064,6 @@ var RISK_OVERHEAD = 30;
 var SHORT_SHA_LENGTH = 7;
 var MAX_ERROR_DETAIL = 4e3;
 var MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g;
-var AMPERSAND = /&/g;
-var LESS_THAN = /</g;
-var GREATER_THAN = />/g;
-var DOUBLE_QUOTE = /"/g;
-var AT_SIGN = /@/g;
 var BACKTICK = /`/g;
 var LINE_BREAKS = /[\r\n]+/g;
 var NOT_FOUND = -1;
@@ -34164,26 +37245,6 @@ var SCOPE = {
   RELATED: "related",
   ALL: "all"
 };
-var EDGE_STYLE = {
-  ORTHO: "ortho",
-  CURVED: "curved"
-};
-var DIRECTION = {
-  VERTICAL: "vertical",
-  HORIZONTAL: "horizontal"
-};
-var RANKDIR = {
-  [DIRECTION.VERTICAL]: "TB",
-  [DIRECTION.HORIZONTAL]: "LR"
-};
-var SPLINES = {
-  [EDGE_STYLE.ORTHO]: "ortho",
-  [EDGE_STYLE.CURVED]: "spline"
-};
-var PORT_SIDE = {
-  EAST: "e",
-  WEST: "w"
-};
 var COLORS = {
   [STATUS.REMOVED]: {
     fill: "#ffd7d5",
@@ -34213,6 +37274,7 @@ var HEADER = "#dde3ea";
 var FONT = "Helvetica";
 var MAX_TEXT_LENGTH = 80;
 var ELLIPSIS = "...";
+var MAX_PIXELS = 4e7;
 var COLLAPSE_ABOVE = 8;
 var MIN_COLLAPSED = 2;
 var SCALE = 1.5;
@@ -34229,51 +37291,11 @@ var SVG_SIZE = /<svg[^>]*\swidth="([\d.]+)pt"[^>]*\sheight="([\d.]+)pt"/;
 var SVG_FONT_SIZE = /font-size="([\d.]+)"/g;
 var NON_ASCII2 = /[\u0080-\uffff]/g;
 var CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
-var HTML_SPECIAL_CHAR = /[&<>"']/g;
-var HTML_ESCAPE = /* @__PURE__ */ new Map([
-  ["&", "&amp;"],
-  ["<", "&lt;"],
-  [">", "&gt;"],
-  ['"', "&quot;"],
-  ["'", "&#39;"]
-]);
 var DOT_SPECIAL_CHAR = /[\\"]/g;
 var DOT_ESCAPE = /* @__PURE__ */ new Map([
   ["\\", "\\\\"],
   ['"', '\\"']
 ]);
-
-// src/git/const.ts
-var OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
-var MAX_BUFFER = 256 * 1024 * 1024;
-var GIT_OBJECT_TYPE = {
-  BLOB: "blob"
-};
-var GIT_FILE_MODE = {
-  SYMLINK: "120000"
-};
-var ORDER = {
-  NUMERIC: "numeric",
-  LEXICAL: "lexical"
-};
-var PATH_SEPARATOR = "/";
-var GLOB_CHAR = {
-  STAR: "*",
-  QUESTION: "?",
-  OPEN_BRACKET: "[",
-  CLOSE_BRACKET: "]",
-  OPEN_BRACE: "{",
-  CLOSE_BRACE: "}",
-  COMMA: ",",
-  SLASH: PATH_SEPARATOR
-};
-var BACKSLASH = /\\/g;
-var LEADING_DOT_SLASH = /^\.\//;
-var LEADING_SLASH = /^\//;
-var REGEXP_SPECIAL_CHAR = /[.+^$()|\\/]/g;
-var NEGATED_CLASS = /^!/;
-var DIGIT_OR_NON_DIGIT_RUN = /(\d+)|(\D+)/g;
-var STARTS_WITH_DIGIT = /^\d/;
 
 // src/schema/const.ts
 var DIALECT = {
@@ -34302,25 +37324,11 @@ var SQL_CHAR = {
   OPEN_BRACKET: "[",
   CLOSE_BRACKET: "]",
   OPEN_PAREN: "(",
-  CLOSE_PAREN: ")",
-  SEMICOLON: ";",
-  DASH: "-",
-  SLASH: "/",
-  STAR: "*",
-  DOLLAR: "$"
+  CLOSE_PAREN: ")"
 };
 var IDENTIFIER_START = /[A-Za-z_]/;
 var IDENTIFIER_PART = /[A-Za-z0-9_$]/;
-var DOLLAR_TAG = /^\$[A-Za-z_]*\$/;
 var WHITESPACE = /\s/;
-var IDENT = String.raw`(?:"(?:[^"]|"")+"|\x60(?:[^\x60]|\x60\x60)+\x60|\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_$]*)`;
-var NAME = String.raw`(${IDENT}(?:\s*\.\s*${IDENT})?)`;
-var RENAME_TABLE = new RegExp(
-  String.raw`^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${NAME}\s+RENAME\s+TO\s+${NAME}\s*$`,
-  "i"
-);
-var QUALIFIED_NAME_SEPARATOR = /\s*\.\s*(?=(?:[^"]*"[^"]*")*[^"]*$)/;
-var DEFAULT_SCHEMAS = ["public", "main"];
 var SQL_TOKEN = {
   LINE_COMMENT: "--",
   BLOCK_COMMENT_START: "/*",
@@ -34337,15 +37345,13 @@ var QUOTE_CHARS = /* @__PURE__ */ new Set([
 var BALANCED_DEPTH = 0;
 var WHITESPACE_RUN = /\s+/g;
 var QUALIFIED_SEPARATOR = ".";
-var DOUBLE_QUOTED_NAME = /^".*"$/;
-var BACKTICK_QUOTED_NAME = /^`.*`$/;
-var BRACKET_QUOTED_NAME = /^\[.*\]$/;
 var SQLITE_INDEX_WHERE = /\bWHERE\b([\s\S]*)$/i;
 var TRAILING_SEMICOLON = /;$/;
 var SQL_QUOTED = /('(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])/;
 var PAREN_PADDING = /\s*([(),])\s*/g;
 var QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g;
 var SQLITE_FILE_KEYWORD = /ATTACH|VACUUM/i;
+var SQLITE_RENAME_KEYWORD = /RENAME/i;
 var SQLITE_FILE_WRITE = /^(?:ATTACH\b|VACUUM\b[\s\S]*\bINTO\b)/i;
 var SQLITE_LEADING_FILLER = /^(?:\s+|;|--[^\n]*(?:\n|$)|\/\*[\s\S]*?(?:\*\/|$))*/;
 var SQLITE_TABLE_TYPE = {
@@ -34392,7 +37398,17 @@ var PG_QUOTED = String.raw`(?:"(?:[^"]|"")*"|[^\s."]+)`;
 var PG_INDEX_NAMES = new RegExp(
   String.raw`^CREATE (UNIQUE )?INDEX ${PG_QUOTED} ON (?:ONLY )?${PG_QUOTED}(?:\.${PG_QUOTED})? `
 );
-var PG_OUTSIDE_TRANSACTION = /^(?:VACUUM|REINDEX|CREATE DATABASE|DROP DATABASE|ALTER SYSTEM)\b|\bCONCURRENTLY\b/i;
+var PG_OUTSIDE_TRANSACTION = [
+  "VacuumStmt",
+  "ReindexStmt",
+  "CreatedbStmt",
+  "DropdbStmt",
+  "AlterSystemStmt"
+];
+var PG_CONCURRENT_FLAG = "concurrent";
+var PG_OBJECT_TYPE = {
+  TABLE: "OBJECT_TABLE"
+};
 var PG_INDEX_USING = / USING \w+ \(/;
 var PG_INDEX_WHERE = / WHERE \(?([\s\S]*?)\)?$/;
 
@@ -34412,20 +37428,16 @@ var readInputs = () => {
     dialect: readChoice("dialect", DIALECT, DIALECT.SQLITE),
     include,
     exclude: readList("exclude"),
-    order: readChoice("order", ORDER, ORDER.NUMERIC),
     scope: readChoice("scope", SCOPE, SCOPE.RELATED),
     maxTables: readPositive("max-tables", INPUT_DEFAULT.MAX_TABLES),
-    maxPixels: readPositive("max-pixels", INPUT_DEFAULT.MAX_PIXELS),
     retentionDays: readPositive("retention-days", INPUT_DEFAULT.RETENTION_DAYS),
-    edgeStyle: readChoice("edge-style", EDGE_STYLE, EDGE_STYLE.ORTHO),
-    direction: readChoice("direction", DIRECTION, DIRECTION.VERTICAL),
-    collapse: readChoice("collapse-columns", BOOLEAN_INPUT, BOOLEAN_INPUT.TRUE) === BOOLEAN_INPUT.TRUE,
+    collapse: getBooleanInput("collapse-columns"),
     id,
     token: getInput("github-token", { required: true })
   };
 };
-var readChoice = (name2, choices, fallback) => {
-  const value = getInput(name2) || fallback;
+var readChoice = (name2, choices, fallback) => pickChoice(name2, choices, getInput(name2) || fallback);
+var pickChoice = (name2, choices, value) => {
   const choice = Object.values(choices).find((candidate) => candidate === value);
   if (choice === void 0) {
     throw new Error(`${name2} must be one of ${Object.values(choices).join(", ")} (got "${value}").`);
@@ -34441,6 +37453,20 @@ var readPositive = (name2, fallback) => {
   return number;
 };
 var readList = (name2) => getMultilineInput(name2).flatMap((line) => line.split(",")).map((item) => item.trim()).filter(Boolean);
+
+// src/utils/const.ts
+var HTML_SPECIAL_CHAR = /[&<>"'@]/g;
+var HTML_ESCAPE = /* @__PURE__ */ new Map([
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&#39;"],
+  ["@", "&#64;"]
+]);
+
+// src/utils/escapeHtml.ts
+var escapeHtml = (text) => text.replace(HTML_SPECIAL_CHAR, (char) => HTML_ESCAPE.get(char) ?? char);
 
 // src/comment/body.ts
 var buildChangesBody = ({
@@ -34530,7 +37556,7 @@ var describeImage = (image, imageFailure, omittedReason) => {
 };
 var embedImage = ({ url, width, height }) => {
   const scale = Math.min(1, IMAGE_BOX.WIDTH / width, IMAGE_BOX.HEIGHT / height);
-  const src = escapeAttribute(url);
+  const src = escapeHtml(url);
   return `<a href="${src}"><img src="${src}" alt="ER diagram" width="${Math.max(1, Math.round(width * scale))}" height="${Math.max(1, Math.round(height * scale))}"></a>`;
 };
 var describeImageFailure = (reason) => reason === IMAGE_FAILURE.NO_PERMISSION ? "To show the diagram here, give the workflow `contents: write` permission." : "The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.";
@@ -34554,9 +37580,7 @@ var fitList = (items, budget) => {
     used: sum(costs.slice(0, cutoff)) + lineCost(more)
   };
 };
-var escapeMarkdown = (text) => text.replace(MARKDOWN_SPECIAL_CHAR, "\\$1").replace(AMPERSAND, "&amp;").replace(LESS_THAN, "&lt;").replace(GREATER_THAN, "&gt;").replace(DOUBLE_QUOTE, "&quot;").replace(AT_SIGN, "&#64;").replace(LINE_BREAKS, " ");
-var escapeHtml = (text) => text.replace(AMPERSAND, "&amp;").replace(LESS_THAN, "&lt;").replace(GREATER_THAN, "&gt;").replace(AT_SIGN, "&#64;");
-var escapeAttribute = (text) => escapeHtml(text).replace(DOUBLE_QUOTE, "&quot;");
+var escapeMarkdown = (text) => escapeHtml(text.replace(MARKDOWN_SPECIAL_CHAR, "\\$1")).replace(LINE_BREAKS, " ");
 var escapeCode = (text) => text.replace(BACKTICK, "'").replace(LINE_BREAKS, " ");
 
 // src/comment/marker.ts
@@ -34719,38 +37743,23 @@ var labelGroups = (prefix, items, listColumns) => {
 var listMarks = (group) => group.columns.map((column) => ({ column, label: group.label }));
 
 // src/diagram/dot.ts
-var buildDot = ({
-  before,
-  after,
-  diff,
-  selected,
-  title,
-  edgeStyle,
-  direction,
-  collapse,
-  lineLabels = false
-}) => {
+var buildDot = ({ before, after, diff, selected, title, collapse }) => {
   useDialect(after.dialect);
   const nodes = buildNodes(before, after, diff.tables, selected, collapse);
   const nodeList = [...nodes.values()];
-  const options = {
-    isOrtho: edgeStyle === EDGE_STYLE.ORTHO,
-    isVertical: direction === DIRECTION.VERTICAL,
-    hasLineLabels: lineLabels
-  };
   const plans = nodeList.flatMap((node) => planEdges(node, before, after));
   const unchanged = plans.filter((plan) => plan.status === void 0);
   const changed = plans.filter((plan) => plan.status !== void 0);
   const lines = [
     "digraph er {",
-    `  graph [rankdir=${RANKDIR[direction]}, splines=${SPLINES[edgeStyle]}, outputorder=edgesfirst, forcelabels=true, nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, label="${escapeDotString(title)}"];`,
+    `  graph [rankdir=TB, splines=ortho, outputorder=edgesfirst, forcelabels=true, nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, label="${escapeDotString(title)}"];`,
     `  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`,
     `  edge [dir=both, color="${MUTED.line}", arrowsize=0.9, penwidth=1.2, fontname="${FONT}"];`,
     ...nodeList.map((node) => `  ${node.id} [label=<${drawTable(node)}>];`),
     ...nodes.size === 0 ? [
       `  empty [shape=box, style="rounded,dashed", color="${MUTED.border}", label="(no tables)"];`
     ] : [],
-    ...[...unchanged, ...changed].flatMap((plan) => drawEdge(plan, nodes, options) ?? []),
+    ...[...unchanged, ...changed].flatMap((plan) => drawEdge(plan, nodes) ?? []),
     "}"
   ];
   return `${lines.join("\n")}
@@ -34786,8 +37795,7 @@ var buildNodes = (before, after, tableDiffs, selected, collapse) => {
             visible: listVisibleRows(rows, labelsBefore, labelsAfter, collapse),
             labelsBefore,
             labelsAfter,
-            id: `t${i2}`,
-            lineLabelCount: 0
+            id: `t${i2}`
           }
         ]
       ];
@@ -34855,8 +37863,7 @@ var planRemovedEdges = (child, table, schema) => (child.diff?.relations.removed 
     schema,
     table,
     fk,
-    status: STATUS.REMOVED,
-    what: []
+    status: STATUS.REMOVED
   })
 );
 var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
@@ -34867,8 +37874,7 @@ var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
       schema,
       table,
       fk,
-      status: STATUS.CHANGED,
-      what: change.what
+      status: STATUS.CHANGED
     };
   }
   const isAdded = child.diff?.relations.added.includes(fk);
@@ -34877,54 +37883,31 @@ var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
     schema,
     table,
     fk,
-    status: isAdded ? STATUS.ADDED : void 0,
-    what: []
+    status: isAdded ? STATUS.ADDED : void 0
   };
 });
-var drawEdge = ({ child, schema, table, fk, status, what }, nodes, { isOrtho, isVertical, hasLineLabels }) => {
+var drawEdge = ({ child, schema, table, fk, status }, nodes) => {
   const parentTable = findTable(schema.tables, fk.refTable);
   const parent = parentTable && nodes.get(nameKey(parentTable.name));
   if (!parent) {
     return null;
   }
   const ends = deriveRelationEnds(table, fk);
-  const isRowToRow = !isOrtho && !isVertical;
-  const from = isRowToRow ? `${child.id}${drawPort(child, fk.columns[0], PORT_SIDE.EAST)}` : child.id;
-  const to = isRowToRow ? `${parent.id}${drawPort(parent, fk.refColumns[0], PORT_SIDE.WEST)}` : parent.id;
   const tail = `arrowtail=${SYMBOL[ends.child]}`;
   const head = `arrowhead=${SYMBOL[ends.parent]}`;
   if (!status) {
-    return `  ${from} -> ${to} [${tail}, ${head}];`;
+    return `  ${child.id} -> ${parent.id} [${tail}, ${head}];`;
   }
-  const color = COLORS[status].line;
   const style = [
-    `color="${color}"`,
+    `color="${COLORS[status].line}"`,
     "penwidth=2.2",
     ...status === STATUS.REMOVED ? ["style=dashed"] : []
   ].join(", ");
-  if (!hasLineLabels) {
-    return `  ${from} -> ${to} [${tail}, ${head}, ${style}];`;
-  }
-  const label = `${child.id}_${status.charAt(0)}${child.lineLabelCount}`;
-  child.lineLabelCount += 1;
-  const details = status === STATUS.CHANGED ? what : listActions(fk);
-  return [
-    `  ${label} [shape=plain, label=<${drawEdgeLabel(fk, color, details)}>];`,
-    `  ${from} -> ${label} [${tail}, arrowhead=none, ${style}];`,
-    `  ${label} -> ${to} [arrowtail=none, ${head}, ${style}];`
-  ].join("\n");
+  return `  ${child.id} -> ${parent.id} [${tail}, ${head}, ${style}];`;
 };
-var drawPort = (node, column, side) => {
-  const index = node.rows.findIndex((row) => isSameName(row.name, column ?? ""));
-  return index >= 0 && node.visible.has(index) ? `:"c${index}${side}":${side}` : "";
-};
-var drawEdgeLabel = (fk, color, details) => {
-  const text = [`${fk.columns.join(", ")} \u2192 ${fk.refTable}`, ...details].map((line) => escapeHtml2(truncate(line))).join("<BR/>");
-  return `<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white"><TR><TD><FONT POINT-SIZE="9" COLOR="${color}">${text}</FONT></TD></TR></TABLE>`;
-};
-var escapeHtml2 = (text) => {
+var escapeLabel = (text) => {
   const wide = (text.match(NON_ASCII2) ?? []).length;
-  return text.replace(HTML_SPECIAL_CHAR, (char) => HTML_ESCAPE.get(char) ?? char).replace(CONTROL_CHARS, " ") + " ".repeat(wide);
+  return escapeHtml(text).replace(CONTROL_CHARS, " ") + " ".repeat(wide);
 };
 var truncate = (text) => text.length > MAX_TEXT_LENGTH ? `${text.slice(0, MAX_TEXT_LENGTH - ELLIPSIS.length)}${ELLIPSIS}` : text;
 var listActions = (fk) => [
@@ -34941,7 +37924,7 @@ var drawTable = (node) => {
   const title = diff?.renamedFrom ? `${diff.renamedFrom} \u2192 ${table.name}` : table.name;
   const hidden = rows.length - visible.size;
   const lines = [
-    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeHtml2(mark + title)}</B>`, diff ? TEXT : void 0)}</TD></TR>`,
+    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeLabel(mark + title)}</B>`, diff ? TEXT : void 0)}</TD></TR>`,
     ...rows.flatMap((row, i2) => visible.has(i2) ? [drawRow(node, row, i2)] : []),
     ...hidden > 0 ? [
       `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="9"><I>+${hidden} unchanged column${hidden > 1 ? "s" : ""}</I></FONT></TD></TR>`
@@ -34958,8 +37941,8 @@ var drawRow = ({ labelsBefore, labelsAfter }, row, i2) => {
   const keysBefore = row.before ? joinLabels(labelsBefore) : "";
   const keysAfter = row.after ? joinLabels(labelsAfter) : "";
   const keys = row.diff?.changed.keys && keysBefore !== keysAfter ? `${keysBefore || EMPTY_MARK} \u2192 ${keysAfter || EMPTY_MARK}` : row.after ? keysAfter : keysBefore;
-  const name2 = row.current.pk > 0 ? `<B>${escapeHtml2(row.name)}</B>` : escapeHtml2(row.name);
-  return `<TR><TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${drawFont(escapeHtml2(status ? COLORS[status].mark : ""), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(escapeHtml2(keys), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(name2, color)}</TD><TD${background} ALIGN="LEFT" PORT="c${i2}e">${drawFont(describeAttributes(row), color)}</TD></TR>`;
+  const name2 = row.current.pk > 0 ? `<B>${escapeLabel(row.name)}</B>` : escapeLabel(row.name);
+  return `<TR><TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${drawFont(escapeLabel(status ? COLORS[status].mark : ""), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(escapeLabel(keys), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(name2, color)}</TD><TD${background} ALIGN="LEFT" PORT="c${i2}e">${drawFont(describeAttributes(row), color)}</TD></TR>`;
 };
 var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
   const tableStatus = diff?.status;
@@ -35009,14 +37992,14 @@ var describeAttributes = ({ diff, before, after, current }) => {
     return [...describeType(current), ...describeDefault(current)].join(" ");
   }
   const { changed } = diff;
-  const typePart = changed.type || changed.notNull ? [escapeHtml2(`${toTypeText(before) || EMPTY_MARK} \u2192 ${toTypeText(after) || EMPTY_MARK}`)] : describeType(after);
+  const typePart = changed.type || changed.notNull ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} \u2192 ${toTypeText(after) || EMPTY_MARK}`)] : describeType(after);
   const defaultPart = changed.default ? [drawSmall(`DEFAULT ${before.default ?? EMPTY_MARK} \u2192 ${after.default ?? EMPTY_MARK}`)] : describeDefault(after);
   return [...typePart, ...defaultPart].join(" ");
 };
 var toTypeText = (column) => `${column.type}${column.notNull ? "" : "?"}`;
-var describeType = (column) => toTypeText(column) ? [escapeHtml2(toTypeText(column))] : [];
+var describeType = (column) => toTypeText(column) ? [escapeLabel(toTypeText(column))] : [];
 var describeDefault = (column) => column.default === null ? [] : [drawSmall(`DEFAULT ${column.default}`)];
-var drawSmall = (text) => `<FONT POINT-SIZE="9">${escapeHtml2(truncate(text))}</FONT>`;
+var drawSmall = (text) => `<FONT POINT-SIZE="9">${escapeLabel(truncate(text))}</FONT>`;
 var drawFont = (html, color) => !html || !color ? html : `<FONT COLOR="${color}">${html}</FONT>`;
 
 // src/diagram/render.ts
@@ -39128,6 +42111,18 @@ var hasSameColumns = (x8, y6) => x8.columns.length === y6.columns.length && x8.c
 
 // src/git/files.ts
 import { createHash } from "node:crypto";
+import { posix as posix2 } from "node:path";
+
+// src/git/const.ts
+var OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+var MAX_BUFFER = 256 * 1024 * 1024;
+var GIT_OBJECT_TYPE = {
+  BLOB: "blob"
+};
+var GIT_FILE_MODE = {
+  SYMLINK: "120000"
+};
+var LEADING_DOT_SLASH_OR_SLASH = /^(?:\.\/|\/)/;
 
 // src/git/git.ts
 import { execFile } from "node:child_process";
@@ -39173,138 +42168,17 @@ var readParents = async (cwd, commit) => {
   }
 };
 
-// src/git/glob.ts
-var globToRegExp = (pattern) => {
-  const normalized = pattern.trim().replace(BACKSLASH, "/").replace(LEADING_DOT_SLASH, "").replace(LEADING_SLASH, "");
-  let source = "";
-  let position = 0;
-  let braces = 0;
-  while (position < normalized.length) {
-    const token = readToken(normalized, position, braces);
-    source += token.source;
-    position += token.width;
-    braces = token.braces;
-  }
-  if (braces > 0) {
-    throw new Error(`Unbalanced "{" in pattern: ${pattern}`);
-  }
-  return new RegExp(`^${source}$`);
-};
-var readToken = (pattern, position, braces) => {
-  const char = pattern.charAt(position);
-  if (char === GLOB_CHAR.STAR) {
-    return readStar(pattern, position, braces);
-  }
-  if (char === GLOB_CHAR.QUESTION) {
-    return {
-      source: "[^/]",
-      width: 1,
-      braces
-    };
-  }
-  if (char === GLOB_CHAR.OPEN_BRACKET) {
-    return readCharacterClass(pattern, position, braces);
-  }
-  if (char === GLOB_CHAR.OPEN_BRACE) {
-    return {
-      source: "(?:",
-      width: 1,
-      braces: braces + 1
-    };
-  }
-  if (char === GLOB_CHAR.CLOSE_BRACE && braces > 0) {
-    return {
-      source: ")",
-      width: 1,
-      braces: braces - 1
-    };
-  }
-  if (char === GLOB_CHAR.COMMA && braces > 0) {
-    return {
-      source: "|",
-      width: 1,
-      braces
-    };
-  }
-  return {
-    source: char.replace(REGEXP_SPECIAL_CHAR, "\\$&"),
-    width: 1,
-    braces
-  };
-};
-var readStar = (pattern, position, braces) => {
-  if (pattern.charAt(position + 1) !== GLOB_CHAR.STAR) {
-    return {
-      source: "[^/]*",
-      width: 1,
-      braces
-    };
-  }
-  const hasSlash = pattern.charAt(position + 2) === GLOB_CHAR.SLASH;
-  return {
-    source: hasSlash ? "(?:.*/)?" : ".*",
-    width: hasSlash ? 3 : 2,
-    braces
-  };
-};
-var readCharacterClass = (pattern, position, braces) => {
-  const end = pattern.indexOf(GLOB_CHAR.CLOSE_BRACKET, position + 1);
-  if (end < 0) {
-    return {
-      source: "\\[",
-      width: 1,
-      braces
-    };
-  }
-  const body2 = pattern.slice(position + 1, end).replace(NEGATED_CLASS, "^").replace(BACKSLASH, "\\\\");
-  return {
-    source: `[${body2}]`,
-    width: end + 1 - position,
-    braces
-  };
-};
-
-// src/git/path.ts
-var getBaseName = (path2) => path2.slice(path2.lastIndexOf(PATH_SEPARATOR) + 1);
-
 // src/git/order.ts
-var orderFiles = (files, order) => {
-  const compareNames2 = order === ORDER.NUMERIC ? compareNumeric : compareLexical;
-  return [...files].sort(
-    (a3, b4) => compareNames2(getBaseName(a3.path), getBaseName(b4.path)) || compareLexical(a3.path, b4.path)
-  );
-};
-var compareLexical = (a3, b4) => {
-  if (a3 < b4) {
-    return -1;
-  }
-  return a3 > b4 ? 1 : 0;
-};
-var compareNumeric = (a3, b4) => {
-  const partsA = a3.match(DIGIT_OR_NON_DIGIT_RUN) ?? [];
-  const partsB = b4.match(DIGIT_OR_NON_DIGIT_RUN) ?? [];
-  const shared = Math.min(partsA.length, partsB.length);
-  for (let i2 = 0; i2 < shared; i2++) {
-    const result = compareParts(partsA[i2] ?? "", partsB[i2] ?? "");
-    if (result) {
-      return result;
-    }
-  }
-  return partsA.length - partsB.length;
-};
-var compareParts = (x8, y6) => {
-  if (x8 === y6) {
+import { posix } from "node:path";
+var collator = new Intl.Collator("en", { numeric: true });
+var orderFiles = (files) => [...files].sort(
+  (a3, b4) => collator.compare(posix.basename(a3.path), posix.basename(b4.path)) || comparePaths(a3.path, b4.path)
+);
+var comparePaths = (a3, b4) => {
+  if (a3 === b4) {
     return 0;
   }
-  if (STARTS_WITH_DIGIT.test(x8) && STARTS_WITH_DIGIT.test(y6)) {
-    const numberX = BigInt(x8);
-    const numberY = BigInt(y6);
-    if (numberX !== numberY) {
-      return numberX < numberY ? -1 : 1;
-    }
-    return x8.length < y6.length ? 1 : -1;
-  }
-  return x8 < y6 ? -1 : 1;
+  return a3 < b4 ? -1 : 1;
 };
 
 // src/git/files.ts
@@ -39322,20 +42196,19 @@ var listFiles = async (cwd, commit) => {
   }).filter((entry) => entry.type === GIT_OBJECT_TYPE.BLOB && entry.mode !== GIT_FILE_MODE.SYMLINK).map(({ path: path2, sha }) => ({ path: path2, sha }));
 };
 var selectFiles = (all, options) => {
-  const includes = options.include.map(globToRegExp);
+  const includes = options.include.map((pattern) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ""));
   const excludes = options.exclude.map((pattern) => ({
-    matcher: globToRegExp(pattern),
-    // An exclude pattern without "/" also matches the file name alone, so "*.down.sql" works anywhere.
-    isMatchedByName: !pattern.includes(PATH_SEPARATOR)
+    glob: pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ""),
+    // Decided on the pattern as written, so "./x.down.sql" is anchored to the root like "db/x.down.sql".
+    isMatchedByName: !pattern.includes(posix2.sep)
   }));
   const isExcluded = (path2) => excludes.some(
-    ({ matcher, isMatchedByName }) => matcher.test(path2) || isMatchedByName && matcher.test(getBaseName(path2))
+    ({ glob, isMatchedByName }) => posix2.matchesGlob(path2, glob) || isMatchedByName && posix2.matchesGlob(posix2.basename(path2), glob)
   );
   return orderFiles(
     all.filter(
-      (file) => includes.some((matcher) => matcher.test(file.path)) && !isExcluded(file.path)
-    ),
-    options.order
+      (file) => includes.some((glob) => posix2.matchesGlob(file.path, glob)) && !isExcluded(file.path)
+    )
   );
 };
 var readFiles = (cwd, files) => files.reduce(
@@ -39412,7 +42285,6 @@ var listUniqueColumnSets = (table, indexes) => {
 };
 
 // src/schema/sql.ts
-var splitStatements = (sql, dialect) => [...scanStatements(sql, dialect)];
 var findChecks = (sql) => [...scanChecks(sql)];
 var matchParen = (sql, open2) => {
   let depth = 0;
@@ -39437,51 +42309,6 @@ var matchParen = (sql, open2) => {
   return sql.length;
 };
 var collapseWhitespace = (text) => text.replace(WHITESPACE_RUN, " ").trim();
-function* scanStatements(sql, dialect) {
-  let current = "";
-  let start2 = 0;
-  let i2 = 0;
-  while (i2 < sql.length) {
-    const ch = sql.charAt(i2);
-    const dollarTag = ch === SQL_CHAR.DOLLAR ? findDollarTag(sql, i2) : void 0;
-    if (isCommentStart(sql, i2)) {
-      i2 = skipComment(sql, i2);
-      current += " ";
-    } else if (QUOTE_CHARS.has(ch)) {
-      const end = skipQuoted(sql, i2, ch);
-      current += sql.slice(i2, end);
-      i2 = end;
-    } else if (ch === SQL_CHAR.OPEN_BRACKET && dialect === DIALECT.SQLITE) {
-      const end = skipBracketed(sql, i2);
-      current += sql.slice(i2, end);
-      i2 = end;
-    } else if (dollarTag !== void 0) {
-      i2 = skipDollarQuoted(sql, i2, dollarTag);
-      current += " ";
-    } else if (ch === SQL_CHAR.SEMICOLON) {
-      if (current.trim()) {
-        yield {
-          text: current.trim(),
-          start: start2,
-          end: i2
-        };
-      }
-      current = "";
-      i2 += 1;
-      start2 = i2;
-    } else {
-      current += ch;
-      i2 += 1;
-    }
-  }
-  if (current.trim()) {
-    yield {
-      text: current.trim(),
-      start: start2,
-      end: sql.length
-    };
-  }
-}
 function* scanChecks(sql) {
   let i2 = 0;
   while (i2 < sql.length) {
@@ -39534,11 +42361,6 @@ var skipBracketed = (sql, start2) => {
   const end = sql.indexOf(SQL_CHAR.CLOSE_BRACKET, start2 + 1);
   return end < 0 ? sql.length : end + 1;
 };
-var findDollarTag = (sql, i2) => DOLLAR_TAG.exec(sql.slice(i2))?.[0];
-var skipDollarQuoted = (sql, start2, tag) => {
-  const end = sql.indexOf(tag, start2 + tag.length);
-  return end < 0 ? sql.length : end + tag.length;
-};
 var skipWord = (sql, start2) => {
   let i2 = start2;
   while (i2 < sql.length && IDENTIFIER_PART.test(sql.charAt(i2))) {
@@ -39562,7 +42384,7 @@ var loadPostgres = async (files) => {
     await db.waitReady;
     for (const file of files) {
       try {
-        for (const batch of splitBatches(file.sql)) {
+        for (const batch of await splitBatches(file.sql)) {
           await db.exec(batch);
         }
       } catch (err2) {
@@ -39574,11 +42396,38 @@ var loadPostgres = async (files) => {
     await db.close();
   }
 };
-var splitBatches = (sql) => {
-  const cuts = splitStatements(sql, DIALECT.POSTGRES).filter((statement) => PG_OUTSIDE_TRANSACTION.test(collapseWhitespace(statement.text))).flatMap((statement) => [statement.start, statement.end]);
-  const bounds = [0, ...cuts, sql.length];
-  return bounds.slice(0, -1).map((start2, i2) => sql.slice(start2, bounds[i2 + 1]));
+var findPostgresRenames = async (files, touched) => {
+  const statements = await Promise.all(
+    files.filter((file) => touched.has(file.name)).map(async (file) => await parseStatements(file.sql) ?? [])
+  );
+  return statements.flat().flatMap(({ stmt }) => readRename(stmt));
 };
+var splitBatches = async (sql) => {
+  const statements = await parseStatements(sql);
+  if (statements === null) {
+    return [sql];
+  }
+  const bytes = Buffer.from(sql);
+  const cuts = statements.filter(({ stmt }) => mustRunAlone(stmt)).flatMap(({ stmt_location: start2 = 0, stmt_len: length = 0 }) => [
+    start2,
+    length > 0 ? start2 + length : bytes.length
+  ]);
+  const bounds = [0, ...cuts, bytes.length];
+  return bounds.slice(0, -1).map((start2, i2) => bytes.subarray(start2, bounds[i2 + 1]).toString());
+};
+var parseStatements = async (sql) => {
+  const { loadModule: loadModule2, parse: parse3 } = await Promise.resolve().then(() => __toESM(require_wasm(), 1));
+  await loadModule2();
+  try {
+    return (await parse3(sql)).stmts ?? [];
+  } catch {
+    return null;
+  }
+};
+var mustRunAlone = (stmt) => stmt !== void 0 && (PG_OUTSIDE_TRANSACTION.some((type) => type in stmt) || isConcurrent(stmt));
+var isConcurrent = (node) => typeof node === "object" && node !== null && Object.entries(node).some(
+  ([key, value]) => key === PG_CONCURRENT_FLAG && Boolean(value) || isConcurrent(value)
+);
 var readPostgres = async (db) => {
   const relations = await queryRows(
     db,
@@ -39788,6 +42637,16 @@ var parseIndexParts = (def) => {
   const where = PG_INDEX_WHERE.exec(def.slice(close + 1))?.[1];
   return { keys: def.slice(open2 + 1, close), where: where ?? null };
 };
+var readRename = (stmt) => {
+  const rename2 = stmt !== void 0 && "RenameStmt" in stmt ? stmt.RenameStmt : void 0;
+  const from = rename2?.relation?.relname;
+  const to = rename2?.newname;
+  if (rename2?.renameType !== PG_OBJECT_TYPE.TABLE || from === void 0 || to === void 0) {
+    return [];
+  }
+  const schema = rename2.relation?.schemaname ?? PG_SCHEMA.PUBLIC;
+  return [{ from: toDisplayName({ schema, name: from }), to: toDisplayName({ schema, name: to }) }];
+};
 
 // src/schema/sqlite.ts
 import { DatabaseSync } from "node:sqlite";
@@ -39811,11 +42670,35 @@ var loadSqlite = async (files) => {
     db.close();
   }
 };
+var findSqliteRenames = (files, touched) => {
+  const db = new DatabaseSync(":memory:", {
+    enableForeignKeyConstraints: false,
+    enableDoubleQuotedStringLiterals: true
+  });
+  try {
+    return files.flatMap((file) => {
+      if (!touched.has(file.name) || !SQLITE_RENAME_KEYWORD.test(file.sql)) {
+        applySql(db, file.sql);
+        return [];
+      }
+      const tables = [
+        listTables(db),
+        ...Array.from(runStatements(db, file.sql), () => listTables(db))
+      ];
+      return tables.slice(1).flatMap((after, i2) => findRename(tables[i2] ?? [], after));
+    });
+  } finally {
+    db.close();
+  }
+};
 var applySql = (db, sql) => {
   if (!SQLITE_FILE_KEYWORD.test(sql)) {
     db.exec(sql);
     return;
   }
+  Array.from(runStatements(db, sql));
+};
+function* runStatements(db, sql) {
   let rest = sql.replace(SQLITE_LEADING_FILLER, "");
   while (rest.length > 0) {
     const statement = db.prepare(rest).sourceSQL;
@@ -39825,9 +42708,10 @@ var applySql = (db, sql) => {
       );
     }
     db.exec(statement);
+    yield statement;
     rest = rest.slice(statement.length).replace(SQLITE_LEADING_FILLER, "");
   }
-};
+}
 var readSqlite = (db) => {
   useDialect(DIALECT.SQLITE);
   const queries = prepareQueries(db);
@@ -40008,34 +42892,25 @@ var readTriggers2 = (db) => db.prepare("SELECT name, tbl_name, sql FROM sqlite_s
     definition: String(r3.sql ?? "")
   })
 );
+var listTables = (db) => db.prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table'").all().map((r3) => String(r3.name));
+var findRename = (before, after) => {
+  const [from, ...otherGone] = before.filter((name2) => !after.includes(name2));
+  const [to, ...otherNew] = after.filter((name2) => !before.includes(name2));
+  const isRename = from !== void 0 && to !== void 0 && otherGone.length === 0 && otherNew.length === 0;
+  return isRename ? [{ from, to }] : [];
+};
 
 // src/schema/load.ts
 var LOADERS = {
   [DIALECT.SQLITE]: loadSqlite,
   [DIALECT.POSTGRES]: loadPostgres
 };
-var loadSchema = async (dialect, files) => {
-  const load = Object.entries(LOADERS).find(([name2]) => name2 === dialect)?.[1];
-  if (!load) {
-    throw new Error(
-      `Unsupported dialect "${dialect}". Use one of: ${Object.keys(LOADERS).join(", ")}.`
-    );
-  }
-  return load(files);
-};
+var loadSchema = async (dialect, files) => LOADERS[dialect](files);
 
 // src/schema/renames.ts
-var findRenames = (files, dialect) => {
+var findRenames = async (files, touched, dialect) => {
+  const steps = dialect === DIALECT.SQLITE ? findSqliteRenames(files, touched) : await findPostgresRenames(files, touched);
   useDialect(dialect);
-  const steps = files.flatMap((file) => splitStatements(file.sql, dialect)).flatMap((statement) => {
-    const [, rawFrom, rawTo] = RENAME_TABLE.exec(collapseWhitespace(statement.text)) ?? [];
-    if (rawFrom === void 0 || rawTo === void 0) {
-      return [];
-    }
-    const from = readIdentifier(rawFrom, dialect);
-    const to = readIdentifier(rawTo, dialect);
-    return [{ from, to: keepSchema(from, to, dialect) }];
-  });
   const chains = steps.reduce((joined, step) => {
     const chain = joined.find((c4) => isSameName(c4.to, step.from));
     if (!chain) {
@@ -40053,30 +42928,6 @@ var filterEffectiveRenames = (renames, before, after) => {
     const isExplained = from !== void 0 && to !== void 0 && !findTable(after.tables, rename2.from) && !findTable(before.tables, rename2.to);
     return isExplained ? [{ from, to }] : [];
   });
-};
-var readIdentifier = (raw, dialect) => {
-  const parts = raw.split(QUALIFIED_NAME_SEPARATOR).map((part) => {
-    if (DOUBLE_QUOTED_NAME.test(part)) {
-      return part.slice(1, -1).replace(/""/g, '"');
-    }
-    if (BACKTICK_QUOTED_NAME.test(part)) {
-      return part.slice(1, -1).replace(/``/g, "`");
-    }
-    if (BRACKET_QUOTED_NAME.test(part)) {
-      return part.slice(1, -1);
-    }
-    return dialect === DIALECT.POSTGRES ? part.toLowerCase() : part;
-  });
-  const [schema, name2, ...rest] = parts;
-  if (schema !== void 0 && name2 !== void 0 && rest.length === 0) {
-    return DEFAULT_SCHEMAS.includes(schema) ? name2 : parts.join(QUALIFIED_SEPARATOR);
-  }
-  return parts.join(QUALIFIED_SEPARATOR);
-};
-var keepSchema = (from, to, dialect) => {
-  const [schema] = from.split(QUALIFIED_SEPARATOR);
-  const isMoved = dialect === DIALECT.POSTGRES && from.includes(QUALIFIED_SEPARATOR);
-  return isMoved && !to.includes(QUALIFIED_SEPARATOR) ? `${schema}${QUALIFIED_SEPARATOR}${to}` : to;
 };
 
 // src/run.ts
@@ -40202,7 +43053,11 @@ var run2 = async (assets) => {
     (file) => !baseFiles.some((base) => base.path === file.path && base.sha === file.sha)
   );
   const renames = filterEffectiveRenames(
-    findRenames(await readFiles(cwd, touched), inputs.dialect),
+    await findRenames(
+      await readFiles(cwd, headFiles),
+      new Set(touched.map((file) => file.path)),
+      inputs.dialect
+    ),
     original,
     after
   );
@@ -40230,14 +43085,12 @@ var run2 = async (assets) => {
       diff,
       selected,
       title: `PR #${pr.number}: base ${baseSha.slice(0, SHORT_SHA_LENGTH)} \u2192 merge ${headSha.slice(0, SHORT_SHA_LENGTH)} (${inputs.dialect})`,
-      edgeStyle: inputs.edgeStyle,
-      direction: inputs.direction,
       collapse: inputs.collapse
     });
     const svg = renderer.renderSvg(dot);
     const { width, height } = renderer.measurePng(svg);
-    if (width * height > inputs.maxPixels) {
-      return omit2(`it would be ${width} \xD7 ${height} pixels (max-pixels: ${inputs.maxPixels}).`);
+    if (width * height > MAX_PIXELS) {
+      return omit2(`it would be ${width} \xD7 ${height} pixels (more than ${MAX_PIXELS}).`);
     }
     const expires2 = buildExpiry(inputs.retentionDays);
     const { url, failure } = await publishImage(

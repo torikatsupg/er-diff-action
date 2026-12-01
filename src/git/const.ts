@@ -11,28 +11,5 @@ export const GIT_FILE_MODE = {
   SYMLINK: '120000',
 } as const
 
-export const ORDER = {
-  NUMERIC: 'numeric',
-  LEXICAL: 'lexical',
-} as const
-
-export const PATH_SEPARATOR = '/'
-
-export const GLOB_CHAR = {
-  STAR: '*',
-  QUESTION: '?',
-  OPEN_BRACKET: '[',
-  CLOSE_BRACKET: ']',
-  OPEN_BRACE: '{',
-  CLOSE_BRACE: '}',
-  COMMA: ',',
-  SLASH: PATH_SEPARATOR,
-} as const
-
-export const BACKSLASH = /\\/g
-export const LEADING_DOT_SLASH = /^\.\//
-export const LEADING_SLASH = /^\//
-export const REGEXP_SPECIAL_CHAR = /[.+^$()|\\/]/g
-export const NEGATED_CLASS = /^!/
-export const DIGIT_OR_NON_DIGIT_RUN = /(\d+)|(\D+)/g
-export const STARTS_WITH_DIGIT = /^\d/
+/** A leading "./" or "/" is dropped from a pattern: patterns are relative to the repository root. */
+export const LEADING_DOT_SLASH_OR_SLASH = /^(?:\.\/|\/)/

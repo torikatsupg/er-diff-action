@@ -18,15 +18,13 @@ permissions:
 
 jobs:
   er-diff:
+    # Fork pull requests get a read-only token, so the comment cannot be written.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - dialect: sqlite
-            edge-style: ortho
-          - dialect: postgres
-            edge-style: curved
+        dialect: [sqlite, postgres]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,4 +36,3 @@ jobs:
           dialect: ${{ matrix.dialect }}
           migrations: demo/${{ matrix.dialect }}/migrations/*.sql
           exclude: '*.down.sql'
-          edge-style: ${{ matrix.edge-style }}

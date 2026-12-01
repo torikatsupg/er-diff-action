@@ -281,7 +281,7 @@ describe('the other bodies', () => {
     expect(body).toContain(
       "The migrations of the pull request (`ccccccc`) could not be applied. `db/0'2.sql` failed:",
     )
-    expect(body).toContain('<pre>near "&lt;x&gt;": syntax error &#64;team</pre>')
+    expect(body).toContain('<pre>near &quot;&lt;x&gt;&quot;: syntax error &#64;team</pre>')
   })
 
   it('cuts a very long error', () => {

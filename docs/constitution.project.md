@@ -1,28 +1,41 @@
 # Project Constitution (Project-specific)
 
-> このファイルはプロジェクト固有の不変原則を書く場所である。共通の原則は claude-dev-framework（cdf）の plugin が注入する。
+> This file holds the project's non-negotiable principles. The shared principles are injected by the claude-dev-framework (cdf) plugin.
 
 <!-- BEGIN resident -->
 <!-- END resident -->
 
-## 5. コード構成の不変ルール
+## 5. Immutable code structure rules
 
-1. この Action は 1 つのパッケージにする。依存の向きは `docs/design/typescript-port.md` の §2 に従い、`.dependency-cruiser.cjs` が落とす。
-2. 図と危ない変更の一覧は、データベースが返すスキーマを正とする。名前からの推定と設定ファイルでの宣言は作らない。例外は migration に書かれた `ALTER TABLE ... RENAME TO` だけである。
-3. まとめて re-export するファイル（バレル）を作らない。
+1. This Action is a single package. Dependency directions follow §2 of `docs/design/typescript-port.md`, and `.dependency-cruiser.cjs` fails the build when they are broken.
+2. The diagram and the list of risky changes take the schema that the database returns as the source of truth. Do not add inference from names or declarations in a configuration file. The only exception is `ALTER TABLE ... RENAME TO` written in a migration.
+3. Do not create files that only re-export other modules (barrels).
 
-## 6. セキュリティ原則
+## 6. セキュリティ原則 (Security principles)
 
-1. PR の中身（ファイル名・テーブル名・SQL）をシェルに渡さない。git は引数の配列で呼ぶ。
-2. 名前は、図とコメントへ入れる前にエスケープする。画像は PNG だけを出し、SVG を外に出さない。
-3. 権限は `contents: write` と `pull-requests: write` だけにする。`contents: write` は `refs/er-diff-action/` の ref に画像を書くためだけに使う（`docs/design/image-ref.md`）。ほかの ref に書く経路は作らない。token は入力 `github-token` で受け取り、既定は `github.token` とする。
-4. torioki-yoyaku のスキーマやテーブルの名前を、このリポジトリに入れない。
+1. Never pass the contents of a PR (file names, table names, SQL) to a shell. Call git with an array of arguments.
+2. Escape names before they go into the diagram or the comment. Output PNG only, and never let SVG leave the process.
+3. Grant only the `contents: write` and `pull-requests: write` permissions. Use `contents: write` only to write images to refs under `refs/er-diff-action/` (`docs/design/image-ref.md`). Add no path that writes to any other ref. The token comes from the input `github-token`, which defaults to `github.token`.
+4. Do not put the schema or table names of torioki-yoyaku in this repository.
 
-## 7. 品質ゲート
+## 7. Quality gate
 
-1. 変更を出す前に `pnpm run check` を通す。中身は lint（Biome・dependency-cruiser・knip・textlint）、型検査、テスト、ビルドである。CI も同じものを走らせ、`dist/` がビルドの結果と一致することを確かめる。
+1. Run `pnpm run check` before submitting a change. It runs lint (Biome, dependency-cruiser, knip), type checking, tests, and the build. CI runs the same steps and also checks that `dist/` matches the build output.
 
-## 8. プロジェクト固有の運用ルール
+## 8. Project-specific working rules
 
-1. コミットメッセージは日本語の conventional 形式（`feat:`・`fix:`・`refactor:`・`chore:` など）で書く。
-2. README と PR に書くコメントの本文は英語にする。
+1. Write commit messages in English, in Conventional Commits format (`feat:`, `fix:`, `refactor:`, `chore:`, and so on).
+2. Write everything in English: documents under `docs/`, the README, code comments, test names, and the text of PR comments.
+
+## Tooling markers
+
+The claude-dev-framework (cdf) tooling reads some of these documents by text. The items below keep a Japanese name, with an English translation next to it where the tool still matches, because changing them would silently disable the tooling. Do not translate them.
+
+| Where | Kept as | Why |
+| --- | --- | --- |
+| Threat model section in a design document (`docs/design/*.md`) | `## 脅威モデル (Threat model)` | `/cdf:review` and the security reviewer find designs that have a threat model with `awk '/^## 脅威モデル/'`. Without the heading, the threat model check is skipped. |
+| `docs/constitution.project.md`, the security principles section | `## 6. セキュリティ原則 (Security principles)` | The security reviewer looks the section up by the heading name 「セキュリティ原則」, not by number. |
+| `docs/specs/index.md`, the updated-date column | `更新日` | docs-lint reads the date from the column with exactly this header to check that the index was updated with the document. |
+| `docs/specs/**`, a criterion that is checked by hand | `AC-<n>（手動）:` | `ac-trace` accepts only this marker (full-width parentheses) for manual criteria. |
+
+These are kept as they are, and the rest is in English: the `**Decision**` / `**Measured**` / `**Informational**` markers, the `AC-<n>` IDs, the `TM<n>` IDs, `DESIGN-<n>` IDs, and the numbered section headings that other documents refer to.

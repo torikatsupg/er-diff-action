@@ -22,8 +22,8 @@ WebAssembly. No database server, Graphviz or fonts are needed on the runner.
 
 The diagram below is the SQLite demo schema (a fictional lending library) after
 [`003_branches_and_copies.sql`](https://github.com/torikatsupg/er-diff-action/pull/4)
-is added, drawn with `edge-style: ortho`. Red is removed, green is added, and
-yellow is changed. Click the image to see it at full size.
+is added. Red is removed, green is added, and yellow is changed. Click the image
+to see it at full size.
 
 <a href="docs/images/demo-sqlite.png"><img src="docs/images/demo-sqlite.png" alt="ER diagram of the demo library schema with the changes of migration 003: removed tables, columns and indexes in red, added ones in green, changed columns and relationships in yellow" width="640"></a>
 
@@ -98,14 +98,21 @@ jobs:
         with:
           fetch-depth: 2           # the merge commit and its first parent
           persist-credentials: false
-      - uses: torikatsupg/er-diff-action@<commit SHA>
+      - uses: torikatsupg/er-diff-action@v0
         with:
           dialect: postgres
           migrations: db/migrations/*.sql
           exclude: '*.down.sql'
 ```
 
-Refer to the action by a full commit SHA (or a release tag once there is one).
+`@v0` follows the latest `v0.x.y` release. For a more secure setup, pin the
+action to a full commit SHA of a release, with the tag in a comment:
+
+```yaml
+      - uses: torikatsupg/er-diff-action@<full commit SHA> # v0.1.0
+```
+
+A tag can be moved, a commit SHA cannot. Dependabot can keep a pinned SHA up to date.
 
 The action compares the first parent of the pull request's merge commit (the
 latest base) with the merge commit, so only what the pull request brings in is
@@ -115,19 +122,17 @@ shown.
 
 | Name | Default | Description |
 | --- | --- | --- |
-| `migrations` | (required) | File patterns, one per line or comma-separated, relative to the repository root. `*`, `**`, `?`, `[...]` and `{a,b}` are supported. |
-| `exclude` | | Patterns to leave out, e.g. `*.down.sql`. A pattern without `/` also matches the file name alone. |
+| `migrations` | (required) | File patterns, one per line or comma-separated, relative to the repository root. `*`, `**`, `?`, `[...]` and `{a,b}` are supported, as in Node's `path.matchesGlob`: `*` does not match names that start with `.`, and an unclosed `{` matches nothing. |
+| `exclude` | | Patterns to leave out, e.g. `*.down.sql`. A pattern without `/` also matches the file name alone. `*` does not match names that start with `.`, so `*.down.sql` does not leave out `.x.down.sql`; write `.*` to match such names. |
 | `dialect` | `sqlite` | `sqlite` or `postgres`. |
-| `order` | `numeric` | Order to apply files in, by file name: `numeric` compares numbers as numbers (`2_x.sql` before `10_x.sql`); `lexical` compares characters. Ties are broken by the full path. |
 | `scope` | `related` | `related`: changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
-| `max-pixels` | `40000000` | Leave the diagram out when the PNG would have more pixels (width × height). |
 | `retention-days` | `7` | Days to keep the PNG. The first run after that removes it. |
-| `direction` | `vertical` | `vertical`: referencing tables above the tables they reference. `horizontal`: to the left of them. |
-| `edge-style` | `ortho` | `ortho`: right-angled lines between table boxes. `curved`: curves; with `direction: horizontal` they run from the referencing row to the referenced row, with `vertical` between boxes. |
 | `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
 | `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and image. |
 | `github-token` | `${{ github.token }}` | Token used to write the comment and to store the image. |
+
+Patterns use `/` as the separator, and `\` is an escape character. Files are applied in file name order, with numbers compared as numbers (`2_x.sql` before `10_x.sql`); ties are broken by the full path.
 
 ## Outputs
 
@@ -156,8 +161,8 @@ pasted by a person cannot take over or suppress the comment.
   error, and the job fails.
 - **Conflicts**: when the pull request has conflicts there is no merge commit;
   the comment says "Resolve conflicts to see the schema diff".
-- **Too large**: when the diagram would exceed `max-tables` or `max-pixels`, it
-  is left out and the comment keeps the lists.
+- **Too large**: when the diagram would have more than `max-tables` tables or
+  more than 40 million pixels, it is left out and the comment keeps the lists.
 
 The marker records a fingerprint of the migration files compared (paths and
 contents on both sides) and of the inputs, and when the image expires. When a
@@ -272,7 +277,7 @@ put into the diagram or the comment.
 
 1. Find the merge commit's parents with git (the checkout needs
    `fetch-depth: 2`) and pick the migration files of both commits with
-   `migrations`, `exclude` and `order`.
+   `migrations` and `exclude`.
 2. If the existing comment's marker has the same fingerprint, stop.
 3. Apply each side's files to an empty database and read the schema
    (`PRAGMA` functions for SQLite; `information_schema` and `pg_catalog` for
@@ -294,13 +299,13 @@ pnpm install
 pnpm test                 # unit tests (vitest)
 pnpm run check            # lint, type check, tests and build; CI runs this
 pnpm run build            # bundle into dist/ with esbuild; commit dist/
-pnpm run render-local sqlite path/to/before path/to/after out/ [ortho|curved]
+pnpm run render-local [--dialect sqlite|postgres] [--scope related|all] path/to/before path/to/after out/
 ```
 
 The source is TypeScript and runs on Node.js without a compile step (type
 stripping), so it needs Node.js 22.18 or later. The action itself runs on the
-`node24` runtime. `dist/` contains the bundle, the WebAssembly files of resvg
-and PGlite, and the font. The coding standards are in
+`node24` runtime. `dist/` contains the bundle, the WebAssembly files of resvg,
+PGlite and libpg-query, and the font. The coding standards are in
 [`docs/coding-standards.md`](docs/coding-standards.md).
 
 ## Demo
@@ -320,6 +325,13 @@ without and with `003` into two directories, and run:
 ```sh
 pnpm run render-local sqlite <before dir> <after dir> <output dir>
 ```
+
+## Contributing
+
+Bug reports, feature requests and pull requests are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for how to get started, and
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for how we work together. Report
+security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 

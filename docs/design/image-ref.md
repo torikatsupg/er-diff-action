@@ -1,126 +1,126 @@
 ---
 id: DESIGN-0002
-title: ER 図の PNG を独自の ref に置いてコメントに埋め込む
+title: Store the ER diagram PNG in a dedicated ref and embed it in the comment
 status: accepted
 ---
 
-# ER 図の PNG を独自の ref に置いてコメントに埋め込む
+# Store the ER diagram PNG in a dedicated ref and embed it in the comment
 
-## 1. 目的とスコープ
+## 1. Purpose and scope
 
-PR のコメントの中に ER 図を画像として表示する（Issue #8）。PNG をリポジトリの独自の ref に置き、コメントでは `<img>` として載せる。
+Show the ER diagram as an image inside the PR comment (Issue #8). The PNG is stored in a dedicated ref of the repository, and the comment shows it as an `<img>`.
 
-利用者のワークフローには `contents: write` が要る。この権限で増える脅威と対策は「脅威モデル」節に書く。
+The user's workflow needs `contents: write`. The threats this permission adds, and their mitigations, are in the threat model section.
 
-## 2. 置き方
+## 2. Layout
 
-画像 1 枚に ref を 1 つ作る。ref は `refs/er-diff-action/<名前>` である。接頭辞は `src/action/const.ts` の `IMAGE_REF_PREFIX` に固定する。refs/heads と refs/tags の外にあるので、ブランチの一覧にも通常の clone にも出ない。
+Each image gets one ref. The ref is `refs/er-diff-action/<name>`. The prefix is fixed in `IMAGE_REF_PREFIX` in `src/action/const.ts`. It is outside refs/heads and refs/tags, so it appears neither in the branch list nor in a normal clone.
 
-名前は `<期限>-pr<PR の番号>-<id>-r<run の ID>-<attempt>` である。例えば `20261208T100000Z-pr12-sqlite-r123456-1` になる。形は `IMAGE_REF_NAME` が決める。
+The name is `<expiry>-pr<PR number>-<id>-r<run ID>-<attempt>`. For example, `20261208T100000Z-pr12-sqlite-r123456-1`. `IMAGE_REF_NAME` decides the format.
 
-- 期限は目印（`src/comment/marker.ts`）の `expires` と同じ時刻を、記号を除いて書いたものである。
-- run の ID と attempt は、同じ PR と id の画像のうち、どれが先に書かれたかを決める。run の ID は後に作った run ほど大きい。
+- The expiry is the same time as `expires` in the marker (`src/comment/marker.ts`), written without separators.
+- The run ID and the attempt decide which of the images for the same PR and id was written first. A run that was created later has a larger run ID.
 
-ref が指すのは、PNG 1 枚だけを持つ親の無い commit である。ファイル名は `pr<PR の番号>-<id>.png` にする。
+The ref points to a parentless commit that holds exactly one PNG. The file name is `pr<PR number>-<id>.png`.
 
-## 3. 書く手順と掃除
+## 3. Write steps and cleanup
 
-`src/action/imageRef.ts` の `publishImage` が次の順で書く。
+`publishImage` in `src/action/imageRef.ts` writes in this order.
 
-1. blob、tree、親の無い commit を作り、`createRef` で ref を作る。
-2. `listMatchingRefs` で `refs/er-diff-action/` の ref を並べ、次のどちらかに当たる ref を消す。消すときの 404 と 422 は、ほかのジョブが先に消したものとして無視する。
-   - 名前の期限を過ぎている。
-   - PR と id が自分と同じで、run の ID と attempt が自分より小さい。
-3. `<server>/<owner>/<repo>/raw/<commit の SHA>/<ファイル名>` を URL として返す。
+1. Create a blob, a tree, and a parentless commit, then create the ref with `createRef`.
+2. List the refs under `refs/er-diff-action/` with `listMatchingRefs`, and delete each ref that meets either condition below. When deleting, ignore 404 and 422, because another job deleted the ref first.
+   - The expiry in its name has passed.
+   - It has the same PR and id as this run, and its run ID and attempt are smaller than this run's.
+3. Return `<server>/<owner>/<repo>/raw/<commit SHA>/<file name>` as the URL.
 
-消す ref は、名前の形に合い、上の 2 条件のどちらかに当たるものだけである。自分より後の run の ref は、そのコメントが既にその画像を指している場合があるので残す。
+The refs to delete are only those whose name matches the format and that meet one of the two conditions above. Refs of later runs stay, because their comments may already point to those images.
 
-並んで走るジョブ（同じ PR の SQLite と PostgreSQL、別の PR）は別の名前の ref を作るので、排他なしで並んで走れる。ref は作るだけで更新しないので、既にある ref は上書きされない。
+Jobs that run in parallel (SQLite and PostgreSQL on the same PR, or different PRs) create refs with different names, so they can run in parallel without locking. A ref is only created and never updated, so an existing ref is never overwritten.
 
-一覧と削除が HTTP のエラーで失敗したら、警告を出して掃除をやめ、画像の URL は返す。古い画像が残るだけで、コメントは表示できるからである。
+If listing or deleting fails with an HTTP error, log a warning, stop the cleanup, and still return the image URL. Only old images stay, and the comment can still be shown.
 
 ## 4. URL
 
-- commit の SHA で指す。run ごとに commit が変わるので、push し直すと URL も変わり、ブラウザに残った古い図は出ない。
-- `github.com` の `raw` の URL は、GitHub が camo を通さずそのまま `<img src>` にするので、閲覧者自身の権限で読める。
+- The URL points to the commit SHA. The commit changes on every run, so the URL changes when you push again, and a stale diagram cached in the browser does not show.
+- GitHub turns a `raw` URL on `github.com` into the `<img src>` as it is, without going through camo, so the viewer's own permissions apply when reading it.
 
-## 5. 書けないとき
+## 5. When writing is not possible
 
-画像を置けないときは、`publishImage` が `core.warning` で詳しい理由をログに出す。URL の代わりに、理由（`src/comment/const.ts` の `IMAGE_FAILURE`）を返す。コメントは図の無いものになり、ジョブは成功のまま終わる。
+When the image cannot be stored, `publishImage` logs the detailed reason with `core.warning`. It returns the reason (`IMAGE_FAILURE` in `src/comment/const.ts`) in place of a URL. The comment is then written without a diagram, and the job still succeeds.
 
-| 理由 | 当たる場合 |
+| Reason | When it applies |
 | --- | --- |
-| `NO_PERMISSION` | GitHub API が 403 か 404 を返した。fork からの PR の読み取り専用の token と、`contents: write` の無い token |
-| `ERROR` | GitHub API がそのほかの HTTP のエラーを返した |
+| `NO_PERMISSION` | The GitHub API returned 403 or 404. A read-only token on a PR from a fork, or a token without `contents: write` |
+| `ERROR` | The GitHub API returned any other HTTP error |
 
-目印の状態は `STATE.NO_IMAGE` にする。`isUpToDate` はこの状態を古いとみなすので、権限を直して再実行すれば、migration が同じでも図を描き直す。
+The marker state is `STATE.NO_IMAGE`. `isUpToDate` treats this state as out of date, so after you fix the permission and re-run, the diagram is redrawn even when the migrations are the same.
 
-HTTP のエラーでない例外はコードの誤りなので、投げ直してジョブを失敗させる。
+An exception that is not an HTTP error is a bug in the code, so it is rethrown and fails the job.
 
-## 6. コメントの本文
+## 6. Comment body
 
-- 画像を置けたら、`<a href="URL"><img src="URL" alt="ER diagram" width="W" height="H"></a>` を 1 行だけ載せる。
-- 書けなかったら、図の位置に、直し方を書いた 1 行を載せる（`src/comment/body.ts` の `describeImageFailure`）。`NO_PERMISSION` なら、workflow に `contents: write` が要ることを書く。
-- 埋め込む図は、縦横比を保って `IMAGE_BOX`（800 × 360 の箱。`src/comment/const.ts`）に収まる大きさで表示し、拡大しない。リンクを開くと原寸の PNG が見える。
-- 図の位置に載せるのは画像の 1 行だけで、図の読み方は README の「The diagram」節にある。
-- 期限を過ぎた画像は、次の push か再実行で描き直される。それまでは画像が表示されず、alt の「ER diagram」が出る。
+- When the image was stored, show exactly one line: `<a href="URL"><img src="URL" alt="ER diagram" width="W" height="H"></a>`.
+- When it could not be written, show one line at the diagram's position that says how to fix it (`describeImageFailure` in `src/comment/body.ts`). For `NO_PERMISSION`, it says that the workflow needs `contents: write`.
+- The embedded diagram is shown at a size that keeps its aspect ratio and fits in `IMAGE_BOX` (an 800 × 360 box, in `src/comment/const.ts`). It is never enlarged. Opening the link shows the PNG at its original size.
+- The diagram's position holds only the one image line. How to read the diagram is in the "The diagram" section of the README.
+- An image past its expiry is redrawn on the next push or re-run. Until then the image does not show, and the alt text "ER diagram" appears.
 
-## 7. モジュール
+## 7. Modules
 
-依存の向きは DESIGN-0001（`typescript-port.md`）の §2 に従う。
+Dependency directions follow §2 of DESIGN-0001 (`typescript-port.md`).
 
-- 画像の書き込みと掃除は `src/action/imageRef.ts` に置く。GitHub API を触るのは `src/action` だけである。
-- `src/comment/body.ts` が受け取るのは、画像の URL と大きさ、または書けなかった理由だけである。置き方は `src/action/imageRef.ts` に閉じる。
-- `src/run.ts` は `publishImage` の結果をコメントに渡す。
+- Writing and cleaning up images lives in `src/action/imageRef.ts`. Only `src/action` touches the GitHub API.
+- `src/comment/body.ts` receives only the image URL and size, or the reason it could not be written. How the image is stored stays inside `src/action/imageRef.ts`.
+- `src/run.ts` passes the result of `publishImage` to the comment.
 
-## 8. やらないこと
+## 8. Out of scope
 
-- git CLI での push は採らない。ランナーの git の設定に token を置かずに済むため。
-- `refs/er-diff-action/` の外の ref への書き込みと、ref の更新は採らない。書くのは画像の ref の作成と削除だけにして、ほかの ref を壊す経路を作らないため。
-- 専用のブランチに画像をまとめる置き方は採らない。ブランチの一覧と clone に出て、並んで走るジョブの書き込みに排他が要るため。
-- 描画と書き込みのジョブの分離は採らない。利用者のワークフローに 2 つのジョブと、その間の PNG の受け渡しが要るため（残るリスクは TM1 で受け入れる）。
-- `raw.githubusercontent.com` の URL は採らない。private リポジトリの画像がコメントで表示されないため。
-- 画像を書かない設定は採らない。`contents: write` を渡さなければ、図の無いコメントになるため。
-- 図の見た目の変更と、図への凡例と画像の期限の文の追加は採らない。この設計は置き場と埋め込みだけを決めるため。
+- Pushing with the git CLI is not used. This avoids putting a token in the runner's git configuration.
+- Writing to refs outside `refs/er-diff-action/`, and updating a ref, are not used. The Action only creates and deletes image refs, so that no path can break other refs.
+- Collecting images in one dedicated branch is not used. It would show up in the branch list and in clones, and parallel jobs would need locking when they write.
+- Splitting rendering and writing into separate jobs is not used. The user's workflow would need two jobs and a way to pass the PNG between them (the remaining risk is accepted in TM1).
+- A `raw.githubusercontent.com` URL is not used. The image of a private repository would not show in the comment.
+- A setting to not write images is not used. If you do not pass `contents: write`, the comment has no diagram.
+- Changing the look of the diagram, and adding a legend or a sentence about image expiry to the diagram, are not included. This design decides only where the image is stored and how it is embedded.
 
-## 脅威モデル
+## 脅威モデル (Threat model)
 
-この設計は、Action の token に `contents: write` を持たせ、リポジトリに ref を作って消す。権限、出力先、入力経路（既にある ref の名前）が変わるので、脅威モデルを置く。PR の SQL を読んでデータベースに流す部分の脅威は DESIGN-0001 の脅威モデルにあり、ここでは重ねない。
+This design gives the Action's token `contents: write`, and creates and deletes refs in the repository. The permissions, the output destination, and the input path (the names of existing refs) change, so it has a threat model. The threats of the part that reads the PR's SQL and runs it on a database are in the threat model of DESIGN-0001 and are not repeated here.
 
-### 資産
+### Assets
 
-| 資産 | 守る性質 | 置き場所 |
+| Asset | Property to protect | Location |
 | --- | --- | --- |
-| `GITHUB_TOKEN` の `contents: write` | 完全性 | ジョブの `permissions`、Action のプロセス |
-| リポジトリの ref（ブランチ、タグ、ほかのツールの ref） | 完全性 | GitHub |
-| コメントが指す画像 | 可用性 | `refs/er-diff-action/` の ref |
-| 図の画像 | 機密性 | `refs/er-diff-action/` の ref |
+| `contents: write` of `GITHUB_TOKEN` | Integrity | `permissions` of the job, the Action's process |
+| Repository refs (branches, tags, refs of other tools) | Integrity | GitHub |
+| The image the comment points to | Availability | A ref under `refs/er-diff-action/` |
+| The image of the diagram | Confidentiality | A ref under `refs/er-diff-action/` |
 
-### 信頼境界
+### Trust boundaries
 
-| ID | 境界 | 越えるデータ | 向き |
+| ID | Boundary | Data that crosses | Direction |
 | --- | --- | --- | --- |
-| B1 | PR → Action のプロセス | migration の SQL（書き込みの token と同じプロセスで流れる） | 内向き |
-| B2 | Action → GitHub の Git Data API | PNG、tree、commit、ref の作成と削除 | 外向き |
-| B3 | GitHub の ref の一覧 → Action | `refs/er-diff-action/` の ref の名前 | 内向き |
-| B4 | 画像の ref → 閲覧者のブラウザ | PNG | 外向き |
+| B1 | PR → the Action's process | Migration SQL (it flows in the same process as the write token) | Inbound |
+| B2 | Action → GitHub Git Data API | PNG, tree, commit, creating and deleting refs | Outbound |
+| B3 | GitHub ref list → Action | Names of refs under `refs/er-diff-action/` | Inbound |
+| B4 | Image ref → the viewer's browser | PNG | Outbound |
 
-### 脅威と対策
+### Threats and mitigations
 
-| ID | 境界 | 分類 | 脅威 | 対策 | 原則 | 残るリスク |
+| ID | Boundary | Class | Threat | Mitigation | Principle | Remaining risk |
 | --- | --- | --- | --- | --- | --- | --- |
-| TM1 | B1 | E | PR の SQL から、同じプロセスにある書き込みの token を読み、default branch などを書き換える | SQL はファイル・ネットワーク・環境変数に届かない所で流す（DESIGN-0001 の TM1・TM2）。fork の PR は読み取り専用の token になる。`pull_request` のイベントだけで動かす | P1, P3 | エンジンの穴で抜けられると token が渡る。同じリポジトリから PR を出せる人は書き込み権を既に持つので受け入れる。default branch の保護は利用者に任せる |
-| TM2 | B2 | T | 画像の ref 以外の ref を書き換えるか消す | ref の名前は `imageRef.ts` の `buildImageRef` の 1 か所で、`IMAGE_REF_PREFIX` の下に組み立てる。ref の操作は作成と削除の 2 通りだけである | P1, P5 | token 自体はほかの ref も書ける。GitHub の権限は ref ごとに絞れない |
-| TM3 | B2 | T | id や PR の番号に細工をして、ref の名前や tree のパスを別の場所に向ける | id は `MARKER_ID` で検証済み（`..` を含む id は入力の時点で拒む）で、PR の番号と run の ID は整数である。組み立てた名前を `IMAGE_REF_NAME` で確かめ、合ったときだけ書く | P8 | なし |
-| TM4 | B3 | T | 書き込み権を持つ人が `refs/er-diff-action/` に ref を置き、Action に消させる | 消すのは名前の形に合う ref だけである | P4, P8 | 形に合う名前の ref は、期限か古い run として消える。そう作れる人は書き込み権を既に持つ |
-| TM5 | B2 | D | ほかのジョブの掃除で、コメントが指す画像が消える | 消すのは、期限切れと、同じ PR と id で先の run の画像に限る。並んで走るジョブは別の ref に書く | P4 | 先の run が後の run より後にコメントを書くと、そのコメントの画像は後の run が消している。`concurrency` の `cancel-in-progress` でまず起きず、次の push で直るので受け入れる |
-| TM6 | B2 | D | ref と画像が溜まり、リポジトリが伸び続ける | 書くたびに期限切れと古い run の画像を消す | P2 | `listMatchingRefs` が使えないと消えずに残る（警告を出す）。期限内の ref の数は run の数に比例する |
-| TM7 | B4 | I | public リポジトリの画像が、ログインしていない人にも見える | 受け入れる | — | 図は PR の migration から作り、PR を読める人には既に見えている |
-| TM8 | B2 | I | 画像が見えない所に残る | 受け入れる | — | ref は UI に出ないので気づきにくく、手で消すには API か `git push --delete` が要る。`git clone --mirror` では取得される。消した画像は、GitHub が消すまで SHA で読める |
+| TM1 | B1 | E | SQL from the PR reads the write token in the same process and rewrites the default branch or similar | SQL runs where it cannot reach files, the network, or environment variables (TM1 and TM2 of DESIGN-0001). PRs from forks get a read-only token. It runs only on the `pull_request` event | P1, P3 | If an engine hole is used to escape, the token is exposed. A person who can open a PR from the same repository already has write access, so this is accepted. Protecting the default branch is left to the user |
+| TM2 | B2 | T | Rewrite or delete a ref other than an image ref | Ref names are built in one place, `buildImageRef` in `imageRef.ts`, under `IMAGE_REF_PREFIX`. Ref operations are only create and delete | P1, P5 | The token itself can write other refs too. GitHub permissions cannot be narrowed per ref |
+| TM3 | B2 | T | A crafted id or PR number points the ref name or the tree path somewhere else | The id is validated by `MARKER_ID` (an id that contains `..` is rejected at input), and the PR number and run ID are integers. The built name is checked with `IMAGE_REF_NAME`, and written only if it matches | P8 | None |
+| TM4 | B3 | T | A person with write access puts a ref under `refs/er-diff-action/` and makes the Action delete it | Only refs whose names match the format are deleted | P4, P8 | A ref whose name matches the format is deleted as expired or as an old run. A person who can create one already has write access |
+| TM5 | B2 | D | Cleanup in another job deletes the image the comment points to | Only expired images, and images of earlier runs for the same PR and id, are deleted. Parallel jobs write to different refs | P4 | If an earlier run writes its comment after a later run, the later run has already deleted that comment's image. This rarely happens with `cancel-in-progress` in `concurrency` and is fixed by the next push, so it is accepted |
+| TM6 | B2 | D | Refs and images pile up and the repository keeps growing | Every write deletes expired images and images of old runs | P2 | If `listMatchingRefs` is unavailable, they stay (a warning is logged). The number of refs within the expiry grows with the number of runs |
+| TM7 | B4 | I | The image of a public repository is visible to people who are not logged in | Accepted | — | The diagram is built from the PR's migrations, and people who can read the PR can already see them |
+| TM8 | B2 | I | Images stay in a place where they cannot be seen | Accepted | — | Refs do not show in the UI, so this is easy to miss, and deleting by hand needs the API or `git push --delete`. `git clone --mirror` fetches them. A deleted image can be read by SHA until GitHub removes it |
 
-当たらなかった分類は次の通りである。
+These classes did not apply.
 
-- B1 の S・T・R・I・D: DESIGN-0001 の脅威モデルで扱う。
-- B2 の S・R: 書き込みは GitHub が token で認証し、ref の作成と削除は run のログに残る。
-- B3 の S・R・I・D・E: 読んだ名前を使うのは、形に合った ref の削除だけである。
-- B4 の S・T・R・D・E: 画像は GitHub が閲覧者の権限で配信する。
+- S, T, R, I, D of B1: Covered by the threat model of DESIGN-0001.
+- S, R of B2: GitHub authenticates writes by the token, and creating and deleting refs are recorded in the run log.
+- S, R, I, D, E of B3: The names that are read are used only to delete refs that match the format.
+- S, T, R, D, E of B4: GitHub serves the image with the viewer's permissions.
