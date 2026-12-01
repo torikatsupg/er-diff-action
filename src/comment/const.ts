@@ -1,13 +1,3 @@
-/** The state a comment was written in; it decides whether a later run may skip drawing. */
-export const STATE = {
-  OK: 'ok',
-  NO_CHANGE: 'nochange',
-  OVERSIZE: 'oversize',
-  NO_IMAGE: 'noimage',
-  ERROR: 'error',
-  CONFLICT: 'conflict',
-} as const
-
 export const IMAGE_FAILURE = {
   NO_PERMISSION: 'no-permission',
   ERROR: 'error',
@@ -32,13 +22,11 @@ export const SIDE = {
 } as const
 
 /**
- * Version of what the comment shows. Bump it when the diagram or the comment
- * changes, so existing comments are redrawn even if the migrations did not change.
+ * Version of what the comment shows. It is part of the marker's key, so bumping it
+ * when the diagram or the comment changes redraws existing comments even if the
+ * migrations did not change.
  */
-export const FORMAT = 11
-
-/** Markers written before the format field existed count as this format. */
-export const LEGACY_FORMAT = 1
+export const FORMAT = 12
 
 export const MARKER_PREFIX = 'er-diff-action'
 
