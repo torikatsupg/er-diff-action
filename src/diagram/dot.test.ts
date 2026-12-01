@@ -310,4 +310,44 @@ describe('buildDot', () => {
 
     expect(text).toContain('<B>+ 表 </B>')
   })
+
+  describe('defaults', () => {
+    const LONG = "unixepoch('subsec') * 1000"
+    const drawTable = async (beforeSql: string, afterSql: string) => {
+      const base = await loadSqlite(beforeSql)
+      const next = await loadSqlite(afterSql)
+
+      return buildDot({
+        before: base,
+        after: next,
+        diff: diffSchemas(base, next),
+        selected: new Set(['t']),
+        title: 'T',
+        collapse: false,
+      })
+    }
+
+    it('hides the default of an unchanged column and cuts a long one on an added column', async () => {
+      const text = await drawTable(
+        `CREATE TABLE t (id INTEGER PRIMARY KEY, same INT DEFAULT (${LONG}));`,
+        `CREATE TABLE t (id INTEGER PRIMARY KEY, same INT DEFAULT (${LONG}), made INT DEFAULT (${LONG}), short INT DEFAULT 7);`,
+      )
+
+      expect(findRow(text, 't', 'same')).not.toContain('DEFAULT')
+      expect(findRow(text, 't', 'short')).toContain('DEFAULT 7')
+      expect(findRow(text, 't', 'made')).toContain('DEFAULT unixepoch(&#39;subsec...')
+      expect(findRow(text, 't', 'made')).not.toContain('1000')
+    })
+
+    it('cuts both sides of a changed default', async () => {
+      const text = await drawTable(
+        `CREATE TABLE t (id INTEGER PRIMARY KEY, c INT DEFAULT (${LONG}));`,
+        `CREATE TABLE t (id INTEGER PRIMARY KEY, c INT DEFAULT 'a-very-long-literal-value');`,
+      )
+
+      expect(findRow(text, 't', 'c')).toContain(
+        'DEFAULT unixepoch(&#39;subsec... → &#39;a-very-long-lite...',
+      )
+    })
+  })
 })

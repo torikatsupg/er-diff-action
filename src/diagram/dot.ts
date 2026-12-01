@@ -16,6 +16,7 @@ import {
   FONT,
   HEADER,
   KEY_LABEL,
+  MAX_DEFAULT_LENGTH,
   MAX_TEXT_LENGTH,
   MIN_COLLAPSED,
   MUTED,
@@ -266,10 +267,8 @@ const escapeLabel = (text: string) => {
   return escapeHtml(text).replace(CONTROL_CHARS, ' ') + ' '.repeat(wide)
 }
 
-const truncate = (text: string) =>
-  text.length > MAX_TEXT_LENGTH
-    ? `${text.slice(0, MAX_TEXT_LENGTH - ELLIPSIS.length)}${ELLIPSIS}`
-    : text
+const truncate = (text: string, max = MAX_TEXT_LENGTH) =>
+  text.length > max ? `${text.slice(0, max - ELLIPSIS.length)}${ELLIPSIS}` : text
 
 const listActions = (fk: ForeignKey) => [
   ...(fk.onDelete === ACTION.NO_ACTION ? [] : [`ON DELETE ${fk.onDelete}`]),
@@ -406,7 +405,8 @@ const describeKeys = (index: Index) =>
 
 const describeAttributes = ({ diff, before, after, current }: Row) => {
   if (diff?.status !== STATUS.CHANGED || !before || !after) {
-    return [...describeType(current), ...describeDefault(current)].join(' ')
+    // Reviewers rarely read the default of a column that did not change.
+    return [...describeType(current), ...(diff ? describeDefault(current) : [])].join(' ')
   }
   const { changed } = diff
   const typePart =
@@ -414,7 +414,7 @@ const describeAttributes = ({ diff, before, after, current }: Row) => {
       ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} → ${toTypeText(after) || EMPTY_MARK}`)]
       : describeType(after)
   const defaultPart = changed.default
-    ? [drawSmall(`DEFAULT ${before.default ?? EMPTY_MARK} → ${after.default ?? EMPTY_MARK}`)]
+    ? [drawSmall(`DEFAULT ${shortenDefault(before.default)} → ${shortenDefault(after.default)}`)]
     : describeDefault(after)
 
   return [...typePart, ...defaultPart].join(' ')
@@ -426,7 +426,11 @@ const describeType = (column: Column) =>
   toTypeText(column) ? [escapeLabel(toTypeText(column))] : []
 
 const describeDefault = (column: Column) =>
-  column.default === null ? [] : [drawSmall(`DEFAULT ${column.default}`)]
+  column.default === null ? [] : [drawSmall(`DEFAULT ${shortenDefault(column.default)}`)]
+
+// The notes under the diagram keep the full text of a changed default.
+const shortenDefault = (value: string | null) =>
+  value === null ? EMPTY_MARK : truncate(value, MAX_DEFAULT_LENGTH)
 
 const drawSmall = (text: string) => `<FONT POINT-SIZE="9">${escapeLabel(truncate(text))}</FONT>`
 
