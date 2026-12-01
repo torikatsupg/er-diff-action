@@ -115,6 +115,15 @@ describe('loadSchema', () => {
     expect(schema.tables.get('users')?.columns.map((c) => c.name)).toEqual(['id', 'Name', 'name'])
   })
 
+  it('sqlite: reads the checks of a table that shares its name with a trigger', async () => {
+    const schema = await loadSqlite(`
+      CREATE TABLE a (x);
+      CREATE TRIGGER b AFTER INSERT ON a BEGIN SELECT 1; END;
+      CREATE TABLE b (y CHECK (y > 0));`)
+
+    expect(listOthers(schema)).toEqual(['check constraint:b: CHECK (y > 0)', 'trigger:b'])
+  })
+
   it('sqlite: keeps views, triggers, checks, generated columns and virtual tables apart', async () => {
     const schema = await loadSqlite(`
       CREATE TABLE t (a INT CHECK (a > 0), b INT GENERATED ALWAYS AS (a + 1), CONSTRAINT c CHECK (b <> ')'));

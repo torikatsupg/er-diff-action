@@ -19,6 +19,7 @@ import {
   SQLITE_PLAIN_NAME,
   SQLITE_RENAME_KEYWORD,
   SQLITE_ROWID_TYPE,
+  SQLITE_SCHEMA_TYPE,
   SQLITE_TABLE_TYPE,
   TRAILING_SEMICOLON,
   WHITESPACE_RUN,
@@ -288,20 +289,16 @@ const prepareQueries = (db: DatabaseSync) =>
   }) satisfies SqliteQueries
 
 /**
- * Read once, as a lookup by name scans the whole table. A trigger can share
- * the name of a table, and then the first row wins, as for such a lookup.
+ * Read once, as a lookup by name scans the whole table. Triggers have names of
+ * their own and can share the name of a table, so they are left out.
  */
 const readSqlByName = (db: DatabaseSync) =>
-  db
-    .prepare('SELECT name, sql FROM sqlite_schema')
-    .all()
-    .reduce((sqlByName, r) => {
-      const name = String(r.name)
-
-      return sqlByName.has(name)
-        ? sqlByName
-        : sqlByName.set(name, r.sql === null ? null : String(r.sql))
-    }, new Map<string, string | null>())
+  new Map(
+    db
+      .prepare(`SELECT name, sql FROM sqlite_schema WHERE type <> '${SQLITE_SCHEMA_TYPE.TRIGGER}'`)
+      .all()
+      .map((r) => [String(r.name), r.sql === null ? null : String(r.sql)]),
+  )
 
 /** The CREATE statement of an object; null for an index SQLite made for a constraint. */
 const findSql = (queries: SqliteQueries, name: string) => queries.sqlByName.get(name) ?? null

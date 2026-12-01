@@ -86,6 +86,11 @@ export const SQLITE_TABLE_TYPE = {
   VIRTUAL: 'virtual',
 } as const
 
+/** The type column of sqlite_schema. */
+export const SQLITE_SCHEMA_TYPE = {
+  TRIGGER: 'trigger',
+} as const
+
 /** The hidden column of pragma_table_xinfo: 0 is an ordinary column, 2 and 3 are generated. */
 export const SQLITE_HIDDEN = {
   NORMAL: 0,
