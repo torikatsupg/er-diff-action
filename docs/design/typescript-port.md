@@ -1,85 +1,85 @@
 ---
 id: DESIGN-0001
-title: TypeScript への書き換えとモジュールの構成
+title: Rewrite in TypeScript and module structure
 status: accepted
 pair: standalone
-pair_reason: 外から見える振る舞いは危ない変更の一覧の見直しだけで、仕様は Issue #2・#5 にある
+pair_reason: The only behavior visible from outside is the revised list of risky changes, and its spec is in Issues #2 and #5
 ---
 
-# TypeScript への書き換えとモジュールの構成
+# Rewrite in TypeScript and module structure
 
-## 1. 目的とスコープ
+## 1. Purpose and scope
 
-`src/` は TypeScript で書き、`docs/coding-standards.md` に合わせて関心ごとのディレクトリに分ける（Issue #5）。振る舞いは書き換え前の JavaScript 版と同じにする。例外は §3 の危ない変更の一覧だけである。
+Write `src/` in TypeScript and split it into a directory per concern, following `docs/coding-standards.md` (Issue #5). Behavior stays the same as the earlier JavaScript version. The only exception is the list of risky changes in §3.
 
-## 2. 依存の向き
+## 2. Dependency directions
 
-依存の向きは `index.ts → run.ts → action・git・comment・diagram → diff → schema → utils` の一方向にする。細かいルールは `.dependency-cruiser.cjs` が持つ。
+Dependencies run in one direction: `index.ts → run.ts → action, git, comment, diagram → diff → schema → utils`. `.dependency-cruiser.cjs` holds the detailed rules.
 
-- `src/schema` はデータベースに migration を流し、共通の形（`src/schema/type.ts`）に読む。
-- `src/diff` は 2 つのスキーマを比べ、変更と危ない変更を求める。
-- `src/diagram` は図の対象を選び、DOT を組み立て、PNG に描く。
-- `src/comment` はコメントの本文と目印を作る。GitHub には書かない。
-- `src/git` は git でファイルを並べて読む。SQL は読まない。
-- `src/action` は GitHub Actions の入力・コメントの読み書き・画像の ref（DESIGN-0002）を受け持つ。`@actions/*` を import してよいのは `src/action`・`src/run.ts`・`src/index.ts` だけである。
+- `src/schema` runs the migrations on a database and reads the result into a common shape (`src/schema/type.ts`).
+- `src/diff` compares two schemas and finds the changes and the risky changes.
+- `src/diagram` chooses what the diagram covers, builds the DOT, and renders it to PNG.
+- `src/comment` builds the comment body and the marker. It does not write to GitHub.
+- `src/git` lists and reads files with git. It does not read SQL.
+- `src/action` handles the GitHub Actions inputs, reading and writing comments, and the image ref (DESIGN-0002). Only `src/action`, `src/run.ts`, and `src/index.ts` may import `@actions/*`.
 
-`src/run.ts` と `src/index.ts` は I/O のつなぎなので、単体のテストを置かない。ビルドした `dist/` を通しで動かして確かめる。
+`src/run.ts` and `src/index.ts` only wire up I/O, so they have no unit tests. They are checked by running the built `dist/` end to end.
 
-## 3. 危ない変更の一覧
+## 3. List of risky changes
 
-`src/diff/risk.ts` の `findRisks` が返す。書き換え前の JavaScript 版から、次の 3 点を変えた。
+`findRisks` in `src/diff/risk.ts` returns it. Three things changed from the earlier JavaScript version.
 
-- 既存のカラムを NOT NULL にする変更は、既定値があっても出す。既定値は既存の行の NULL を埋めないため。
-- 主キーの変更（カラムの組が変わる）を出す。
-- CHECK 制約・ビュー・トリガーなど図に描かないものの、定義の変更を出す。
+- A change that makes an existing column NOT NULL is reported even when it has a default value. A default value does not fill the NULLs in existing rows.
+- A change of the primary key (the set of columns changes) is reported.
+- A change to the definition of things the diagram does not draw, such as CHECK constraints, views, and triggers, is reported.
 
-## 4. やらないこと
+## 4. Out of scope
 
-- 振る舞いの変更（§3 を除く）。図の見た目と目印の形式は変えない。目印の版（`src/comment/const.ts` の `FORMAT`）だけを上げ、既存のコメントを描き直させる。
-- torioki-yoyaku の `tooling/conventions`（AST で規約を確かめる自前のチェック）の取り込み。この規模では Biome・GritQL・dependency-cruiser・knip で足りる。
-- モノレポ（turbo・ワークスペース）への分割。1 つの Action なので 1 つのパッケージにする。
+- Behavior changes (except §3). The look of the diagram and the format of the marker do not change. Only the marker version (`FORMAT` in `src/comment/const.ts`) is raised, so that existing comments are redrawn.
+- Importing `tooling/conventions` from torioki-yoyaku (its own checks that verify conventions through the AST). Biome, GritQL, dependency-cruiser, and knip are enough at this size.
+- Splitting into a monorepo (turbo, workspaces). This is one Action, so it is one package.
 
-## 脅威モデル
+## 脅威モデル (Threat model)
 
-この設計は、PR 由来の SQL を読み、データベースに流し、結果を PR のコメントに書く。入力経路、出力先、権限のどれにも触れるので、脅威モデルを置く。プロジェクトの原則は `docs/constitution.project.md` の「セキュリティ原則」節にあり、ここでは重ねて書かず、TM ごとの対策から参照する。
+This design reads SQL that comes from a PR, runs it on a database, and writes the result to a PR comment. It touches the input path, the output destination, and permissions, so it has a threat model. The project principles are in the "Security principles" section of `docs/constitution.project.md`. They are not repeated here, and each TM refers to them.
 
-### 資産
+### Assets
 
-| 資産 | 守る性質 | 置き場所 |
+| Asset | Property to protect | Location |
 | --- | --- | --- |
-| ランナーのファイルシステムと環境変数（`GITHUB_TOKEN` を含む） | 機密性・完全性 | GitHub Actions のランナー |
-| `GITHUB_TOKEN` の権限 | 完全性 | ジョブの `permissions` |
-| PR のコメント欄 | 完全性 | GitHub |
-| ジョブの実行時間 | 可用性 | ランナー |
+| The runner's file system and environment variables (including `GITHUB_TOKEN`) | Confidentiality, integrity | The GitHub Actions runner |
+| The permissions of `GITHUB_TOKEN` | Integrity | `permissions` of the job |
+| The PR comment area | Integrity | GitHub |
+| Job run time | Availability | The runner |
 
-### 信頼境界
+### Trust boundaries
 
-| ID | 境界 | 越えるデータ | 向き |
+| ID | Boundary | Data that crosses | Direction |
 | --- | --- | --- | --- |
-| B1 | PR（リポジトリのファイル、ブランチ） → ランナー上の Action | migration の SQL、ファイル名、コミット SHA | 内向き |
-| B2 | Action → データベースエンジン | migration の SQL | 内向き |
-| B3 | Action → PR のコメント・画像の ref | テーブル名などの名前、PNG、エラーの文面 | 外向き |
-| B4 | GitHub のコメント欄 → Action | 既存のコメントの本文と投稿者 | 内向き |
+| B1 | PR (repository files, branch) → the Action on the runner | Migration SQL, file names, commit SHAs | Inbound |
+| B2 | Action → database engine | Migration SQL | Inbound |
+| B3 | Action → PR comment and image ref | Names such as table names, PNG, error text | Outbound |
+| B4 | GitHub comment area → Action | Body and author of existing comments | Inbound |
 
-PR の SQL、ファイル名、SHA は、ランナー上でも信頼しない。B1 から先は、すべて検証するか、権限の無い場所で扱う。
+SQL, file names, and SHAs from a PR are not trusted even on the runner. Beyond B1, everything is either validated or handled in a place that has no privileges.
 
-### 脅威と対策
+### Threats and mitigations
 
-| ID | 境界 | 分類 | 脅威 | 対策 | 原則 | 残るリスク |
+| ID | Boundary | Class | Threat | Mitigation | Principle | Remaining risk |
 | --- | --- | --- | --- | --- | --- | --- |
-| TM1 | B2 | T | SQLite の `ATTACH` や `VACUUM ... INTO` で、ランナー上の任意のファイルを書き換えられる | DB をインメモリにする。`src/schema/sqlite.ts` の `applySql` が文ごとに `ATTACH` と `VACUUM ... INTO` を拒否する。文の切れ目は SQLite 自身の `sourceSQL` で求めるので、引用符の細工で隠せない | P3, P4, P8 | 文の切れ目を `node:sqlite` の `sourceSQL` の挙動に頼る。Node が更新されて挙動が変わると拒否が抜ける。`src/schema/load.test.ts` のテストで確かめ続ける。`ATTACH` と `VACUUM` を綴らない SQL は検査せずに流す |
-| TM2 | B2 | E | PostgreSQL の SQL でランナーのファイルやプロセスに触れられる | PostgreSQL の SQL は `src/schema/postgres.ts` の `loadPostgres` が PGlite（WASM、プロセス内の仮想 FS）で流す。ランナーのファイルシステムとネットワークに届かない | P1, P3 | 仮想 FS が前提であり、SQL 側の拒否は持たない。PGlite が実ファイルに触れる機能を足したときに崩れる |
-| TM3 | B1 | E | ファイル名や SHA に細工をして、git の引数やシェルのコマンドとして実行される | `src/git/git.ts` の `runGit` は `execFile` に引数の配列で渡し、シェルを使わない。SHA は `assertObjectId` で完全なオブジェクト ID だけを通し、オプションや ref にならないようにする。原則は `docs/constitution.project.md` の 1 | P5, P8 | なし |
-| TM4 | B3 | T | テーブル名やカラム名に細工をして、DOT・HTML・Markdown の構造を壊し、コメントに偽のリンクやメンションを入れる | `src/diagram/dot.ts` の `escapeDotString` と `escapeHtml` で DOT に入れる前に、`src/comment/body.ts` の `escapeMarkdown`・`escapeHtml`・`escapeCode` でコメントに入れる前に名前をエスケープする。原則は `docs/constitution.project.md` の 2 | P3, P8 | なし |
-| TM5 | B3 | I | 図から SVG や内部の文面が外に出て、スクリプトの混入や情報の漏えいにつながる | Graphviz と resvg は WASM でプロセス内に閉じ、`src/diagram/render.ts` が PNG だけを出す。SVG はプロセスの外に出ない | P5, P3 | なし |
-| TM6 | B3 | I | エラーの文面にランナーの内部の情報が混ざり、コメントに載る | 載せるのは migration のファイル名とエンジンのエラーの文面だけにし、`src/comment/body.ts` が長さを `MAX_ERROR_DETAIL` で切り、HTML をエスケープする | P5 | エンジンのエラーの文面はそのまま載るので、PR の SQL に書かれた文字列は読める。SQL は PR の作者自身が書いたものなので受け入れる |
-| TM7 | B3 | E | Action の権限で、リポジトリの書き込みやほかの PR への操作ができてしまう | 権限は `contents: write` と `pull-requests: write` だけにし、書く ref は `refs/er-diff-action/` の下だけにする（DESIGN-0002 の TM1〜TM3）。PAT の入力を作らず、`pull_request_target` を使わない。原則は `docs/constitution.project.md` の 3 | P1, P2 | `pull-requests: write` で同じ PR のコメントは書けるので、コメントの書き換えは TM8 の対策に頼る |
-| TM8 | B4 | S | 人が目印を含むコメントを書いて、bot のコメントになりすまし、図の更新を止めたり、他人のコメントを書き換えさせたりする | `src/action/comment.ts` が、投稿者が bot のコメントで、本文に目印があるものだけを自分のコメントとして扱う | P6, P8 | 別の bot が同じ目印を書くと誤認する。目印の ID は Action ごとに分けているので受け入れる |
-| TM9 | B2 | D | 終わらない SQL（再帰 CTE など）や巨大な SQL で、ジョブの時間やメモリを使い切る | 入力は `max-tables` と `max-pixels` で図の大きさを抑え、`src/git/const.ts` の `MAX_BUFFER` で git の出力を抑える。SQL の実行そのものには、時間やメモリの上限を持たない（`node:sqlite` が上限を設定する手段を持たない） | P5 | 受け入れる。影響は PR を出した本人のジョブが遅くなるか落ちることに限られ、ランナーはジョブの終了で捨てられる。ジョブのタイムアウトは利用側のワークフローで決める |
+| TM1 | B2 | T | `ATTACH` or `VACUUM ... INTO` in SQLite rewrites any file on the runner | The DB is in memory. `applySql` in `src/schema/sqlite.ts` rejects `ATTACH` and `VACUUM ... INTO` per statement, split by SQLite's own `sourceSQL`, so quoting tricks cannot hide them | P3, P4, P8 | Splitting relies on `sourceSQL` in `node:sqlite`; a Node update that changes it could bypass the rejection. `src/schema/load.test.ts` keeps checking. SQL without `ATTACH` or `VACUUM` runs uninspected |
+| TM2 | B2 | E | SQL for PostgreSQL reaches files or processes on the runner | `loadPostgres` in `src/schema/postgres.ts` runs PostgreSQL SQL on PGlite (WASM, a virtual FS inside the process). It cannot reach the runner's file system or network | P1, P3 | This relies on the virtual FS and has no rejection on the SQL side. It breaks if PGlite adds a feature that touches real files |
+| TM3 | B1 | E | A crafted file name or SHA is run as a git argument or a shell command | `runGit` in `src/git/git.ts` passes an argument array to `execFile`, with no shell. `assertObjectId` lets only full object IDs through as SHAs. Principle: item 1 of `docs/constitution.project.md` | P5, P8 | None |
+| TM4 | B3 | T | A crafted table or column name breaks the structure of DOT, HTML, or Markdown and puts a fake link or mention in the comment | Names are escaped before DOT (`escapeDotString`, `escapeHtml` in `dot.ts`) and before the comment (`escapeMarkdown`, `escapeHtml`, `escapeCode` in `body.ts`). Principle: item 2 of `docs/constitution.project.md` | P3, P8 | None |
+| TM5 | B3 | I | SVG or internal text leaves the diagram, which lets scripts in or leaks information | Graphviz and resvg are WASM and stay inside the process. `src/diagram/render.ts` outputs PNG only. SVG never leaves the process | P5, P3 | None |
+| TM6 | B3 | I | Error text carries information about the runner's internals into the comment | Only the migration file name and the engine's error text are included. `src/comment/body.ts` cuts the length at `MAX_ERROR_DETAIL` and escapes HTML | P5 | The engine's error text is included as it is, so strings written in the PR's SQL can be read. The PR author wrote that SQL, so this is accepted |
+| TM7 | B3 | E | The Action's permissions allow writing to the repository or acting on other PRs | Only `contents: write` and `pull-requests: write`, and refs only under `refs/er-diff-action/` (TM1 to TM3 of DESIGN-0002). No PAT input, no `pull_request_target`. Principle: item 3 of `docs/constitution.project.md` | P1, P2 | `pull-requests: write` can write comments on the same PR, so protection against rewriting comments relies on the mitigation of TM8 |
+| TM8 | B4 | S | A person writes a comment that contains the marker, impersonates the bot's comment, stops the diagram from updating, or makes the Action rewrite someone else's comment | `src/action/comment.ts` treats a comment as its own only when its author is a bot and its body has the marker | P6, P8 | Another bot that writes the same marker is mistaken for it. The marker ID is separate for each Action, so this is accepted |
+| TM9 | B2 | D | SQL that never ends (a recursive CTE, for example) or huge SQL uses up the job's time or memory | `max-tables` and `max-pixels` limit the diagram size, and `MAX_BUFFER` in `src/git/const.ts` limits git output. Running the SQL has no time or memory limit (`node:sqlite` cannot set one) | P5 | Accepted. The effect is limited to the job of the person who opened the PR getting slow or failing, and the runner is discarded when the job ends. The job timeout is set in the user's workflow |
 
-当たらなかった分類は次の通りである。
+These classes did not apply.
 
-- B1 の S・R・I: 入力はリポジトリの内容で、認証は GitHub が行う。操作は PR とコメントに残る。
-- B2 の S・R・I: プロセス内の呼び出しで、扱うのは PR の SQL だけである。
-- B3 の S・R・D: 書き先は同じ PR のコメントで、Action の書き込みは GitHub の履歴に残る。
-- B4 の T・R・I・D: 読むだけで、書き換えない。
+- S, R, I of B1: The input is the repository contents, and GitHub does the authentication. Operations are recorded on the PR and comments.
+- S, R, I of B2: It is an in-process call, and it handles only the SQL of the PR.
+- S, R, D of B3: The destination is the comment on the same PR, and the Action's writes are recorded in GitHub's history.
+- T, R, I, D of B4: It only reads and does not rewrite.

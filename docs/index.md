@@ -1,18 +1,18 @@
 # Documentation Catalog
 
-このリポジトリの文書の一覧。文書を足したら更新する。
+The list of documents in this repository. Update it when you add a document.
 
 ## Constitution
 
-- framework 共通原則 — claude-dev-framework（cdf）の plugin が注入する。このリポジトリには置かない
-- [constitution.project.md](./constitution.project.md) — プロジェクト固有原則
+- Framework-wide principles: injected by the claude-dev-framework (cdf) plugin. They are not kept in this repository.
+- [constitution.project.md](./constitution.project.md): project-specific principles
 
 ## Documents
 
-- [specs/](./specs/index.md) — 仕様書
-- [design/](./design/index.md) — 設計書
-- [coding-standards.md](./coding-standards.md) — コーディング規約
+- [specs/](./specs/index.md): specifications
+- [design/](./design/index.md): design documents
+- [coding-standards.md](./coding-standards.md): coding standards
 
 ## Issues
 
-- GitHub Issue — 課題台帳
+- GitHub Issues: the issue tracker

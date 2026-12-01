@@ -1,5 +1,5 @@
-# 仕様書
+# Specifications
 
-| ドキュメント | 概要 | ステータス | 更新日 |
+| Document | Summary | Status | 更新日 |
 |------|------|------|------|
-| [PR コメントへの ER 図の埋め込み](./image-ref/image-ref.md) | 画像を独自の ref に置き、コメントに図を表示する | accepted | 2026-12-01 |
+| [Embedding the ER diagram in the PR comment](./image-ref/image-ref.md) | Store the image in a dedicated ref and show the diagram in the comment | accepted | 2026-12-01 |
