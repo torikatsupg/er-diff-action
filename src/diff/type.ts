@@ -28,6 +28,8 @@ export type RelationEnds = {
 }
 
 type ColumnChanges = {
+  /** Renamed with ALTER TABLE ... RENAME COLUMN; the base name is before.renamedFrom. */
+  name?: true
   type?: true
   notNull?: true
   default?: true
@@ -134,7 +136,7 @@ export type MigrationFailure = {
 
 export type Comparison = {
   kind: typeof COMPARISON.COMPARED
-  /** The base schema with the table renames of the pull request applied. */
+  /** The base schema with the table and column renames of the pull request applied. */
   before: Schema
   after: Schema
   diff: SchemaDiff

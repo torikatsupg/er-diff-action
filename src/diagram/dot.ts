@@ -332,7 +332,9 @@ const drawRow = (
   // version, so an old → new pair is hard to read. The yellow row and the footer rows
   // say what changed; a removed column has no new markers and keeps its old ones.
   const keys = joinLabels(row.after ? labelsAfter : labelsBefore)
-  const name = row.current.pk > 0 ? `<B>${escapeLabel(row.name)}</B>` : escapeLabel(row.name)
+  const renamedFrom = row.diff?.changed.name ? row.diff.before?.renamedFrom : undefined
+  const label = renamedFrom ? `${renamedFrom} → ${row.name}` : row.name
+  const name = row.current.pk > 0 ? `<B>${escapeLabel(label)}</B>` : escapeLabel(label)
 
   return (
     '<TR>' +

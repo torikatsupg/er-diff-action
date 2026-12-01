@@ -24,7 +24,7 @@ Dependencies run in one direction: `index.ts → run.ts → github, git, comment
     - the new parent's own foreign key takes the old columns, with the same referenced columns, on to the old parent;
     - both the new key and that key of the new parent have the old key's ON DELETE and ON UPDATE.
   - A move keeps every row reaching the old parent, with the same delete and update behaviour, so the diagram draws one yellow line to the new parent, labelled "moved from" the old one.
-  - `compareMigrations` in `src/diff/compare.ts` is the whole comparison: it applies each side's migrations, matches renamed tables, diffs the schemas and finds the risks. A migration that fails to apply comes back as a `COMPARISON.FAILED` result with its side instead of being thrown. `src/run.ts` and `scripts/renderLocal.ts` both use it.
+  - `compareMigrations` in `src/diff/compare.ts` is the whole comparison: it applies each side's migrations, matches renamed tables and columns, diffs the schemas and finds the risks. A migration that fails to apply comes back as a `COMPARISON.FAILED` result with its side instead of being thrown. `src/run.ts` and `scripts/renderLocal.ts` both use it.
 - `src/diagram` chooses what the diagram covers, builds the DOT, and renders it to PNG. It owns everything about how the diagram looks, including the crow's foot arrow shapes (`SYMBOL`) and the key markers in the boxes (`KEY_LABEL`, `buildKeyLabels`).
   - `planDiagram` in `src/diagram/diagram.ts` returns the DOT, or why the diagram is left out (no table to draw, more than `max-tables`). `renderDiagram` returns the PNG with its size, or why it is left out (more than `MAX_PIXELS`). Each result carries a `kind` from `DIAGRAM`.
 - `src/comment` builds the comment body and the marker. It does not write to GitHub. `FORMAT` in `src/comment/const.ts` is part of the marker's key, so raising it redraws existing comments.
@@ -45,6 +45,7 @@ A failed migration is one branch: it publishes the error comment and then fails 
 
 - A change that makes an existing column NOT NULL is reported even when it has a default value. A default value does not fill the NULLs in existing rows.
 - A change of the primary key (the set of columns changes) is reported.
+- A renamed table or column is reported, because code that uses the old name breaks. A rename is not a removal, so it is not reported as one.
 - A foreign key whose columns changed is reported as an added foreign key, even when the diagram draws it as one changed line or as a moved one. Existing rows may not satisfy the new columns.
 - A removed index and an added one on the same table are reported as one change ("Changes unique index (a, b) on t to (c, b)") when the pairing is unique: the same kind (unique or not, partial or not), at least one key column or expression in common, and no other such candidate on either side. Otherwise they stay separate lines.
 - A paired unique key is still a risk ("unique changed"), because the new key can fail on existing rows. A paired non-unique index is reported as "index changed", in place of the dropped index.

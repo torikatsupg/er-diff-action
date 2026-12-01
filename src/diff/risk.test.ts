@@ -231,7 +231,10 @@ describe('findRisks', () => {
   it('lists a table rename', async () => {
     const before = await loadFrom(DIALECT.SQLITE, ['CREATE TABLE staff (id INT);'])
     const after = await loadFrom(DIALECT.SQLITE, ['CREATE TABLE employees (id INT);'])
-    const renamed = applyRenames(before, [{ from: 'staff', to: 'employees' }])
+    const renamed = applyRenames(before, {
+      tables: [{ from: 'staff', to: 'employees' }],
+      columns: [],
+    })
 
     expect(findRisks(diffSchemas(renamed, after), DIALECT.SQLITE).map((r) => r.text)).toEqual([
       'Renames table staff to employees',

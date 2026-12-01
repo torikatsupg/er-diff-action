@@ -39,6 +39,7 @@ export const MULTIPLICITY = {
 export const RISK_KIND = {
   TABLE_REMOVED: 'table removed',
   TABLE_RENAMED: 'table renamed',
+  COLUMN_RENAMED: 'column renamed',
   COLUMN_REMOVED: 'column removed',
   NOT_NULL: 'not null',
   TYPE_CHANGED: 'type changed',

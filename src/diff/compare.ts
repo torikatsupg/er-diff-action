@@ -8,7 +8,7 @@ import { findRisks } from './risk.ts'
 import type { MigrationSides, Side } from './type.ts'
 
 /**
- * Applies each side's migrations, matches renamed tables, and diffs the two schemas.
+ * Applies each side's migrations, matches renamed tables and columns, and diffs the two schemas.
  * A migration that fails to apply is returned with its side, so the caller can report it.
  */
 export const compareMigrations = async (sides: MigrationSides, dialect: Dialect) => {
@@ -22,8 +22,8 @@ export const compareMigrations = async (sides: MigrationSides, dialect: Dialect)
     return head.failure
   }
 
-  // Table renames are taken from ALTER TABLE ... RENAME TO in the migrations
-  // the pull request adds or changes; anything else is compared by name.
+  // Table and column renames are taken from ALTER TABLE ... RENAME TO / RENAME COLUMN
+  // in the migrations the pull request adds or changes; anything else is compared by name.
   const touched = sides.head.filter(
     (file) => !sides.base.some((old) => old.name === file.name && old.sql === file.sql),
   )
@@ -32,7 +32,13 @@ export const compareMigrations = async (sides: MigrationSides, dialect: Dialect)
     base.schema,
     head.schema,
   )
-  const before = applyRenames(base.schema, renames)
+  // The database renames the columns of the base itself, rewriting the keys,
+  // foreign keys and indexes that use them. The base already loaded once, so it loads again.
+  const renamed =
+    renames.columns.length === 0
+      ? base.schema
+      : await loadSchema(dialect, sides.base, renames.columns)
+  const before = applyRenames(renamed, renames)
   const after = head.schema
   const diff = diffSchemas(before, after)
 
