@@ -64,6 +64,13 @@ export const FONT = 'Helvetica'
 export const MAX_TEXT_LENGTH = 80
 export const ELLIPSIS = '...'
 
+/**
+ * A default is cut at this length in a row. Real schemas mostly use literals of up to
+ * 17 characters (`CURRENT_TIMESTAMP`); the long ones, such as `unixepoch('subsec') * 1000`
+ * (26), would widen every table.
+ */
+export const MAX_DEFAULT_LENGTH = 20
+
 /** The diagram is left out when its PNG would have more pixels (width × height) than this. */
 export const MAX_PIXELS = 40_000_000
 
