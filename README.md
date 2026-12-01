@@ -122,8 +122,8 @@ shown.
 
 | Name | Default | Description |
 | --- | --- | --- |
-| `migrations` | (required) | File patterns, one per line or comma-separated, relative to the repository root. `*`, `**`, `?`, `[...]` and `{a,b}` are supported, as in Node's `path.matchesGlob`: `*` does not match names that start with `.`, and an unclosed `{` matches nothing. Files are applied in file name order, with numbers compared as numbers (`2_x.sql` before `10_x.sql`); ties are broken by the full path. |
-| `exclude` | | Patterns to leave out, e.g. `*.down.sql`. A pattern without `/` also matches the file name alone. |
+| `migrations` | (required) | File patterns, one per line or comma-separated, relative to the repository root. `*`, `**`, `?`, `[...]` and `{a,b}` are supported, as in Node's `path.matchesGlob`: `*` does not match names that start with `.`, and an unclosed `{` matches nothing. |
+| `exclude` | | Patterns to leave out, e.g. `*.down.sql`. A pattern without `/` also matches the file name alone. `*` does not match names that start with `.`, so `*.down.sql` does not leave out `.x.down.sql`; write `.*` to match such names. |
 | `dialect` | `sqlite` | `sqlite` or `postgres`. |
 | `scope` | `related` | `related`: changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
@@ -134,6 +134,8 @@ shown.
 | `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
 | `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and image. |
 | `github-token` | `${{ github.token }}` | Token used to write the comment and to store the image. |
+
+Patterns use `/` as the separator, and `\` is an escape character. Files are applied in file name order, with numbers compared as numbers (`2_x.sql` before `10_x.sql`); ties are broken by the full path.
 
 ## Outputs
 

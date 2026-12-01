@@ -61,6 +61,11 @@ describe('selectFiles patterns', () => {
     expect(select(['db/*.sql'])).not.toContain('db/.hidden.sql')
   })
 
+  it('does not match by file name an exclude pattern whose only slash is a leading ./', () => {
+    expect(select(['**/*.sql'], ['./a.sql'])).toContain('db/a.sql')
+    expect(select(['**/*.sql'], ['./a.sql'])).not.toContain('a.sql')
+  })
+
   it('matches an exclude pattern without a slash against the file name alone', () => {
     expect(select(['**/*.sql'], ['a.sql'])).not.toContain('a.sql')
     expect(select(['**/*.sql'], ['a.sql'])).not.toContain('db/a.sql')

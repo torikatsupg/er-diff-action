@@ -29,23 +29,26 @@ export const listFiles = async (cwd: string, commit: string) => {
 }
 
 export const selectFiles = (all: readonly FileEntry[], options: SelectOptions) => {
-  const isIncluded = (path: string) =>
-    options.include.some((pattern) => posix.matchesGlob(path, normalizePattern(pattern)))
+  const includes = options.include.map(stripLeadingSlash)
+  const excludes = options.exclude.map((pattern) => ({
+    glob: stripLeadingSlash(pattern),
+    // Decided on the pattern as written, so "./x.down.sql" is anchored to the root like "db/x.down.sql".
+    isMatchedByName: !pattern.includes(posix.sep),
+  }))
   const isExcluded = (path: string) =>
-    options.exclude.some((pattern) => {
-      const normalized = normalizePattern(pattern)
+    excludes.some(
+      ({ glob, isMatchedByName }) =>
+        posix.matchesGlob(path, glob) ||
+        (isMatchedByName && posix.matchesGlob(posix.basename(path), glob)),
+    )
 
-      return (
-        posix.matchesGlob(path, normalized) ||
-        // A pattern without "/" also matches the file name alone, so "*.down.sql" works anywhere.
-        (!normalized.includes(posix.sep) && posix.matchesGlob(posix.basename(path), normalized))
-      )
-    })
-
-  return orderFiles(all.filter((file) => isIncluded(file.path) && !isExcluded(file.path)))
+  return orderFiles(
+    all.filter(
+      (file) =>
+        includes.some((glob) => posix.matchesGlob(file.path, glob)) && !isExcluded(file.path),
+    ),
+  )
 }
-
-const normalizePattern = (pattern: string) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, '')
 
 /** Reads the files one after another; a repository can have thousands of them. */
 export const readFiles = (cwd: string, files: readonly FileEntry[]) =>
@@ -69,3 +72,5 @@ export const buildFingerprint = (parts: unknown) =>
 
 export const isSameFileList = (a: readonly FileEntry[], b: readonly FileEntry[]) =>
   a.length === b.length && a.every((file, i) => file.path === b[i]?.path && file.sha === b[i]?.sha)
+
+const stripLeadingSlash = (pattern: string) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, '')
