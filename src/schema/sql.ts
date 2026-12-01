@@ -1,7 +1,5 @@
 import {
   BALANCED_DEPTH,
-  DIALECT,
-  DOLLAR_TAG,
   IDENTIFIER_PART,
   IDENTIFIER_START,
   QUOTE_CHARS,
@@ -11,15 +9,6 @@ import {
   WHITESPACE,
   WHITESPACE_RUN,
 } from './const.ts'
-import type { Dialect, Statement } from './type.ts'
-
-/**
- * Splits SQL into statements, leaving out comments and keeping string
- * literals and quoted identifiers intact. Dollar-quoted bodies (PostgreSQL
- * functions) are skipped as a whole, so a ";" inside one does not split.
- * Square brackets quote identifiers only in SQLite.
- */
-export const splitStatements = (sql: string, dialect: Dialect) => [...scanStatements(sql, dialect)]
 
 export const findChecks = (sql: string) => [...scanChecks(sql)]
 
@@ -51,55 +40,6 @@ export const matchParen = (sql: string, open: number) => {
 }
 
 export const collapseWhitespace = (text: string) => text.replace(WHITESPACE_RUN, ' ').trim()
-
-function* scanStatements(sql: string, dialect: Dialect): Generator<Statement> {
-  let current = ''
-  let start = 0
-  let i = 0
-
-  while (i < sql.length) {
-    const ch = sql.charAt(i)
-    const dollarTag = ch === SQL_CHAR.DOLLAR ? findDollarTag(sql, i) : undefined
-
-    if (isCommentStart(sql, i)) {
-      i = skipComment(sql, i)
-      current += ' '
-    } else if (QUOTE_CHARS.has(ch)) {
-      const end = skipQuoted(sql, i, ch)
-      current += sql.slice(i, end)
-      i = end
-    } else if (ch === SQL_CHAR.OPEN_BRACKET && dialect === DIALECT.SQLITE) {
-      const end = skipBracketed(sql, i)
-      current += sql.slice(i, end)
-      i = end
-    } else if (dollarTag !== undefined) {
-      i = skipDollarQuoted(sql, i, dollarTag)
-      current += ' '
-    } else if (ch === SQL_CHAR.SEMICOLON) {
-      if (current.trim()) {
-        yield {
-          text: current.trim(),
-          start,
-          end: i,
-        }
-      }
-      current = ''
-      i += 1
-      start = i
-    } else {
-      current += ch
-      i += 1
-    }
-  }
-
-  if (current.trim()) {
-    yield {
-      text: current.trim(),
-      start,
-      end: sql.length,
-    }
-  }
-}
 
 function* scanChecks(sql: string) {
   let i = 0
@@ -163,14 +103,6 @@ const skipQuoted = (sql: string, start: number, quote: string) => {
 const skipBracketed = (sql: string, start: number) => {
   const end = sql.indexOf(SQL_CHAR.CLOSE_BRACKET, start + 1)
   return end < 0 ? sql.length : end + 1
-}
-
-const findDollarTag = (sql: string, i: number) => DOLLAR_TAG.exec(sql.slice(i))?.[0]
-
-/** A body that is never closed runs to the end of the text. */
-const skipDollarQuoted = (sql: string, start: number, tag: string) => {
-  const end = sql.indexOf(tag, start + tag.length)
-  return end < 0 ? sql.length : end + tag.length
 }
 
 const skipWord = (sql: string, start: number) => {

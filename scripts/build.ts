@@ -19,15 +19,20 @@ await build({
   outfile: path.join(dist, 'index.js'),
   external: ['node:*'],
   legalComments: 'external',
-  // Some CommonJS dependencies call require(); give the ESM bundle one.
+  // Some CommonJS dependencies call require(), and libpg-query reads its
+  // WebAssembly from __dirname; give the ESM bundle both.
   banner: {
-    js: "import { createRequire as __erDiffCreateRequire } from 'node:module'; const require = __erDiffCreateRequire(import.meta.url);",
+    js: "import { createRequire as __erDiffCreateRequire } from 'node:module'; const require = __erDiffCreateRequire(import.meta.url); const __dirname = import.meta.dirname;",
   },
   logLevel: 'info',
 })
 await copyFile(
   path.join(path.dirname(require.resolve('@resvg/resvg-wasm')), 'index_bg.wasm'),
   path.join(dist, 'resvg.wasm'),
+)
+await copyFile(
+  path.join(path.dirname(require.resolve('libpg-query')), 'libpg-query.wasm'),
+  path.join(dist, 'libpg-query.wasm'),
 )
 // PGlite loads its WebAssembly and data files next to the module that imports it.
 const pglite = path.dirname(require.resolve('@electric-sql/pglite'))
