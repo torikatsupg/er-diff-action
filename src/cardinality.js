@@ -1,4 +1,4 @@
-import { eqName, sameSet } from './model.js';
+import { eqName, nameKey, sameSet } from './model.js';
 
 /**
  * Crow's foot end symbols, named by how many rows can be on that side.
@@ -60,6 +60,6 @@ export function relationEnds(table, fk) {
 function isSubset(subset, set) {
   if (subset.length === 0) return false;
   if (sameSet(subset, set)) return true;
-  const lower = new Set(set.map((x) => x.toLowerCase()));
-  return subset.every((x) => lower.has(x.toLowerCase()));
+  const keys = new Set(set.map(nameKey));
+  return subset.every((x) => keys.has(nameKey(x)));
 }

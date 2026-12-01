@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { buildSchema, findTable, eqName, MigrationError, normalizeAction, normalizeType } from '../model.js';
+import { buildSchema, findTable, eqName, MigrationError, normalizeAction, normalizeType, useDialect } from '../model.js';
 
 /**
  * Applies migrations, in order, to an empty in-memory SQLite database and
@@ -34,10 +34,11 @@ export async function loadSqlite(files) {
  * @returns {import('../model.js').Schema}
  */
 export function readSqlite(db) {
+  useDialect('sqlite');
   const list = db
-    .prepare("SELECT name, type FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'")
+    .prepare("SELECT name, type, wr FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'")
     .all()
-    .map((r) => ({ name: String(r.name), type: String(r.type) }));
+    .map((r) => ({ name: String(r.name), type: String(r.type), withoutRowid: Number(r.wr) === 1 }));
   const sqlOf = db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?');
   const tableInfo = db.prepare('SELECT * FROM pragma_table_xinfo(?)');
   const fkList = db.prepare('SELECT * FROM pragma_foreign_key_list(?)');
@@ -47,15 +48,17 @@ export function readSqlite(db) {
   /** @type {import('../model.js').OtherObject[]} */
   const others = [];
   const raw = [];
-  for (const { name, type } of list) {
+  for (const { name, type, withoutRowid } of list) {
     if (type === 'virtual') {
       others.push({ kind: 'virtual table', name, table: null, definition: String(sqlOf.get(name)?.sql ?? '') });
       continue;
     }
     if (type !== 'table') continue; // views are read below; shadow tables belong to virtual tables
 
+    const info = tableInfo.all(name);
+    const pkCount = info.filter((r) => Number(r.pk) > 0).length;
     const columns = [];
-    for (const r of tableInfo.all(name)) {
+    for (const r of info) {
       const hidden = Number(r.hidden);
       if (hidden === 2 || hidden === 3) {
         others.push({ kind: 'generated column', name: `${name}.${r.name}`, table: name, definition: normalizeType(r.type) });
@@ -65,9 +68,13 @@ export function readSqlite(db) {
       columns.push({
         name: String(r.name),
         type: normalizeType(r.type),
-        // SQLite lets some primary key columns hold NULL for historical reasons;
-        // treat them as NOT NULL like every other database does.
-        notNull: Number(r.notnull) === 1 || Number(r.pk) > 0,
+        // SQLite reports these as nullable, but they can never hold NULL: an
+        // INTEGER PRIMARY KEY is the rowid, and WITHOUT ROWID tables enforce
+        // NOT NULL on their primary key. Other primary key columns of ordinary
+        // tables really accept NULL in SQLite, so they stay nullable.
+        notNull:
+          Number(r.notnull) === 1 ||
+          (Number(r.pk) > 0 && (withoutRowid || (pkCount === 1 && String(r.type).trim().toUpperCase() === 'INTEGER'))),
         pk: Number(r.pk),
         default: r.dflt_value == null ? null : String(r.dflt_value),
       });
@@ -78,12 +85,21 @@ export function readSqlite(db) {
       if (idx.origin === 'pk') continue;
       const cols = indexInfo.all(idx.name).map((r) => (r.name == null ? null : String(r.name)));
       const expression = cols.some((c) => c == null);
+      const sql = sqlOf.get(idx.name)?.sql;
+      const parts = sql ? indexParts(String(sql)) : { keys: cols.join(', '), where: null };
+      const unique = Number(idx.unique) === 1;
       indexes.push({
         name: String(idx.name),
         columns: expression ? null : /** @type {string[]} */ (cols),
-        unique: Number(idx.unique) === 1,
+        unique,
         partial: Number(idx.partial) === 1,
-        definition: String(sqlOf.get(idx.name)?.sql ?? `UNIQUE (${cols.join(', ')})`),
+        definition: String(sql ?? `UNIQUE (${cols.join(', ')})`),
+        keys: parts.keys,
+        where: parts.where,
+        // What the index does, without its name: an index renamed, or a
+        // UNIQUE constraint replaced by a unique index on the same columns,
+        // is the same index.
+        signature: `${unique ? 'unique' : 'index'} (${sqlKey(parts.keys)})${parts.where ? ` where ${sqlKey(parts.where)}` : ''}`,
       });
     }
 
@@ -222,4 +238,33 @@ function matchParen(sql, open) {
     i++;
   }
   return sql.length;
+}
+
+/**
+ * The key list and WHERE clause of a CREATE INDEX statement.
+ * @param {string} sql
+ * @returns {{keys: string, where: string|null}}
+ */
+export function indexParts(sql) {
+  const open = sql.indexOf('(');
+  if (open < 0) return { keys: '', where: null };
+  const close = matchParen(sql, open);
+  const keys = sql.slice(open + 1, close).replace(/\s+/g, ' ').trim();
+  const rest = sql.slice(close + 1);
+  const m = rest.match(/\bWHERE\b([\s\S]*)$/i);
+  return { keys, where: m ? m[1].replace(/\s+/g, ' ').trim().replace(/;$/, '') : null };
+}
+
+/**
+ * SQL text in a form where spelling that SQLite ignores does not count:
+ * whitespace collapsed and, outside string literals, case folded.
+ * @param {string} text
+ */
+function sqlKey(text) {
+  return text
+    .replace(/\s+/g, ' ')
+    .split(/('(?:[^']|'')*')/)
+    .map((part, i) => (i % 2 === 1 ? part : part.toLowerCase().replace(/\s*([(),])\s*/g, '$1')))
+    .join('')
+    .trim();
 }

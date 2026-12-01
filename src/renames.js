@@ -1,4 +1,4 @@
-import { eqName, findTable } from './model.js';
+import { eqName, findTable, useDialect } from './model.js';
 
 /**
  * Splits SQL into statements, leaving out comments and keeping string
@@ -93,6 +93,7 @@ export function identifier(raw, dialect) {
  * @returns {{from: string, to: string}[]}
  */
 export function findRenames(files, dialect) {
+  useDialect(dialect);
   /** @type {{from: string, to: string}[]} */
   const chains = [];
   for (const file of files) {
@@ -122,6 +123,7 @@ export function findRenames(files, dialect) {
  * @param {import('./model.js').Schema} after
  */
 export function effectiveRenames(renames, before, after) {
+  useDialect(after.dialect);
   return renames
     .map((r) => ({ from: findTable(before.tables, r.from)?.name, to: findTable(after.tables, r.to)?.name }))
     .filter((r) => r.from && r.to && !findTable(after.tables, r.from) && !findTable(before.tables, r.to));

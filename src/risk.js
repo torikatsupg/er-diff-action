@@ -1,6 +1,5 @@
 import { describeIndex } from './diff.js';
-import { isUnique } from './keys.js';
-import { eqName, findTable } from './model.js';
+import { eqName, findTable, nameKey, useDialect } from './model.js';
 
 /**
  * @typedef {'table removed'|'table renamed'|'column removed'|'not null without default'|'type changed'|'unique added'|'foreign key added'|'on delete cascade'|'index removed'|'other added'|'other removed'} RiskKind
@@ -18,6 +17,7 @@ import { eqName, findTable } from './model.js';
  * @returns {Risk[]}
  */
 export function findRisks(before, after, diff) {
+  useDialect(after.dialect);
   /** @type {Risk[]} */
   const risks = [];
   for (const td of diff.tables.values()) {
@@ -34,12 +34,12 @@ export function findRisks(before, after, diff) {
 
     for (const [key, cd] of td.columns) {
       if (cd.status === 'removed') {
-        const name = b.columns.find((c) => c.name.toLowerCase() === key).name;
+        const name = b.columns.find((c) => nameKey(c.name) === key).name;
         risks.push({ kind: 'column removed', table: td.name, text: `Drops column ${td.name}.${name}` });
         continue;
       }
-      const col = a.columns.find((c) => c.name.toLowerCase() === key);
-      const old = b.columns.find((c) => c.name.toLowerCase() === key);
+      const col = a.columns.find((c) => nameKey(c.name) === key);
+      const old = b.columns.find((c) => nameKey(c.name) === key);
       const becameNotNull = col.notNull && (cd.status === 'added' || (cd.changed.notNull && !old.notNull));
       if (becameNotNull && col.default == null) {
         const what = cd.status === 'added' ? 'Adds NOT NULL column' : 'Makes column NOT NULL';
@@ -52,8 +52,8 @@ export function findRisks(before, after, diff) {
 
     for (const idx of td.indexes.added) {
       if (idx.unique) {
-        const what = isUnique(idx) ? `(${idx.columns.join(', ')})` : describeIndex(idx);
-        risks.push({ kind: 'unique added', table: td.name, text: `Adds a unique constraint on ${td.name} ${what}` });
+        const where = idx.where ? ` WHERE ${idx.where}` : '';
+        risks.push({ kind: 'unique added', table: td.name, text: `Adds a unique constraint on ${td.name} (${idx.keys})${where}` });
       }
     }
     // Any foreign key whose columns and target did not exist before, including

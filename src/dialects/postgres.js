@@ -2,6 +2,8 @@ import { buildSchema, MigrationError, normalizeType } from '../model.js';
 
 const ACTION_CODES = { a: 'NO ACTION', r: 'RESTRICT', c: 'CASCADE', n: 'SET NULL', d: 'SET DEFAULT' };
 const SYSTEM_SCHEMAS = "('pg_catalog', 'information_schema', 'pg_toast')";
+const QUOTED = String.raw`(?:"(?:[^"]|"")*"|[^\s."]+)`;
+const INDEX_NAMES = new RegExp(String.raw`^CREATE (UNIQUE )?INDEX ${QUOTED} ON (?:ONLY )?${QUOTED}(?:\.${QUOTED})? `);
 
 /**
  * Applies migrations, in order, to an empty PostgreSQL database running in
@@ -145,12 +147,19 @@ export async function readPostgres(db) {
     const t = tables.get(Number(r.oid));
     const key = toArray(r.key);
     const expression = key.some((n) => n === 0);
+    const def = String(r.def);
+    const parts = indexParts(def);
     t.indexes.push({
       name: String(r.name),
       columns: expression ? null : key.map((n) => t.attnames.get(n)),
       unique: Boolean(r.uniq),
       partial: Boolean(r.partial),
-      definition: String(r.def),
+      definition: def,
+      keys: parts.keys,
+      where: parts.where,
+      // pg_get_indexdef without the index and table names: the method, key
+      // order, collation, INCLUDE and WHERE all count; the names do not.
+      signature: def.replace(INDEX_NAMES, 'CREATE $1INDEX ON '),
     });
   }
 
@@ -177,4 +186,26 @@ function toArray(value) {
     .split(/[,\s]+/)
     .filter(Boolean)
     .map(Number);
+}
+
+/**
+ * The key list (inside the parentheses after USING method) and the WHERE
+ * clause of an index definition from pg_get_indexdef.
+ * @param {string} def
+ * @returns {{keys: string, where: string|null}}
+ */
+export function indexParts(def) {
+  const using = def.search(/ USING \w+ \(/);
+  const open = def.indexOf('(', using < 0 ? 0 : using);
+  let depth = 0;
+  let close = open;
+  for (let i = open; i < def.length; i++) {
+    if (def[i] === '(') depth++;
+    if (def[i] === ')' && --depth === 0) {
+      close = i;
+      break;
+    }
+  }
+  const where = def.slice(close + 1).match(/ WHERE \(?([\s\S]*?)\)?$/);
+  return { keys: def.slice(open + 1, close), where: where ? where[1] : null };
 }

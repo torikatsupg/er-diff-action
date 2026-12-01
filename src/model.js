@@ -5,7 +5,7 @@
  *
  * @typedef {object} Column
  * @property {string} name
- * @property {string} type     Declared type as the database reports it, normalized.
+ * @property {string} type     Declared type as the database reports it.
  * @property {boolean} notNull
  * @property {number} pk       1-based position in the primary key, 0 when not part of it.
  * @property {string|null} default Default expression, or null.
@@ -25,7 +25,11 @@
  * @property {string[]|null} columns  Null for an expression index.
  * @property {boolean} unique
  * @property {boolean} partial
- * @property {string} definition      Used to tell expression indexes apart.
+ * @property {string} definition      As the database reports it.
+ * @property {string} keys            The key list as written, e.g. "lower(email)" or "a, b DESC".
+ * @property {string|null} where      The predicate of a partial index.
+ * @property {string} signature       What the index does, without the index and table names;
+ *                                    two indexes with the same signature are the same index.
  *
  * @typedef {object} Table
  * @property {string} name
@@ -76,6 +80,7 @@ export class MigrationError extends Error {
  * @returns {Schema}
  */
 export function buildSchema(dialect, tables, others) {
+  useDialect(dialect);
   const sorted = [...tables].sort((a, b) => compareNames(a.name, b.name));
   /** @type {Map<string, Table>} */
   const map = new Map();
@@ -92,7 +97,7 @@ export function buildSchema(dialect, tables, others) {
       if (!uniques.some((u) => sameSet(u, idx.columns))) uniques.push(idx.columns);
     }
     const foreignKeys = [...t.foreignKeys].sort((a, b) =>
-      compareNames(`${a.columns.join(',')}|${a.refTable}`.toLowerCase(), `${b.columns.join(',')}|${b.refTable}`.toLowerCase()),
+      compareNames(nameKey(`${a.columns.join(',')}|${a.refTable}`), nameKey(`${b.columns.join(',')}|${b.refTable}`)),
     );
     map.set(t.name, { ...t, foreignKeys, indexes, uniques });
   }
@@ -104,7 +109,7 @@ export function buildSchema(dialect, tables, others) {
 
 /** @param {Index} idx */
 function indexSortKey(idx) {
-  return `${idx.unique ? 0 : 1}|${idx.columns ? idx.columns.join(',').toLowerCase() : `~${idx.definition}`}`;
+  return `${idx.unique ? 0 : 1}|${idx.columns ? nameKey(idx.columns.join(',')) : `~${idx.definition}`}`;
 }
 
 /** @param {string} dialect */
@@ -112,15 +117,34 @@ export function emptySchema(dialect = 'sqlite') {
   return { dialect, tables: new Map(), others: [] };
 }
 
-/** @param {unknown} type */
+/**
+ * The declared type as the database reports it, with surrounding whitespace
+ * removed. Nothing else is changed, so a different spelling is a change.
+ * @param {unknown} type
+ */
 export function normalizeType(type) {
-  return String(type ?? '')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/\s*\(\s*/g, '(')
-    .replace(/\s*,\s*/g, ',')
-    .replace(/\s*\)/g, ')')
-    .toUpperCase();
+  return String(type ?? '').trim();
+}
+
+/**
+ * Whether names are compared exactly. SQLite folds identifiers to compare them
+ * (ASCII case-insensitive); PostgreSQL keeps quoted identifiers as written, so
+ * "Users" and users are different tables there. Set by useDialect(), which every
+ * entry point that compares names calls with its schema's dialect.
+ */
+let caseSensitive = false;
+
+/** @param {string} dialect */
+export function useDialect(dialect) {
+  caseSensitive = dialect === 'postgres';
+}
+
+/**
+ * The form of a name used to compare it and as a map key.
+ * @param {string} name
+ */
+export function nameKey(name) {
+  return caseSensitive ? name : name.toLowerCase();
 }
 
 /** Code unit comparison, so the order does not depend on the locale. */
@@ -133,7 +157,7 @@ export function compareNames(a, b) {
  * @param {string} b
  */
 export function eqName(a, b) {
-  return a.toLowerCase() === b.toLowerCase();
+  return nameKey(a) === nameKey(b);
 }
 
 /**
@@ -150,8 +174,8 @@ export function findTable(tables, name) {
  */
 export function sameSet(a, b) {
   if (a.length !== b.length) return false;
-  const lower = new Set(a.map((x) => x.toLowerCase()));
-  return b.every((x) => lower.has(x.toLowerCase()));
+  const keys = new Set(a.map(nameKey));
+  return b.every((x) => keys.has(nameKey(x)));
 }
 
 /** @param {unknown} value */

@@ -115606,6 +115606,7 @@ var MigrationError = class extends Error {
   }
 };
 function buildSchema(dialect, tables, others) {
+  useDialect(dialect);
   const sorted = [...tables].sort((a3, b4) => compareNames(a3.name, b4.name));
   const map = /* @__PURE__ */ new Map();
   for (const t2 of sorted) {
@@ -115617,7 +115618,7 @@ function buildSchema(dialect, tables, others) {
       if (!uniques.some((u3) => sameSet(u3, idx.columns))) uniques.push(idx.columns);
     }
     const foreignKeys = [...t2.foreignKeys].sort(
-      (a3, b4) => compareNames(`${a3.columns.join(",")}|${a3.refTable}`.toLowerCase(), `${b4.columns.join(",")}|${b4.refTable}`.toLowerCase())
+      (a3, b4) => compareNames(nameKey(`${a3.columns.join(",")}|${a3.refTable}`), nameKey(`${b4.columns.join(",")}|${b4.refTable}`))
     );
     map.set(t2.name, { ...t2, foreignKeys, indexes, uniques });
   }
@@ -115627,24 +115628,31 @@ function buildSchema(dialect, tables, others) {
   return { dialect, tables: map, others: sortedOthers };
 }
 function indexSortKey(idx) {
-  return `${idx.unique ? 0 : 1}|${idx.columns ? idx.columns.join(",").toLowerCase() : `~${idx.definition}`}`;
+  return `${idx.unique ? 0 : 1}|${idx.columns ? nameKey(idx.columns.join(",")) : `~${idx.definition}`}`;
 }
 function normalizeType(type) {
-  return String(type ?? "").trim().replace(/\s+/g, " ").replace(/\s*\(\s*/g, "(").replace(/\s*,\s*/g, ",").replace(/\s*\)/g, ")").toUpperCase();
+  return String(type ?? "").trim();
+}
+var caseSensitive = false;
+function useDialect(dialect) {
+  caseSensitive = dialect === "postgres";
+}
+function nameKey(name2) {
+  return caseSensitive ? name2 : name2.toLowerCase();
 }
 function compareNames(a3, b4) {
   return a3 < b4 ? -1 : a3 > b4 ? 1 : 0;
 }
 function eqName(a3, b4) {
-  return a3.toLowerCase() === b4.toLowerCase();
+  return nameKey(a3) === nameKey(b4);
 }
 function findTable(tables, name2) {
   return tables.get(name2) ?? [...tables.values()].find((t2) => eqName(t2.name, name2));
 }
 function sameSet(a3, b4) {
   if (a3.length !== b4.length) return false;
-  const lower = new Set(a3.map((x8) => x8.toLowerCase()));
-  return b4.every((x8) => lower.has(x8.toLowerCase()));
+  const keys = new Set(a3.map(nameKey));
+  return b4.every((x8) => keys.has(nameKey(x8)));
 }
 function normalizeAction(value) {
   const v5 = String(value ?? "").trim().toUpperCase();
@@ -115657,6 +115665,8 @@ function normalizeAction(value) {
 // src/dialects/postgres.js
 var ACTION_CODES = { a: "NO ACTION", r: "RESTRICT", c: "CASCADE", n: "SET NULL", d: "SET DEFAULT" };
 var SYSTEM_SCHEMAS = "('pg_catalog', 'information_schema', 'pg_toast')";
+var QUOTED = String.raw`(?:"(?:[^"]|"")*"|[^\s."]+)`;
+var INDEX_NAMES = new RegExp(String.raw`^CREATE (UNIQUE )?INDEX ${QUOTED} ON (?:ONLY )?${QUOTED}(?:\.${QUOTED})? `);
 async function loadPostgres(files) {
   const { PGlite } = await Promise.resolve().then(() => (init_dist(), dist_exports));
   const db = new PGlite();
@@ -115776,12 +115786,19 @@ async function readPostgres(db) {
     const t2 = tables.get(Number(r3.oid));
     const key = toArray(r3.key);
     const expression = key.some((n3) => n3 === 0);
+    const def = String(r3.def);
+    const parts = indexParts(def);
     t2.indexes.push({
       name: String(r3.name),
       columns: expression ? null : key.map((n3) => t2.attnames.get(n3)),
       unique: Boolean(r3.uniq),
       partial: Boolean(r3.partial),
-      definition: String(r3.def)
+      definition: def,
+      keys: parts.keys,
+      where: parts.where,
+      // pg_get_indexdef without the index and table names: the method, key
+      // order, collation, INCLUDE and WHERE all count; the names do not.
+      signature: def.replace(INDEX_NAMES, "CREATE $1INDEX ON ")
     });
   }
   for (const r3 of await q5(`
@@ -115800,6 +115817,21 @@ function toArray(value) {
   if (value == null) return [];
   if (Array.isArray(value)) return value.map(Number);
   return String(value).replace(/[{}]/g, "").split(/[,\s]+/).filter(Boolean).map(Number);
+}
+function indexParts(def) {
+  const using = def.search(/ USING \w+ \(/);
+  const open2 = def.indexOf("(", using < 0 ? 0 : using);
+  let depth = 0;
+  let close = open2;
+  for (let i2 = open2; i2 < def.length; i2++) {
+    if (def[i2] === "(") depth++;
+    if (def[i2] === ")" && --depth === 0) {
+      close = i2;
+      break;
+    }
+  }
+  const where2 = def.slice(close + 1).match(/ WHERE \(?([\s\S]*?)\)?$/);
+  return { keys: def.slice(open2 + 1, close), where: where2 ? where2[1] : null };
 }
 
 // src/dialects/sqlite.js
@@ -115825,7 +115857,8 @@ async function loadSqlite(files) {
   }
 }
 function readSqlite(db) {
-  const list = db.prepare("SELECT name, type FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'").all().map((r3) => ({ name: String(r3.name), type: String(r3.type) }));
+  useDialect("sqlite");
+  const list = db.prepare("SELECT name, type, wr FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'").all().map((r3) => ({ name: String(r3.name), type: String(r3.type), withoutRowid: Number(r3.wr) === 1 }));
   const sqlOf = db.prepare("SELECT sql FROM sqlite_schema WHERE name = ?");
   const tableInfo = db.prepare("SELECT * FROM pragma_table_xinfo(?)");
   const fkList = db.prepare("SELECT * FROM pragma_foreign_key_list(?)");
@@ -115833,14 +115866,16 @@ function readSqlite(db) {
   const indexInfo = db.prepare("SELECT * FROM pragma_index_info(?) ORDER BY seqno");
   const others = [];
   const raw = [];
-  for (const { name: name2, type } of list) {
+  for (const { name: name2, type, withoutRowid } of list) {
     if (type === "virtual") {
       others.push({ kind: "virtual table", name: name2, table: null, definition: String(sqlOf.get(name2)?.sql ?? "") });
       continue;
     }
     if (type !== "table") continue;
+    const info3 = tableInfo.all(name2);
+    const pkCount = info3.filter((r3) => Number(r3.pk) > 0).length;
     const columns = [];
-    for (const r3 of tableInfo.all(name2)) {
+    for (const r3 of info3) {
       const hidden = Number(r3.hidden);
       if (hidden === 2 || hidden === 3) {
         others.push({ kind: "generated column", name: `${name2}.${r3.name}`, table: name2, definition: normalizeType(r3.type) });
@@ -115850,9 +115885,11 @@ function readSqlite(db) {
       columns.push({
         name: String(r3.name),
         type: normalizeType(r3.type),
-        // SQLite lets some primary key columns hold NULL for historical reasons;
-        // treat them as NOT NULL like every other database does.
-        notNull: Number(r3.notnull) === 1 || Number(r3.pk) > 0,
+        // SQLite reports these as nullable, but they can never hold NULL: an
+        // INTEGER PRIMARY KEY is the rowid, and WITHOUT ROWID tables enforce
+        // NOT NULL on their primary key. Other primary key columns of ordinary
+        // tables really accept NULL in SQLite, so they stay nullable.
+        notNull: Number(r3.notnull) === 1 || Number(r3.pk) > 0 && (withoutRowid || pkCount === 1 && String(r3.type).trim().toUpperCase() === "INTEGER"),
         pk: Number(r3.pk),
         default: r3.dflt_value == null ? null : String(r3.dflt_value)
       });
@@ -115862,15 +115899,24 @@ function readSqlite(db) {
       if (idx.origin === "pk") continue;
       const cols = indexInfo.all(idx.name).map((r3) => r3.name == null ? null : String(r3.name));
       const expression = cols.some((c4) => c4 == null);
+      const sql = sqlOf.get(idx.name)?.sql;
+      const parts = sql ? indexParts2(String(sql)) : { keys: cols.join(", "), where: null };
+      const unique = Number(idx.unique) === 1;
       indexes.push({
         name: String(idx.name),
         columns: expression ? null : (
           /** @type {string[]} */
           cols
         ),
-        unique: Number(idx.unique) === 1,
+        unique,
         partial: Number(idx.partial) === 1,
-        definition: String(sqlOf.get(idx.name)?.sql ?? `UNIQUE (${cols.join(", ")})`)
+        definition: String(sql ?? `UNIQUE (${cols.join(", ")})`),
+        keys: parts.keys,
+        where: parts.where,
+        // What the index does, without its name: an index renamed, or a
+        // UNIQUE constraint replaced by a unique index on the same columns,
+        // is the same index.
+        signature: `${unique ? "unique" : "index"} (${sqlKey(parts.keys)})${parts.where ? ` where ${sqlKey(parts.where)}` : ""}`
       });
     }
     const fkById = /* @__PURE__ */ new Map();
@@ -115990,6 +116036,18 @@ function matchParen(sql, open2) {
   }
   return sql.length;
 }
+function indexParts2(sql) {
+  const open2 = sql.indexOf("(");
+  if (open2 < 0) return { keys: "", where: null };
+  const close = matchParen(sql, open2);
+  const keys = sql.slice(open2 + 1, close).replace(/\s+/g, " ").trim();
+  const rest = sql.slice(close + 1);
+  const m7 = rest.match(/\bWHERE\b([\s\S]*)$/i);
+  return { keys, where: m7 ? m7[1].replace(/\s+/g, " ").trim().replace(/;$/, "") : null };
+}
+function sqlKey(text) {
+  return text.replace(/\s+/g, " ").split(/('(?:[^']|'')*')/).map((part, i2) => i2 % 2 === 1 ? part : part.toLowerCase().replace(/\s*([(),])\s*/g, "$1")).join("").trim();
+}
 
 // src/dialects/index.js
 var DIALECTS = {
@@ -116039,15 +116097,15 @@ function relationEnds(table, fk) {
 function isSubset(subset, set) {
   if (subset.length === 0) return false;
   if (sameSet(subset, set)) return true;
-  const lower = new Set(set.map((x8) => x8.toLowerCase()));
-  return subset.every((x8) => lower.has(x8.toLowerCase()));
+  const keys = new Set(set.map(nameKey));
+  return subset.every((x8) => keys.has(nameKey(x8)));
 }
 
 // src/keys.js
 function keyLabels(table) {
-  const columns = new Map(table.columns.map((c4) => [c4.name.toLowerCase(), []]));
+  const columns = new Map(table.columns.map((c4) => [nameKey(c4.name), []]));
   const add = (col, label) => {
-    const list = columns.get(col.toLowerCase());
+    const list = columns.get(nameKey(col));
     if (list && !list.includes(label)) list.push(label);
   };
   for (const c4 of table.columns) if (c4.pk > 0) add(c4.name, "PK");
@@ -116057,27 +116115,28 @@ function keyLabels(table) {
   };
   const fkLabels = number("FK", table.foreignKeys.map((fk) => fk.columns));
   table.foreignKeys.forEach((fk, i2) => fk.columns.forEach((c4) => add(c4, fkLabels[i2])));
-  const uq = table.indexes.filter((i2) => isUnique(i2));
-  const ix = table.indexes.filter((i2) => !isUnique(i2));
-  const uqLabels = number("UQ", uq.map((i2) => i2.columns));
-  const ixLabels = number("IX", ix.map((i2) => i2.columns ?? ["(expression)"]));
+  const uq = table.indexes.filter((i2) => i2.unique);
+  const ix = table.indexes.filter((i2) => !i2.unique);
+  const groupCols = (i2) => i2.columns ?? ["(expression)"];
+  const star = (idx, label) => idx.partial ? `${label}*` : label;
+  const uqLabels = number("UQ", uq.map(groupCols)).map((l2, i2) => star(uq[i2], l2));
+  const ixLabels = number("IX", ix.map(groupCols)).map((l2, i2) => star(ix[i2], l2));
   uq.forEach((idx, i2) => (idx.columns ?? []).forEach((c4) => add(c4, uqLabels[i2])));
   ix.forEach((idx, i2) => (idx.columns ?? []).forEach((c4) => add(c4, ixLabels[i2])));
-  const indexes = table.indexes.map((idx) => isUnique(idx) ? uqLabels[uq.indexOf(idx)] : ixLabels[ix.indexOf(idx)]);
+  const indexes = table.indexes.map((idx) => idx.unique ? uqLabels[uq.indexOf(idx)] : ixLabels[ix.indexOf(idx)]);
   return { columns, foreignKeys: fkLabels, indexes };
-}
-function isUnique(idx) {
-  return idx.unique && !idx.partial && idx.columns != null;
 }
 function keySignature(table, col) {
   const parts = [];
   if (col.pk > 0) parts.push("PK");
-  const set = (cols) => cols.map((c4) => c4.toLowerCase()).sort().join(",");
+  const set = (cols) => cols.map(nameKey).sort().join(",");
   for (const fk of table.foreignKeys) {
     if (fk.columns.some((c4) => eqName(c4, col.name))) parts.push(`FK(${set(fk.columns)})`);
   }
   for (const idx of table.indexes) {
-    if (isUnique(idx) && idx.columns.some((c4) => eqName(c4, col.name))) parts.push(`UQ(${set(idx.columns)})`);
+    if (idx.unique && idx.columns && idx.columns.some((c4) => eqName(c4, col.name))) {
+      parts.push(`UQ${idx.partial ? "*" : ""}(${set(idx.columns)})`);
+    }
   }
   return parts.sort().join(" ");
 }
@@ -116085,16 +116144,17 @@ function keySignature(table, col) {
 // src/diff.js
 function lineSignature(table, fk) {
   const ends = relationEnds(table, fk);
-  return [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join("|").toLowerCase();
+  return nameKey([fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join("|"));
 }
 function columnsSignature(fk) {
-  return `${fk.columns.join(",")}>${fk.refColumns.join(",")}`.toLowerCase();
+  return nameKey(`${fk.columns.join(",")}>${fk.refColumns.join(",")}`);
 }
 function diffSchemas(before, after) {
+  useDialect(after.dialect);
   const tables = /* @__PURE__ */ new Map();
   const names = /* @__PURE__ */ new Map();
-  for (const t2 of before.tables.values()) names.set(t2.name.toLowerCase(), t2.name);
-  for (const t2 of after.tables.values()) names.set(t2.name.toLowerCase(), t2.name);
+  for (const t2 of before.tables.values()) names.set(nameKey(t2.name), t2.name);
+  for (const t2 of after.tables.values()) names.set(nameKey(t2.name), t2.name);
   for (const [key, displayName] of [...names.entries()].sort((a3, b4) => compareNames(a3[0], b4[0]))) {
     const b4 = findTable(before.tables, displayName);
     const a3 = findTable(after.tables, displayName);
@@ -116108,13 +116168,13 @@ function diffSchemas(before, after) {
     };
     if (b4 && !a3) {
       td.status = "removed";
-      for (const c4 of b4.columns) td.columns.set(c4.name.toLowerCase(), { status: "removed", changed: {} });
+      for (const c4 of b4.columns) td.columns.set(nameKey(c4.name), { status: "removed", changed: {} });
       td.relations.removed.push(...b4.foreignKeys);
       td.indexes.removed.push(...b4.indexes);
       td.notes.push("table removed");
     } else if (a3 && !b4) {
       td.status = "added";
-      for (const c4 of a3.columns) td.columns.set(c4.name.toLowerCase(), { status: "added", changed: {} });
+      for (const c4 of a3.columns) td.columns.set(nameKey(c4.name), { status: "added", changed: {} });
       td.relations.added.push(...a3.foreignKeys);
       td.indexes.added.push(...a3.indexes);
       td.notes.push("table added");
@@ -116143,7 +116203,7 @@ function diffColumns(b4, a3, td) {
   for (const bc of b4.columns) {
     const ac = a3.columns.find((c4) => eqName(c4.name, bc.name));
     if (!ac) {
-      td.columns.set(bc.name.toLowerCase(), { status: "removed", changed: {} });
+      td.columns.set(nameKey(bc.name), { status: "removed", changed: {} });
       removed.push(bc);
       continue;
     }
@@ -116168,13 +116228,13 @@ function diffColumns(b4, a3, td) {
       what.push(`keys ${bk || "\u2014"} \u2192 ${ak || "\u2014"}`);
     }
     if (what.length > 0) {
-      td.columns.set(bc.name.toLowerCase(), { status: "changed", changed });
+      td.columns.set(nameKey(bc.name), { status: "changed", changed });
       td.notes.push(`column ${ac.name}: ${what.join("; ")}`);
     }
   }
   for (const ac of a3.columns) {
     if (!b4.columns.some((c4) => eqName(c4.name, ac.name))) {
-      td.columns.set(ac.name.toLowerCase(), { status: "added", changed: {} });
+      td.columns.set(nameKey(ac.name), { status: "added", changed: {} });
       added.push(ac);
     }
   }
@@ -116197,13 +116257,14 @@ function diffRelations(b4, a3, td) {
     }
     return pairs;
   };
-  const cols = (fk) => fk.columns.map((c4) => c4.toLowerCase()).join(",");
+  const cols = (fk) => fk.columns.map(nameKey).join(",");
   const sameTable = (o5, n3) => eqName(o5.refTable, n3.refTable);
   take((o5, n3) => full(b4, o5) === full(a3, n3));
-  const changed = [
-    ...take((o5, n3) => sameTable(o5, n3) && cols(o5) === cols(n3)),
-    ...take((o5, n3) => sameTable(o5, n3))
-  ];
+  const changed = take((o5, n3) => {
+    if (!sameTable(o5, n3)) return false;
+    if (o5.name && n3.name) return o5.name === n3.name;
+    return !o5.name && !n3.name && cols(o5) === cols(n3);
+  });
   td.relations.removed = removed;
   td.relations.added = added;
   td.relations.changed = changed.map(({ before, after }) => ({ before, after, what: relationChanges(b4, before, a3, after) }));
@@ -116220,9 +116281,9 @@ function diffRelations(b4, a3, td) {
 function relationChanges(b4, o5, a3, n3) {
   const what = [];
   const list = (x8) => x8.join(", ");
-  const columnsChanged = list(o5.columns).toLowerCase() !== list(n3.columns).toLowerCase();
+  const columnsChanged = nameKey(list(o5.columns)) !== nameKey(list(n3.columns));
   if (columnsChanged) what.push(`(${list(o5.columns)}) \u2192 (${list(n3.columns)})`);
-  if (!columnsChanged && list(o5.refColumns).toLowerCase() !== list(n3.refColumns).toLowerCase()) {
+  if (!columnsChanged && nameKey(list(o5.refColumns)) !== nameKey(list(n3.refColumns))) {
     what.push(`${n3.refTable}(${list(o5.refColumns)}) \u2192 ${n3.refTable}(${list(n3.refColumns)})`);
   }
   if (o5.onDelete !== n3.onDelete) what.push(`ON DELETE ${o5.onDelete} \u2192 ${n3.onDelete}`);
@@ -116234,13 +116295,11 @@ function relationChanges(b4, o5, a3, n3) {
   return what;
 }
 function indexSignature(idx) {
-  const target = idx.columns ? idx.columns.join(",").toLowerCase() : `expr:${idx.definition.replace(/\s+/g, " ")}`;
-  return `${idx.unique ? "u" : "i"}|${idx.partial ? `p:${idx.definition}` : ""}|${target}`;
+  return idx.signature;
 }
 function describeIndex(idx) {
   const kind = idx.unique ? "unique index" : "index";
-  const what = idx.columns ? `(${idx.columns.join(", ")})` : idx.name;
-  return `${idx.partial ? "partial " : ""}${kind} ${what}`;
+  return `${idx.partial ? "partial " : ""}${kind} (${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ""}`;
 }
 function diffIndexes(b4, a3, td) {
   const bs = new Set(b4.indexes.map(indexSignature));
@@ -116251,6 +116310,7 @@ function diffIndexes(b4, a3, td) {
   for (const i2 of td.indexes.added) td.notes.push(`${describeIndex(i2)} added`);
 }
 function applyRenames(before, renames) {
+  useDialect(before.dialect);
   if (renames.length === 0) return before;
   const rename2 = (name2) => renames.find((r3) => eqName(r3.from, name2))?.to ?? name2;
   const tables = /* @__PURE__ */ new Map();
@@ -116267,7 +116327,7 @@ function applyRenames(before, renames) {
   return { ...before, tables: sorted, others: before.others.map((o5) => ({ ...o5, table: o5.table && rename2(o5.table) })) };
 }
 function diffOthers(before, after) {
-  const key = (o5) => `${o5.kind}|${o5.table ?? ""}|${o5.name}`.toLowerCase();
+  const key = (o5) => nameKey(`${o5.kind}|${o5.table ?? ""}|${o5.name}`);
   const bm = new Map(before.map((o5) => [key(o5), o5]));
   const am = new Map(after.map((o5) => [key(o5), o5]));
   return {
@@ -116300,7 +116360,7 @@ function escapeDotString(text) {
   return String(text).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\u0000-\u001f\u007f]/g, " ");
 }
 function mergeColumns(b4, a3, td) {
-  const get = (name2) => td?.columns.get(name2.toLowerCase());
+  const get = (name2) => td?.columns.get(nameKey(name2));
   const rows = (a3 ?? b4).columns.map((c4) => ({
     name: c4.name,
     diff: get(c4.name),
@@ -116322,11 +116382,12 @@ function mergeColumns(b4, a3, td) {
   return rows;
 }
 function buildDot({ before, after, diff, selected, title, edgeStyle = "ortho", collapse = true, lineLabels = false, direction = "vertical" }) {
+  useDialect(after.dialect);
   const nodes = /* @__PURE__ */ new Map();
   const names = /* @__PURE__ */ new Map();
   for (const s4 of [before, after]) {
     for (const t2 of s4.tables.values()) {
-      if (selected.has(t2.name.toLowerCase())) names.set(t2.name.toLowerCase(), t2.name);
+      if (selected.has(nameKey(t2.name))) names.set(nameKey(t2.name), t2.name);
     }
   }
   [...names.keys()].sort().forEach((key, i2) => {
@@ -116374,13 +116435,13 @@ function visibleRows(rows, lb, la, collapse) {
   if (!collapse || rows.length <= COLLAPSE_ABOVE) return all;
   const isKey = (labels) => (labels ?? []).some((l2) => !l2.startsWith("IX"));
   const keep = new Set(
-    rows.map((r3, i2) => [r3, i2]).filter(([r3]) => r3.diff || isKey(lb?.columns.get(r3.name.toLowerCase())) || isKey(la?.columns.get(r3.name.toLowerCase()))).map(([, i2]) => i2)
+    rows.map((r3, i2) => [r3, i2]).filter(([r3]) => r3.diff || isKey(lb?.columns.get(nameKey(r3.name))) || isKey(la?.columns.get(nameKey(r3.name)))).map(([, i2]) => i2)
   );
   return rows.length - keep.size >= 2 ? keep : all;
 }
 function edge(nodes, schema, child, table, fk, status, { ortho, lineLabels, vertical }, what = []) {
   const parentTable = findTable(schema.tables, fk.refTable);
-  const parent = parentTable && nodes.get(parentTable.name.toLowerCase());
+  const parent = parentTable && nodes.get(nameKey(parentTable.name));
   if (!parent) return null;
   const ends = relationEnds(table, fk);
   let from = child.id;
@@ -116437,7 +116498,7 @@ function tableLabel(n3) {
     const status = r3.diff?.status;
     const color = status ? TEXT : void 0;
     const bg = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
-    const labelsOf = (labels) => (labels?.columns.get(r3.name.toLowerCase()) ?? []).join(" ");
+    const labelsOf = (labels) => (labels?.columns.get(nameKey(r3.name)) ?? []).join(" ");
     const bk = r3.before ? labelsOf(lb) : "";
     const ak = r3.after ? labelsOf(la) : "";
     const keys = r3.diff?.changed.keys && bk !== ak ? `${bk || NONE} \u2192 ${ak || NONE}` : r3.after ? ak : bk;
@@ -116485,15 +116546,15 @@ function footer({ b: b4, a: a3, td, lb, la }) {
     if (td.status === "removed") break;
     out2.push(row(`${lb.indexes[b4.indexes.indexOf(idx)]} ${indexText(idx)}`, "removed"));
   }
-  for (const idx of td?.indexes.added ?? []) {
-    if (td.status === "added") break;
-    out2.push(row(`${la.indexes[a3.indexes.indexOf(idx)]} ${indexText(idx)}`, "added"));
-  }
+  (a3?.indexes ?? []).forEach((idx, i2) => {
+    const added = td?.indexes.added.includes(idx);
+    if (added && td.status !== "added") out2.push(row(`${la.indexes[i2]} ${indexText(idx)}`, "added"));
+    else if (!added && (idx.partial || !idx.columns)) out2.push(row(`${la.indexes[i2]} ${indexText(idx)}`));
+  });
   return out2;
 }
 function indexText(idx) {
-  const cols = idx.columns ? `(${idx.columns.join(", ")})` : idx.name;
-  return `${cols}${idx.partial ? " partial" : ""}`;
+  return `(${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ""}`;
 }
 function attributes(r3) {
   const typeOf = (c4) => `${c4.type}${c4.notNull ? "" : "?"}`;
@@ -116678,7 +116739,7 @@ var ID = /^[A-Za-z0-9._-]{1,64}$/;
 var KEY = /^[0-9a-f]{64}$/;
 var DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 var STATES = ["ok", "nochange", "oversize", "error", "conflict"];
-var FORMAT = 8;
+var FORMAT = 9;
 function formatMarker({ id, key, state: state3, expires = null }) {
   if (!ID.test(id)) throw new Error(`Invalid marker id: ${id}`);
   if (key != null && !KEY.test(key)) throw new Error("Invalid key in marker");
@@ -116786,6 +116847,7 @@ function identifier(raw, dialect) {
   return parts.join(".");
 }
 function findRenames(files, dialect) {
+  useDialect(dialect);
   const chains = [];
   for (const file of files) {
     for (const stmt of statements(file.sql)) {
@@ -116802,6 +116864,7 @@ function findRenames(files, dialect) {
   return chains.filter((c4) => !eqName(c4.from, c4.to));
 }
 function effectiveRenames(renames, before, after) {
+  useDialect(after.dialect);
   return renames.map((r3) => ({ from: findTable(before.tables, r3.from)?.name, to: findTable(after.tables, r3.to)?.name })).filter((r3) => r3.from && r3.to && !findTable(after.tables, r3.from) && !findTable(before.tables, r3.to));
 }
 
@@ -120447,6 +120510,7 @@ function initResvg(wasm2) {
 
 // src/risk.js
 function findRisks(before, after, diff) {
+  useDialect(after.dialect);
   const risks = [];
   for (const td of diff.tables.values()) {
     if (td.status === "removed") {
@@ -120461,12 +120525,12 @@ function findRisks(before, after, diff) {
     const a3 = findTable(after.tables, td.name);
     for (const [key, cd] of td.columns) {
       if (cd.status === "removed") {
-        const name2 = b4.columns.find((c4) => c4.name.toLowerCase() === key).name;
+        const name2 = b4.columns.find((c4) => nameKey(c4.name) === key).name;
         risks.push({ kind: "column removed", table: td.name, text: `Drops column ${td.name}.${name2}` });
         continue;
       }
-      const col = a3.columns.find((c4) => c4.name.toLowerCase() === key);
-      const old = b4.columns.find((c4) => c4.name.toLowerCase() === key);
+      const col = a3.columns.find((c4) => nameKey(c4.name) === key);
+      const old = b4.columns.find((c4) => nameKey(c4.name) === key);
       const becameNotNull = col.notNull && (cd.status === "added" || cd.changed.notNull && !old.notNull);
       if (becameNotNull && col.default == null) {
         const what = cd.status === "added" ? "Adds NOT NULL column" : "Makes column NOT NULL";
@@ -120478,8 +120542,8 @@ function findRisks(before, after, diff) {
     }
     for (const idx of td.indexes.added) {
       if (idx.unique) {
-        const what = isUnique(idx) ? `(${idx.columns.join(", ")})` : describeIndex(idx);
-        risks.push({ kind: "unique added", table: td.name, text: `Adds a unique constraint on ${td.name} ${what}` });
+        const where2 = idx.where ? ` WHERE ${idx.where}` : "";
+        risks.push({ kind: "unique added", table: td.name, text: `Adds a unique constraint on ${td.name} (${idx.keys})${where2}` });
       }
     }
     for (const fk of a3.foreignKeys) {
@@ -120521,11 +120585,12 @@ function sameColumns(x8, y6) {
 
 // src/select.js
 function selectTables(before, after, diff, scope) {
+  useDialect(after.dialect);
   const changed = new Set(diff.tables.keys());
   const selected = new Set(changed);
   for (const s4 of [before, after]) {
     for (const t2 of s4.tables.values()) {
-      const child = t2.name.toLowerCase();
+      const child = nameKey(t2.name);
       if (scope === "all") {
         selected.add(child);
         continue;
@@ -120533,7 +120598,7 @@ function selectTables(before, after, diff, scope) {
       for (const fk of t2.foreignKeys) {
         const parentTable = findTable(s4.tables, fk.refTable);
         if (!parentTable) continue;
-        const parent = parentTable.name.toLowerCase();
+        const parent = nameKey(parentTable.name);
         if (changed.has(child)) selected.add(parent);
         if (changed.has(parent)) selected.add(child);
       }

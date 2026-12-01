@@ -31,15 +31,16 @@ test('table and column additions and removals', async () => {
 });
 
 test('type, NULL, default and key changes mark the column, and say what changed', async () => {
-  const before = await schema('CREATE TABLE u (id INTEGER PRIMARY KEY); CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER, b TEXT, c INT DEFAULT 1, d TEXT, e INT, f INT);');
-  const after = await schema('CREATE TABLE u (id INTEGER PRIMARY KEY); CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, b TEXT NOT NULL, c INT DEFAULT 2, d TEXT UNIQUE, e int, f INT REFERENCES u);');
+  const before = await schema('CREATE TABLE u (id INTEGER PRIMARY KEY); CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER, b TEXT, c INT DEFAULT 1, d TEXT, e VARCHAR(10), g INT, f INT);');
+  const after = await schema('CREATE TABLE u (id INTEGER PRIMARY KEY); CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, b TEXT NOT NULL, c INT DEFAULT 2, d TEXT UNIQUE, e varchar(10), g int, f INT REFERENCES u);');
   const t = diffSchemas(before, after).tables.get('t');
   assert.deepEqual(t.columns.get('a'), { status: 'changed', changed: { type: true } });
   assert.deepEqual(t.columns.get('b'), { status: 'changed', changed: { notNull: true } });
   assert.deepEqual(t.columns.get('c'), { status: 'changed', changed: { default: true } });
   assert.deepEqual(t.columns.get('d'), { status: 'changed', changed: { keys: true } });
   assert.deepEqual(t.columns.get('f'), { status: 'changed', changed: { keys: true } }, '— → FK');
-  assert.equal(t.columns.has('e'), false, 'type case does not count as a change');
+  assert.deepEqual(t.columns.get('e'), { status: 'changed', changed: { type: true } }, 'the declared type is compared as SQLite reports it');
+  assert.equal(t.columns.has('g'), false, 'SQLite itself reports both INT and int as INT');
   assert.ok(t.notes.includes('column a: type INTEGER → TEXT'));
   assert.ok(t.notes.includes('column b: NULL → NOT NULL'));
 });
@@ -78,7 +79,7 @@ test('a change of the referenced columns is one changed relationship', async () 
   assert.equal(b.columns.size, 0);
 });
 
-test('when the referencing columns change, the relationship is one changed line and the columns are yellow', async () => {
+test('an unnamed foreign key on other columns is another constraint (SQLite)', async () => {
   const before = await schema(`
     CREATE TABLE copies (branch INT, no INT, PRIMARY KEY (branch, no));
     CREATE TABLE loans (id INTEGER PRIMARY KEY, branch INT NOT NULL REFERENCES copies (branch), no INT NOT NULL);`);
@@ -86,9 +87,25 @@ test('when the referencing columns change, the relationship is one changed line 
     CREATE TABLE copies (branch INT, no INT, PRIMARY KEY (branch, no));
     CREATE TABLE loans (id INTEGER PRIMARY KEY, branch INT NOT NULL, no INT NOT NULL, FOREIGN KEY (branch, no) REFERENCES copies (branch, no));`);
   const loans = diffSchemas(before, after).tables.get('loans');
-  assert.deepEqual(changes(loans), ['branch,no->copies: (branch) → (branch, no)']);
+  assert.deepEqual(rels(loans.relations.removed), ['branch->copies']);
+  assert.deepEqual(rels(loans.relations.added), ['branch,no->copies']);
+  assert.deepEqual(loans.relations.changed, []);
   assert.deepEqual(loans.columns.get('no'), { status: 'changed', changed: { keys: true } });
-  assert.deepEqual(loans.columns.get('branch'), { status: 'changed', changed: { keys: true } }, 'FK(branch) → FK(branch,no)');
+});
+
+test('a named constraint keeps its identity by name (PostgreSQL)', async () => {
+  const base = `CREATE TABLE copies (branch int, no int, PRIMARY KEY (branch, no));`;
+  const before = await pgSchema(`${base} CREATE TABLE loans (id int PRIMARY KEY, branch int NOT NULL, no int NOT NULL,
+    CONSTRAINT loans_copy_fkey FOREIGN KEY (branch, no) REFERENCES copies);`);
+  const same = await pgSchema(`${base} CREATE TABLE loans (id int PRIMARY KEY, branch int NOT NULL, no int NOT NULL,
+    CONSTRAINT loans_copy_fkey FOREIGN KEY (branch, no) REFERENCES copies ON DELETE CASCADE);`);
+  assert.deepEqual(changes(diffSchemas(before, same).tables.get('loans')), ['branch,no->copies: ON DELETE NO ACTION → CASCADE']);
+  const renamed = await pgSchema(`${base} CREATE TABLE loans (id int PRIMARY KEY, branch int NOT NULL, no int NOT NULL,
+    CONSTRAINT loans_copy_fk FOREIGN KEY (branch, no) REFERENCES copies ON DELETE CASCADE);`);
+  const r = diffSchemas(before, renamed).tables.get('loans');
+  assert.deepEqual(r.relations.changed, [], 'another name is another constraint');
+  assert.deepEqual(rels(r.relations.removed), ['branch,no->copies']);
+  assert.deepEqual(rels(r.relations.added), ['branch,no->copies']);
 });
 
 test('two foreign keys to the same table pair up by columns', async () => {
@@ -144,4 +161,12 @@ test('an empty base marks every table as added (both dialects)', async () => {
   assert.deepEqual([...diffSchemas(emptySchema(), await schema(BASE)).tables.values()].map((t) => t.status), ['added', 'added', 'added', 'added']);
   const pg = await pgSchema(BASE);
   assert.equal(diffSchemas(emptySchema('postgres'), pg).tables.size, 4);
+});
+
+test('postgres compares names exactly', async () => {
+  const d = diffSchemas(await pgSchema('CREATE TABLE "Users" (id int);'), await pgSchema('CREATE TABLE users (id int);'));
+  assert.equal(d.tables.get('Users').status, 'removed');
+  assert.equal(d.tables.get('users').status, 'added');
+  const s = diffSchemas(await schema('CREATE TABLE "Users" (id int);'), await schema('CREATE TABLE users (id int);'));
+  assert.equal(s.hasChanges, false, 'SQLite does not');
 });

@@ -1,6 +1,6 @@
 import { relationEnds, SYMBOLS } from './cardinality.js';
 import { keyLabels } from './keys.js';
-import { eqName, findTable } from './model.js';
+import { eqName, findTable, nameKey, useDialect } from './model.js';
 
 export const COLORS = Object.freeze({
   removed: { fill: '#ffd7d5', line: '#cf222e', mark: '-' },
@@ -67,7 +67,7 @@ export function escapeDotString(text) {
  * @returns {Row[]}
  */
 export function mergeColumns(b, a, td) {
-  const get = (name) => td?.columns.get(name.toLowerCase());
+  const get = (name) => td?.columns.get(nameKey(name));
   /** @type {Row[]} */
   const rows = (a ?? b).columns.map((c) => ({
     name: c.name,
@@ -124,12 +124,13 @@ export function mergeColumns(b, a, td) {
  * @returns {string}
  */
 export function buildDot({ before, after, diff, selected, title, edgeStyle = 'ortho', collapse = true, lineLabels = false, direction = 'vertical' }) {
+  useDialect(after.dialect);
   /** @type {Map<string, Node>} */
   const nodes = new Map();
   const names = new Map();
   for (const s of [before, after]) {
     for (const t of s.tables.values()) {
-      if (selected.has(t.name.toLowerCase())) names.set(t.name.toLowerCase(), t.name);
+      if (selected.has(nameKey(t.name))) names.set(nameKey(t.name), t.name);
     }
   }
   [...names.keys()].sort().forEach((key, i) => {
@@ -192,7 +193,7 @@ function visibleRows(rows, lb, la, collapse) {
   const keep = new Set(
     rows
       .map((r, i) => [r, i])
-      .filter(([r]) => r.diff || isKey(lb?.columns.get(r.name.toLowerCase())) || isKey(la?.columns.get(r.name.toLowerCase())))
+      .filter(([r]) => r.diff || isKey(lb?.columns.get(nameKey(r.name))) || isKey(la?.columns.get(nameKey(r.name))))
       .map(([, i]) => i),
   );
   return rows.length - keep.size >= 2 ? keep : all;
@@ -210,7 +211,7 @@ function visibleRows(rows, lb, la, collapse) {
  */
 function edge(nodes, schema, child, table, fk, status, { ortho, lineLabels, vertical }, what = []) {
   const parentTable = findTable(schema.tables, fk.refTable);
-  const parent = parentTable && nodes.get(parentTable.name.toLowerCase());
+  const parent = parentTable && nodes.get(nameKey(parentTable.name));
   if (!parent) return null;
   const ends = relationEnds(table, fk);
   let from = child.id;
@@ -300,7 +301,7 @@ function tableLabel(n) {
     const status = r.diff?.status;
     const color = status ? TEXT : undefined;
     const bg = status ? ` BGCOLOR="${COLORS[status].fill}"` : '';
-    const labelsOf = (labels) => (labels?.columns.get(r.name.toLowerCase()) ?? []).join(' ');
+    const labelsOf = (labels) => (labels?.columns.get(nameKey(r.name)) ?? []).join(' ');
     const bk = r.before ? labelsOf(lb) : '';
     const ak = r.after ? labelsOf(la) : '';
     // The markers can stay the same while the key changed (FK1 grew from one to two
@@ -367,17 +368,19 @@ function footer({ b, a, td, lb, la }) {
     if (td.status === 'removed') break;
     out.push(row(`${lb.indexes[b.indexes.indexOf(idx)]} ${indexText(idx)}`, 'removed'));
   }
-  for (const idx of td?.indexes.added ?? []) {
-    if (td.status === 'added') break;
-    out.push(row(`${la.indexes[a.indexes.indexOf(idx)]} ${indexText(idx)}`, 'added'));
-  }
+  (a?.indexes ?? []).forEach((idx, i) => {
+    const added = td?.indexes.added.includes(idx);
+    if (added && td.status !== 'added') out.push(row(`${la.indexes[i]} ${indexText(idx)}`, 'added'));
+    // Partial and expression indexes need their text: the "*" or the
+    // expression is not visible on the column rows.
+    else if (!added && (idx.partial || !idx.columns)) out.push(row(`${la.indexes[i]} ${indexText(idx)}`));
+  });
   return out;
 }
 
 /** @param {import('./model.js').Index} idx */
 function indexText(idx) {
-  const cols = idx.columns ? `(${idx.columns.join(', ')})` : idx.name;
-  return `${cols}${idx.partial ? ' partial' : ''}`;
+  return `(${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ''}`;
 }
 
 /**

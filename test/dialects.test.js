@@ -58,7 +58,28 @@ test('sqlite: implicit references, case-insensitive names, actions', async () =>
   assert.deepEqual(s.tables.get('child').foreignKeys, [
     { name: null, columns: ['pa', 'pb'], refTable: 'Parent', refColumns: ['a', 'b'], onDelete: 'SET NULL', onUpdate: 'NO ACTION' },
   ]);
-  assert.equal(s.tables.get('Parent').columns[0].notNull, true, 'primary key columns count as NOT NULL');
+  assert.equal(s.tables.get('Parent').columns[0].notNull, false, 'SQLite lets this primary key hold NULL');
+});
+
+test('sqlite: primary keys that can never be NULL', async () => {
+  const s = await schema(`
+    CREATE TABLE a (id INTEGER PRIMARY KEY);
+    CREATE TABLE b (id integer PRIMARY KEY);
+    CREATE TABLE c (id INT PRIMARY KEY);
+    CREATE TABLE d (x TEXT, y TEXT, PRIMARY KEY (x, y)) WITHOUT ROWID;
+    CREATE TABLE e (x INTEGER, y INTEGER, PRIMARY KEY (x, y));`);
+  const nn = (t) => s.tables.get(t).columns.map((c) => c.notNull);
+  assert.deepEqual(nn('a'), [true], 'INTEGER PRIMARY KEY is the rowid');
+  assert.deepEqual(nn('b'), [true]);
+  assert.deepEqual(nn('c'), [false], 'INT PRIMARY KEY is not the rowid');
+  assert.deepEqual(nn('d'), [true, true], 'WITHOUT ROWID enforces NOT NULL');
+  assert.deepEqual(nn('e'), [false, false], 'a composite key of an ordinary table is not the rowid');
+});
+
+test('postgres: names are case-sensitive', async () => {
+  const p = await pgSchema('CREATE TABLE "Users" (id int PRIMARY KEY); CREATE TABLE users (id int PRIMARY KEY, "Name" text, name text);');
+  assert.deepEqual([...p.tables.keys()], ['Users', 'users']);
+  assert.deepEqual(p.tables.get('users').columns.map((c) => c.name), ['id', 'Name', 'name']);
 });
 
 test('sqlite: views, triggers, checks, generated columns and virtual tables are kept apart', async () => {
@@ -86,7 +107,7 @@ test('postgres: schemas, generated columns, checks, views, triggers', async () =
     CREATE TRIGGER tr BEFORE INSERT ON posts FOR EACH ROW EXECUTE FUNCTION f();`);
   assert.deepEqual([...p.tables.keys()], ['app.users', 'posts']);
   const posts = p.tables.get('posts');
-  assert.deepEqual(posts.columns[0], { name: 'id', type: 'INTEGER', notNull: true, pk: 1, default: "nextval('posts_id_seq'::regclass)" });
+  assert.deepEqual(posts.columns[0], { name: 'id', type: 'integer', notNull: true, pk: 1, default: "nextval('posts_id_seq'::regclass)" });
   assert.deepEqual(posts.foreignKeys[0], {
     name: 'posts_user_id_fkey', columns: ['user_id'], refTable: 'app.users', refColumns: ['id'], onDelete: 'CASCADE', onUpdate: 'NO ACTION',
   });
@@ -118,7 +139,7 @@ test('finds CHECK expressions outside strings and comments', () => {
   ]);
 });
 
-test('normalizes type spelling', () => {
-  assert.equal(normalizeType(' numeric ( 10 ,  2 ) '), 'NUMERIC(10,2)');
+test('keeps the declared type as written', () => {
+  assert.equal(normalizeType(' numeric(10, 2) '), 'numeric(10, 2)');
   assert.equal(normalizeType(null), '');
 });

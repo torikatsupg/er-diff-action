@@ -1,6 +1,6 @@
 import { MULTIPLICITY, relationEnds } from './cardinality.js';
 import { keySignature } from './keys.js';
-import { compareNames, eqName, findTable } from './model.js';
+import { compareNames, eqName, findTable, nameKey, useDialect } from './model.js';
 
 /**
  * @typedef {'added'|'removed'|'changed'} Status
@@ -14,10 +14,11 @@ import { compareNames, eqName, findTable } from './model.js';
  * @property {Status} status
  * @property {Map<string, ColumnDiff>} columns  Keyed by lower-cased column name.
  * @property {{removed: import('./model.js').ForeignKey[], added: import('./model.js').ForeignKey[], changed: RelationChange[]}} relations
- *   A relationship that still connects the same two tables but changed in any
- *   way (columns, referenced columns, ON DELETE / ON UPDATE, cardinality) is
- *   "changed" and drawn as one line. One that now points at another table is
- *   removed and added.
+ *   A foreign key constraint that is the same constraint on both sides (same
+ *   name in PostgreSQL; same columns when unnamed, as in SQLite) and still
+ *   points at the same table, but changed (referenced columns, ON DELETE /
+ *   ON UPDATE, cardinality, or its columns when named), is "changed" and drawn
+ *   as one line. Any other difference is a constraint removed and one added.
  *
  * @typedef {object} RelationChange
  * @property {import('./model.js').ForeignKey} before
@@ -47,12 +48,12 @@ import { compareNames, eqName, findTable } from './model.js';
  */
 export function lineSignature(table, fk) {
   const ends = relationEnds(table, fk);
-  return [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join('|').toLowerCase();
+  return nameKey([fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join('|'));
 }
 
 /** @param {import('./model.js').ForeignKey} fk */
 function columnsSignature(fk) {
-  return `${fk.columns.join(',')}>${fk.refColumns.join(',')}`.toLowerCase();
+  return nameKey(`${fk.columns.join(',')}>${fk.refColumns.join(',')}`);
 }
 
 /**
@@ -61,11 +62,12 @@ function columnsSignature(fk) {
  * @returns {SchemaDiff}
  */
 export function diffSchemas(before, after) {
+  useDialect(after.dialect);
   /** @type {Map<string, TableDiff>} */
   const tables = new Map();
   const names = new Map();
-  for (const t of before.tables.values()) names.set(t.name.toLowerCase(), t.name);
-  for (const t of after.tables.values()) names.set(t.name.toLowerCase(), t.name);
+  for (const t of before.tables.values()) names.set(nameKey(t.name), t.name);
+  for (const t of after.tables.values()) names.set(nameKey(t.name), t.name);
 
   for (const [key, displayName] of [...names.entries()].sort((a, b) => compareNames(a[0], b[0]))) {
     const b = findTable(before.tables, displayName);
@@ -81,13 +83,13 @@ export function diffSchemas(before, after) {
     };
     if (b && !a) {
       td.status = 'removed';
-      for (const c of b.columns) td.columns.set(c.name.toLowerCase(), { status: 'removed', changed: {} });
+      for (const c of b.columns) td.columns.set(nameKey(c.name), { status: 'removed', changed: {} });
       td.relations.removed.push(...b.foreignKeys);
       td.indexes.removed.push(...b.indexes);
       td.notes.push('table removed');
     } else if (a && !b) {
       td.status = 'added';
-      for (const c of a.columns) td.columns.set(c.name.toLowerCase(), { status: 'added', changed: {} });
+      for (const c of a.columns) td.columns.set(nameKey(c.name), { status: 'added', changed: {} });
       td.relations.added.push(...a.foreignKeys);
       td.indexes.added.push(...a.indexes);
       td.notes.push('table added');
@@ -122,7 +124,7 @@ function diffColumns(b, a, td) {
   for (const bc of b.columns) {
     const ac = a.columns.find((c) => eqName(c.name, bc.name));
     if (!ac) {
-      td.columns.set(bc.name.toLowerCase(), { status: 'removed', changed: {} });
+      td.columns.set(nameKey(bc.name), { status: 'removed', changed: {} });
       removed.push(bc);
       continue;
     }
@@ -147,13 +149,13 @@ function diffColumns(b, a, td) {
       what.push(`keys ${bk || '—'} → ${ak || '—'}`);
     }
     if (what.length > 0) {
-      td.columns.set(bc.name.toLowerCase(), { status: 'changed', changed });
+      td.columns.set(nameKey(bc.name), { status: 'changed', changed });
       td.notes.push(`column ${ac.name}: ${what.join('; ')}`);
     }
   }
   for (const ac of a.columns) {
     if (!b.columns.some((c) => eqName(c.name, ac.name))) {
-      td.columns.set(ac.name.toLowerCase(), { status: 'added', changed: {} });
+      td.columns.set(nameKey(ac.name), { status: 'added', changed: {} });
       added.push(ac);
     }
   }
@@ -183,15 +185,18 @@ function diffRelations(b, a, td) {
     }
     return pairs;
   };
-  const cols = (fk) => fk.columns.map((c) => c.toLowerCase()).join(',');
+  const cols = (fk) => fk.columns.map(nameKey).join(',');
   const sameTable = (o, n) => eqName(o.refTable, n.refTable);
-  // Unchanged; then, between the same two tables, the same columns first and
-  // any other foreign key after that.
+  // Unchanged first. Then the same constraint changed, as far as the schema
+  // says it is the same: a named constraint (PostgreSQL) keeps its name; an
+  // unnamed one (SQLite) keeps its columns. Either way it must still point at
+  // the same table. Anything else is a constraint removed and one added.
   take((o, n) => full(b, o) === full(a, n));
-  const changed = [
-    ...take((o, n) => sameTable(o, n) && cols(o) === cols(n)),
-    ...take((o, n) => sameTable(o, n)),
-  ];
+  const changed = take((o, n) => {
+    if (!sameTable(o, n)) return false;
+    if (o.name && n.name) return o.name === n.name;
+    return !o.name && !n.name && cols(o) === cols(n);
+  });
   td.relations.removed = removed;
   td.relations.added = added;
   td.relations.changed = changed.map(({ before, after }) => ({ before, after, what: relationChanges(b, before, a, after) }));
@@ -219,10 +224,10 @@ function diffRelations(b, a, td) {
 export function relationChanges(b, o, a, n) {
   const what = [];
   const list = (x) => x.join(', ');
-  const columnsChanged = list(o.columns).toLowerCase() !== list(n.columns).toLowerCase();
+  const columnsChanged = nameKey(list(o.columns)) !== nameKey(list(n.columns));
   if (columnsChanged) what.push(`(${list(o.columns)}) → (${list(n.columns)})`);
   // When the referencing columns changed, the referenced ones usually changed with them.
-  if (!columnsChanged && list(o.refColumns).toLowerCase() !== list(n.refColumns).toLowerCase()) {
+  if (!columnsChanged && nameKey(list(o.refColumns)) !== nameKey(list(n.refColumns))) {
     what.push(`${n.refTable}(${list(o.refColumns)}) → ${n.refTable}(${list(n.refColumns)})`);
   }
   if (o.onDelete !== n.onDelete) what.push(`ON DELETE ${o.onDelete} → ${n.onDelete}`);
@@ -240,15 +245,13 @@ export function relationChanges(b, o, a, n) {
  * @param {import('./model.js').Index} idx
  */
 export function indexSignature(idx) {
-  const target = idx.columns ? idx.columns.join(',').toLowerCase() : `expr:${idx.definition.replace(/\s+/g, ' ')}`;
-  return `${idx.unique ? 'u' : 'i'}|${idx.partial ? `p:${idx.definition}` : ''}|${target}`;
+  return idx.signature;
 }
 
 /** @param {import('./model.js').Index} idx */
 export function describeIndex(idx) {
   const kind = idx.unique ? 'unique index' : 'index';
-  const what = idx.columns ? `(${idx.columns.join(', ')})` : idx.name;
-  return `${idx.partial ? 'partial ' : ''}${kind} ${what}`;
+  return `${idx.partial ? 'partial ' : ''}${kind} (${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ''}`;
 }
 
 /**
@@ -274,6 +277,7 @@ function diffIndexes(b, a, td) {
  * @returns {import('./model.js').Schema}
  */
 export function applyRenames(before, renames) {
+  useDialect(before.dialect);
   if (renames.length === 0) return before;
   const rename = (name) => renames.find((r) => eqName(r.from, name))?.to ?? name;
   const tables = new Map();
@@ -296,7 +300,7 @@ export function applyRenames(before, renames) {
  * @returns {OthersDiff}
  */
 function diffOthers(before, after) {
-  const key = (o) => `${o.kind}|${o.table ?? ''}|${o.name}`.toLowerCase();
+  const key = (o) => nameKey(`${o.kind}|${o.table ?? ''}|${o.name}`);
   const bm = new Map(before.map((o) => [key(o), o]));
   const am = new Map(after.map((o) => [key(o), o]));
   return {

@@ -21,7 +21,7 @@ test('composite and repeated keys are numbered so columns that belong together s
     a: ['FK1', 'UQ1'],
     b: ['FK1'],
     created_by: ['FK2'],
-    x: ['UQ2', 'IX'],
+    x: ['UQ2', 'IX*'],
     y: ['UQ2'],
   });
   assert.deepEqual(l.foreignKeys, ['FK1', 'FK2']);
@@ -34,4 +34,17 @@ test('key signatures ignore numbering and indexes', async () => {
   const sig = (s, col) => keySignature(s.tables.get('c'), s.tables.get('c').columns.find((c) => c.name === col));
   assert.equal(sig(one, 'a'), sig(two, 'a'), 'FK → FK1 and a new index are not key changes');
   assert.notEqual(sig(one, 'b'), sig(two, 'b'));
+});
+
+test('partial unique indexes are UQ*, expression indexes mark no column', async () => {
+  const s = await schema(`
+    CREATE TABLE u (id INTEGER PRIMARY KEY, email TEXT, deleted_at TEXT);
+    CREATE UNIQUE INDEX u_live ON u (email) WHERE deleted_at IS NULL;
+    CREATE UNIQUE INDEX u_lower ON u (lower(email));`);
+  const l = keyLabels(s.tables.get('u'));
+  assert.deepEqual(Object.fromEntries(l.columns), { id: ['PK'], email: ['UQ1*'], deleted_at: [] });
+  assert.deepEqual(l.indexes, ['UQ1*', 'UQ2']);
+  const t = s.tables.get('u');
+  assert.equal(keySignature(t, t.columns[1]), 'UQ*(email)', 'a partial unique key is a key');
+  assert.deepEqual(t.uniques, [['id']], 'but it does not make the column unique for cardinality');
 });
