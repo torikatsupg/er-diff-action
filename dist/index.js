@@ -32886,8 +32886,11 @@ var SIDE = {
   PULL_REQUEST: "pull request"
 };
 var COMPARISON = {
-  LOADED: "loaded",
   COMPARED: "compared",
+  FAILED: "failed"
+};
+var SIDE_LOAD = {
+  LOADED: "loaded",
   FAILED: "failed"
 };
 var CARDINALITY = {
@@ -38365,12 +38368,12 @@ var hasSameColumns = (x8, y6, names) => x8.columns.length === y6.columns.length 
 // src/diff/compare.ts
 var compareMigrations = async (sides, dialect) => {
   const base = await loadSide(SIDE.BASE, sides.base, dialect);
-  if (base.kind === COMPARISON.FAILED) {
-    return base;
+  if (base.kind === SIDE_LOAD.FAILED) {
+    return base.failure;
   }
   const head = await loadSide(SIDE.PULL_REQUEST, sides.head, dialect);
-  if (head.kind === COMPARISON.FAILED) {
-    return head;
+  if (head.kind === SIDE_LOAD.FAILED) {
+    return head.failure;
   }
   const touched = sides.head.filter(
     (file) => !sides.base.some((old) => old.name === file.name && old.sql === file.sql)
@@ -38394,7 +38397,7 @@ var compareMigrations = async (sides, dialect) => {
 var loadSide = async (side, files, dialect) => {
   try {
     return {
-      kind: COMPARISON.LOADED,
+      kind: SIDE_LOAD.LOADED,
       schema: await loadSchema(dialect, files)
     };
   } catch (err2) {
@@ -38402,9 +38405,12 @@ var loadSide = async (side, files, dialect) => {
       throw err2;
     }
     return {
-      kind: COMPARISON.FAILED,
-      side,
-      error: err2
+      kind: SIDE_LOAD.FAILED,
+      failure: {
+        kind: COMPARISON.FAILED,
+        side,
+        error: err2
+      }
     };
   }
 };
@@ -38904,7 +38910,7 @@ var publishChanges = async (pr, comment, migrations, { diff, risks }, diagram) =
   const marker = formatMarker({
     id: pr.inputs.id,
     hasChanges: true,
-    ...publishDiagram(diagram, migrations.key)
+    ...reportDiagram(diagram, migrations.key)
   });
   const body2 = buildChangesBody({
     marker,
@@ -38920,7 +38926,7 @@ var publishChanges = async (pr, comment, migrations, { diff, risks }, diagram) =
   await summary.addRaw(body2.replace(marker, "")).write();
   await postComment(pr, comment, body2);
 };
-var publishDiagram = (diagram, key) => {
+var reportDiagram = (diagram, key) => {
   switch (diagram.kind) {
     case STORED_DIAGRAM.STORED:
       setOutput(OUTPUT.IMAGE_URL, diagram.image.url);
