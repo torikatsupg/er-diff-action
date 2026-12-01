@@ -21,7 +21,7 @@ pair_reason: 外から見える振る舞いは危ない変更の一覧の見直�
 - `src/diagram` は図の対象を選び、DOT を組み立て、PNG に描く。
 - `src/comment` はコメントの本文と目印を作る。GitHub には書かない。
 - `src/git` は git でファイルを並べて読む。SQL は読まない。
-- `src/action` は GitHub Actions の入力・コメントの読み書き・artifact を受け持つ。`@actions/*` を import してよいのは `src/action`・`src/run.ts`・`src/index.ts` だけである。
+- `src/action` は GitHub Actions の入力・コメントの読み書き・画像のブランチ（DESIGN-0002）・artifact を受け持つ。`@actions/*` を import してよいのは `src/action`・`src/run.ts`・`src/index.ts` だけである。
 
 `src/run.ts` と `src/index.ts` は I/O のつなぎなので、単体のテストを置かない。ビルドした `dist/` を通しで動かして確かめる。
 
@@ -73,7 +73,7 @@ PR の SQL、ファイル名、SHA は、ランナー上でも信頼しない。
 | TM4 | B3 | T | テーブル名やカラム名に細工をして、DOT・HTML・Markdown の構造を壊し、コメントに偽のリンクやメンションを入れる | `src/diagram/dot.ts` の `escapeDotString` と `escapeHtml` で DOT に入れる前に、`src/comment/body.ts` の `escapeMarkdown`・`escapeHtml`・`escapeCode` でコメントに入れる前に名前をエスケープする。原則は `docs/constitution.project.md` の 2 | P3, P8 | なし |
 | TM5 | B3 | I | 図から SVG や内部の文面が外に出て、スクリプトの混入や情報の漏えいにつながる | Graphviz と resvg は WASM でプロセス内に閉じ、`src/diagram/render.ts` が PNG だけを出す。SVG はプロセスの外に出ない | P5, P3 | なし |
 | TM6 | B3 | I | エラーの文面にランナーの内部の情報が混ざり、コメントに載る | 載せるのは migration のファイル名とエンジンのエラーの文面だけにし、`src/comment/body.ts` が長さを `MAX_ERROR_DETAIL` で切り、HTML をエスケープする | P5 | エンジンのエラーの文面はそのまま載るので、PR の SQL に書かれた文字列は読める。SQL は PR の作者自身が書いたものなので受け入れる |
-| TM7 | B3 | E | Action の権限で、リポジトリの書き込みやほかの PR への操作ができてしまう | 権限は `contents: read` と `pull-requests: write` だけにする。PAT の入力を作らず、`pull_request_target` を使わない。原則は `docs/constitution.project.md` の 3 | P1, P2 | `pull-requests: write` で同じ PR のコメントは書けるので、コメントの書き換えは TM8 の対策に頼る |
+| TM7 | B3 | E | Action の権限で、リポジトリの書き込みやほかの PR への操作ができてしまう | 権限は `contents: write` と `pull-requests: write` だけにし、書く ref は画像のブランチだけにする（DESIGN-0002 の TM1〜TM3）。PAT の入力を作らず、`pull_request_target` を使わない。原則は `docs/constitution.project.md` の 3 | P1, P2 | `pull-requests: write` で同じ PR のコメントは書けるので、コメントの書き換えは TM8 の対策に頼る |
 | TM8 | B4 | S | 人が目印を含むコメントを書いて、bot のコメントになりすまし、図の更新を止めたり、他人のコメントを書き換えさせたりする | `src/action/comment.ts` が、投稿者が bot のコメントで、本文に目印があるものだけを自分のコメントとして扱う | P6, P8 | 別の bot が同じ目印を書くと誤認する。目印の ID は Action ごとに分けているので受け入れる |
 | TM9 | B2 | D | 終わらない SQL（再帰 CTE など）や巨大な SQL で、ジョブの時間やメモリを使い切る | 入力は `max-tables` と `max-pixels` で図の大きさを抑え、`src/git/const.ts` の `MAX_BUFFER` で git の出力を抑える。SQL の実行そのものには、時間やメモリの上限を持たない（`node:sqlite` が上限を設定する手段を持たない） | P5 | 受け入れる。影響は PR を出した本人のジョブが遅くなるか落ちることに限られ、ランナーはジョブの終了で捨てられる。ジョブのタイムアウトは利用側のワークフローで決める |
 

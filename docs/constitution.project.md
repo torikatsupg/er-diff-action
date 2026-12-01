@@ -15,7 +15,7 @@
 
 1. PR の中身（ファイル名・テーブル名・SQL）をシェルに渡さない。git は引数の配列で呼ぶ。
 2. 名前は、図とコメントへ入れる前にエスケープする。画像は PNG だけを出し、SVG を外に出さない。
-3. 権限は `contents: read` と `pull-requests: write` だけにし、PAT の入力を作らない。
+3. 権限は `contents: write` と `pull-requests: write` だけにし、PAT の入力を作らない。`contents: write` は画像のブランチ（`docs/design/image-branch.md`）に書くためだけに使い、ほかの ref に書く経路を作らない。
 4. torioki-yoyaku のスキーマやテーブルの名前を、このリポジトリに入れない。
 
 ## 7. 品質ゲート
