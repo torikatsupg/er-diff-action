@@ -2,7 +2,9 @@ name: attach-experiment
 on:
   pull_request:
 permissions:
+  contents: write
   pull-requests: write
+  issues: write
 jobs:
   attach:
     runs-on: ubuntu-latest
@@ -19,4 +21,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh --version
-          gh pr comment ${{ github.event.number }} --attach './dummy.png#dummy diagram' --body "attach experiment via GITHUB_TOKEN" 2>&1 | tee out.txt
+          gh pr comment ${{ github.event.number }} --attach './dummy.png#dummy diagram' --body "attach experiment via GITHUB_TOKEN" ; echo "exit=$?"
