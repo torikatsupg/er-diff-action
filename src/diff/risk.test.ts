@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest'
+import { DIALECT } from '../schema/const.ts'
+import { loadSchema } from '../schema/load.ts'
+import type { Dialect } from '../schema/type.ts'
+import { applyRenames, diffSchemas } from './diff.ts'
+import { findRisks } from './risk.ts'
+
+const loadFrom = (dialect: Dialect, sql: string[]) =>
+  loadSchema(
+    dialect,
+    sql.map((s, i) => ({ name: `${String(i).padStart(3, '0')}.sql`, sql: s })),
+  )
+
+const listRisks = async (
+  beforeSql: string,
+  afterSql: string,
+  dialect: Dialect = DIALECT.SQLITE,
+) => {
+  const before = await loadFrom(dialect, [beforeSql])
+  const after = await loadFrom(dialect, [afterSql])
+  return findRisks(before, after, diffSchemas(before, after)).map((r) => `${r.kind}: ${r.text}`)
+}
+
+const BASE = `
+  CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, name TEXT);
+  CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INT REFERENCES users, title TEXT);
+  CREATE INDEX posts_title ON posts (title);`
+
+describe('findRisks', () => {
+  it('lists drops and removals', async () => {
+    const after = `${BASE.replace(', title TEXT', '').replace('CREATE INDEX posts_title ON posts (title);', '')}DROP TABLE users;`
+
+    expect(await listRisks(BASE, after)).toEqual([
+      'column removed: Drops column posts.title',
+      'index removed: Drops index (title) on posts',
+      'table removed: Drops table users',
+    ])
+  })
+
+  it('lists a new NOT NULL column only without a default, and only on existing tables', async () => {
+    // A default fills the new column, and a new table holds no rows.
+    expect(
+      await listRisks(
+        BASE,
+        `${BASE} ALTER TABLE users ADD COLUMN age INT NOT NULL DEFAULT 0; CREATE TABLE fresh (x INT NOT NULL);`,
+      ),
+    ).toEqual([])
+    expect(await listRisks(BASE, `${BASE} ALTER TABLE posts ADD COLUMN body TEXT;`)).toEqual([])
+    expect(await listRisks(BASE, `${BASE} ALTER TABLE users ADD COLUMN age INT NOT NULL;`)).toEqual(
+      ['not null: Adds NOT NULL column users.age without a default'],
+    )
+  })
+
+  it('lists an existing column made NOT NULL, with or without a default', async () => {
+    expect(await listRisks(BASE, BASE.replace('email TEXT', 'email TEXT NOT NULL'))).toEqual([
+      'not null: Makes column NOT NULL users.email without a default',
+    ])
+    // A default does not fill the NULLs the column already holds.
+    expect(
+      await listRisks(BASE, BASE.replace('email TEXT', "email TEXT NOT NULL DEFAULT ''")),
+    ).toEqual([
+      'not null: Makes column NOT NULL users.email; its default does not fill existing NULLs',
+    ])
+  })
+
+  it('does not list a column made nullable', async () => {
+    expect(await listRisks(BASE.replace('email TEXT', 'email TEXT NOT NULL'), BASE)).toEqual([])
+  })
+
+  it('lists type changes, unique constraints and new foreign keys', async () => {
+    const after = `${BASE.replace('name TEXT)', 'name INTEGER, team_id INT REFERENCES users)')}CREATE UNIQUE INDEX users_email ON users (email);`
+
+    expect(await listRisks(BASE, after)).toEqual([
+      'type changed: Changes the type of users.name: TEXT → INTEGER',
+      'unique added: Adds a unique constraint on users (email)',
+      'foreign key added: Adds a foreign key users(team_id) → users(id)',
+    ])
+  })
+
+  it('reports ON DELETE changed to CASCADE once, not as a new foreign key', async () => {
+    expect(
+      await listRisks(BASE, BASE.replace('REFERENCES users', 'REFERENCES users ON DELETE CASCADE')),
+    ).toEqual([
+      'on delete cascade: Changes ON DELETE of posts(user_id) → users to CASCADE (was NO ACTION)',
+    ])
+  })
+
+  it('lists views, triggers and checks when added or removed', async () => {
+    expect(
+      await listRisks(
+        `${BASE} CREATE VIEW v AS SELECT 1;`,
+        `${BASE} CREATE VIEW w AS SELECT 1; CREATE TRIGGER t AFTER INSERT ON users BEGIN SELECT 1; END;`,
+      ),
+    ).toEqual([
+      'other removed: Drops view v',
+      'other added: Adds trigger t',
+      'other added: Adds view w',
+    ])
+  })
+
+  it('lists a view or a check whose definition changed', async () => {
+    expect(
+      await listRisks(
+        'CREATE TABLE t (a INT CHECK (a > 0)); CREATE VIEW v AS SELECT 1;',
+        'CREATE TABLE t (a INT CHECK (a > 10)); CREATE VIEW v AS SELECT 2;',
+      ),
+    ).toEqual([
+      'other removed: Drops check constraint t: CHECK (a > 0)',
+      'other added: Adds check constraint t: CHECK (a > 10)',
+      'other changed: Changes view v',
+    ])
+  })
+
+  it('keeps tables first and others last, in the order of removed, added and changed', async () => {
+    const risks = await listRisks(
+      'CREATE TABLE t (a INT, b INT); CREATE VIEW v AS SELECT 1; CREATE VIEW x AS SELECT 1;',
+      'CREATE TABLE t (a INT); CREATE VIEW v AS SELECT 2; CREATE VIEW w AS SELECT 1;',
+    )
+
+    expect(risks).toEqual([
+      'column removed: Drops column t.b',
+      'other removed: Drops view x',
+      'other added: Adds view w',
+      'other changed: Changes view v',
+    ])
+  })
+
+  describe('primary key', () => {
+    it('lists a change of the primary key columns', async () => {
+      expect(
+        await listRisks(
+          'CREATE TABLE t (a INT, b INT, c INT, PRIMARY KEY (a));',
+          'CREATE TABLE t (a INT, b INT, c INT, PRIMARY KEY (a, b));',
+        ),
+      ).toEqual(['primary key changed: Changes the primary key of t: (a) → (a, b)'])
+    })
+
+    it('lists a key added to or dropped from a table without one', async () => {
+      expect(
+        await listRisks('CREATE TABLE t (a INT);', 'CREATE TABLE t (a INT PRIMARY KEY);'),
+      ).toEqual(['primary key changed: Changes the primary key of t: — → (a)'])
+      expect(
+        await listRisks('CREATE TABLE t (a INT PRIMARY KEY);', 'CREATE TABLE t (a INT);'),
+      ).toEqual(['primary key changed: Changes the primary key of t: (a) → —'])
+    })
+
+    it('does not list a new table or an unchanged key', async () => {
+      expect(await listRisks(BASE, `${BASE} CREATE TABLE fresh (id INT PRIMARY KEY);`)).toEqual([])
+    })
+
+    it('comes first among the risks of its table', async () => {
+      const risks = await listRisks(
+        'CREATE TABLE t (a INT, b INT, c INT, PRIMARY KEY (a));',
+        'CREATE TABLE t (a INT, b INT, c INT NOT NULL, PRIMARY KEY (a, b));',
+      )
+
+      expect(risks).toEqual([
+        'primary key changed: Changes the primary key of t: (a) → (a, b)',
+        'not null: Makes column NOT NULL t.c without a default',
+      ])
+    })
+  })
+
+  it('works the same for postgres', async () => {
+    expect(
+      await listRisks(
+        'CREATE TABLE users (id int PRIMARY KEY, email text); CREATE TABLE posts (id int PRIMARY KEY, user_id int REFERENCES users);',
+        `CREATE TABLE users (id int PRIMARY KEY, email text NOT NULL UNIQUE);
+         CREATE TABLE posts (id int PRIMARY KEY, user_id int REFERENCES users ON DELETE CASCADE);`,
+        DIALECT.POSTGRES,
+      ),
+    ).toEqual([
+      'on delete cascade: Changes ON DELETE of posts(user_id) → users to CASCADE (was NO ACTION)',
+      'not null: Makes column NOT NULL users.email without a default',
+      'unique added: Adds a unique constraint on users (email)',
+    ])
+  })
+
+  it('lists a table rename', async () => {
+    const before = await loadFrom(DIALECT.SQLITE, ['CREATE TABLE staff (id INT);'])
+    const after = await loadFrom(DIALECT.SQLITE, ['CREATE TABLE employees (id INT);'])
+    const renamed = applyRenames(before, [{ from: 'staff', to: 'employees' }])
+
+    expect(findRisks(renamed, after, diffSchemas(renamed, after)).map((r) => r.text)).toEqual([
+      'Renames table staff to employees',
+    ])
+  })
+})

@@ -42,3 +42,17 @@ export const RISK_KIND = {
   OTHER_REMOVED: 'other removed',
   OTHER_CHANGED: 'other changed',
 } as const
+
+/** The markers a column carries in the box when it is part of a key. */
+export const KEY_LABEL = {
+  PRIMARY_KEY: 'PK',
+  FOREIGN_KEY: 'FK',
+  UNIQUE: 'UQ',
+  INDEX: 'IX',
+} as const
+
+/** Added to a unique or ordinary index label when the index only covers some rows. */
+export const PARTIAL_MARK = '*'
+
+/** Stands for "nothing" in "old → new" texts. */
+export const EMPTY_MARK = '—'
