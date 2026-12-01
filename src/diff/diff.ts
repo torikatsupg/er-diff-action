@@ -285,8 +285,9 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, name
  * Pairs each foreign key of the base with a foreign key of the head. Unchanged first.
  * Then the same constraint changed, as far as the schema says it is the same: a named
  * constraint (PostgreSQL) keeps its name, an unnamed one (SQLite) keeps its columns.
- * Either way it must still point at the same table. Anything else is a constraint
- * removed and one added.
+ * Either way it must still point at the same table. Then, named or not, the only one
+ * left on each side that points at a table. Anything else is a constraint removed and
+ * one added.
  */
 const diffRelations = (before: Table, after: Table, names: NameRules) => {
   const unchanged = pairForeignKeys(
@@ -304,7 +305,21 @@ const diffRelations = (before: Table, after: Table, names: NameRules) => {
     }
     return !o.name && !n.name && joinColumns(o) === joinColumns(n)
   })
-  const changed = same.pairs.map(
+  // Once its columns changed, a constraint has nothing but its table to tell it by: an
+  // unnamed one has no name, and tools such as drizzle and Prisma derive the name from
+  // the columns. So two of them to the same table cannot be told apart.
+  const isAloneToTable = (fk: ForeignKey, list: readonly ForeignKey[]) =>
+    list.every((other) => other === fk || !names.isSame(other.refTable, fk.refTable))
+  const alone = pairForeignKeys(
+    same.removed,
+    same.added,
+    (o, n) =>
+      names.isSame(o.refTable, n.refTable) &&
+      isAloneToTable(o, same.removed) &&
+      isAloneToTable(n, same.added),
+  )
+  const { removed, added } = alone
+  const changed = [...same.pairs, ...alone.pairs].map(
     (pair): RelationChange => ({
       ...pair,
       what: describeRelationChanges(before, pair.before, after, pair.after, names),
@@ -313,21 +328,21 @@ const diffRelations = (before: Table, after: Table, names: NameRules) => {
   const describeKey = (fk: ForeignKey) => `(${fk.columns.join(', ')}) → ${fk.refTable}`
   const notes = [
     ...changed.map((c) => `foreign key ${describeKey(c.after)}: ${c.what.join('; ')}`),
-    ...same.removed.flatMap((old) => {
-      const replacement = same.added.find((n) => joinColumns(n) === joinColumns(old))
+    ...removed.flatMap((old) => {
+      const replacement = added.find((n) => joinColumns(n) === joinColumns(old))
       return replacement
         ? [`foreign key (${old.columns.join(', ')}): now references ${replacement.refTable}`]
         : [`foreign key ${describeKey(old)} removed`]
     }),
-    ...same.added
-      .filter((fk) => !same.removed.some((o) => joinColumns(o) === joinColumns(fk)))
+    ...added
+      .filter((fk) => !removed.some((o) => joinColumns(o) === joinColumns(fk)))
       .map((fk) => `foreign key ${describeKey(fk)} added`),
   ]
 
   return {
     diff: {
-      removed: same.removed,
-      added: same.added,
+      removed,
+      added,
       changed,
     },
     notes,
@@ -378,12 +393,15 @@ const describeRelationChanges = (
   // When the referencing columns changed, the referenced ones usually changed with them.
   const areRefColumnsChanged =
     !areColumnsChanged && names.toKey(list(old.refColumns)) !== names.toKey(list(now.refColumns))
+  // A name that changed with the columns usually only spells the new columns.
+  const isNameChanged = !areColumnsChanged && old.name !== now.name
   const oldEnds = deriveRelationEnds(before, old, names)
   const nowEnds = deriveRelationEnds(after, now, names)
 
   // The multiplicity of each end: how many parent rows per child row ("to <parent>")
   // and how many child rows per parent row ("from <child>").
   return [
+    ...(isNameChanged ? [`name ${old.name ?? EMPTY_MARK} → ${now.name ?? EMPTY_MARK}`] : []),
     ...(areColumnsChanged ? [`(${list(old.columns)}) → (${list(now.columns)})`] : []),
     ...(areRefColumnsChanged
       ? [`${now.refTable}(${list(old.refColumns)}) → ${now.refTable}(${list(now.refColumns)})`]

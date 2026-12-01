@@ -39,7 +39,9 @@ A failed migration is one branch: it publishes the error comment and then fails 
 
 - A change that makes an existing column NOT NULL is reported even when it has a default value. A default value does not fill the NULLs in existing rows.
 - A change of the primary key (the set of columns changes) is reported.
-- A removed index and an added one on the same table are reported as one change ("Changes unique index (a, b) on t to (c, b)") when the pairing is unique: the same kind (unique or not, partial or not), at least one key column or expression in common, and no other such candidate on either side. A changed unique key is still a risk, because the new key can fail on existing rows. Otherwise the drop and the new unique key stay separate lines.
+- A foreign key whose columns changed is reported as an added foreign key, even when the diagram draws it as one changed line. Existing rows may not satisfy the new columns.
+- A removed index and an added one on the same table are reported as one change ("Changes unique index (a, b) on t to (c, b)") when the pairing is unique: the same kind (unique or not, partial or not), at least one key column or expression in common, and no other such candidate on either side. Otherwise they stay separate lines.
+- A paired unique key is still a risk ("unique changed"), because the new key can fail on existing rows. A paired non-unique index is reported as "index changed", in place of the dropped index.
 - A change to the definition of things the diagram does not draw, such as CHECK constraints, views, and triggers, is reported.
 
 ## 4. Out of scope

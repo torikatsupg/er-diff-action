@@ -162,22 +162,58 @@ describe('diffSchemas', () => {
     expect(getTableDiff(diff, 'b').columns.size).toBe(0)
   })
 
-  it('treats an unnamed foreign key on other columns as another constraint (SQLite)', async () => {
+  it('treats the only foreign key to a table on each side as one, when its columns changed (SQLite)', async () => {
     const before = await loadSqlite(`
       CREATE TABLE copies (branch INT, no INT, PRIMARY KEY (branch, no));
       CREATE TABLE loans (id INTEGER PRIMARY KEY, branch INT NOT NULL REFERENCES copies (branch), no INT NOT NULL);`)
     const after = await loadSqlite(`
       CREATE TABLE copies (branch INT, no INT, PRIMARY KEY (branch, no));
       CREATE TABLE loans (id INTEGER PRIMARY KEY, branch INT NOT NULL, no INT NOT NULL, FOREIGN KEY (branch, no) REFERENCES copies (branch, no));`)
-    const loans = getTableDiff(diffSchemas(before, after), 'loans')
+    const diff = diffSchemas(before, after)
+    const loans = getTableDiff(diff, 'loans')
 
-    expect(listRelations(loans.relations.removed)).toEqual(['branch->copies'])
-    expect(listRelations(loans.relations.added)).toEqual(['branch,no->copies'])
-    expect(loans.relations.changed).toEqual([])
-    expect(summarizeColumn(loans, 'no')).toEqual({
-      status: STATUS.CHANGED,
-      changed: { keys: true },
-    })
+    expect(loans.relations.removed).toEqual([])
+    expect(loans.relations.added).toEqual([])
+    expect(listChanges(diff, 'loans')).toEqual(['branch,no->copies: (branch) → (branch, no)'])
+    expect(loans.notes).toEqual([
+      'column branch: keys FK(branch) → FK(branch,no)',
+      'column no: keys — → FK(branch,no)',
+      'foreign key (branch, no) → copies: (branch) → (branch, no)',
+    ])
+  })
+
+  it('keeps foreign keys whose columns changed apart when two point at the same table', async () => {
+    const sql = (fks: string) => `
+      CREATE TABLE u (store INT, id INT, PRIMARY KEY (store, id));
+      CREATE TABLE p (id INTEGER PRIMARY KEY, store INT, created_by INT, updated_by INT, ${fks});`
+    const one = (column: string) => `FOREIGN KEY (${column}) REFERENCES u (id)`
+    const two = (column: string) => `FOREIGN KEY (store, ${column}) REFERENCES u (store, id)`
+    const twoRemoved = getTableDiff(
+      diffSchemas(
+        await loadSqlite(sql(`${one('created_by')}, ${one('updated_by')}`)),
+        await loadSqlite(sql(two('created_by'))),
+      ),
+      'p',
+    )
+    const twoAdded = getTableDiff(
+      diffSchemas(
+        await loadSqlite(sql(one('created_by'))),
+        await loadSqlite(sql(`${two('created_by')}, ${two('updated_by')}`)),
+      ),
+      'p',
+    )
+
+    expect(twoRemoved.relations.changed).toEqual([])
+    expect(listRelations(twoRemoved.relations.removed)).toEqual(['created_by->u', 'updated_by->u'])
+    expect(listRelations(twoRemoved.relations.added)).toEqual(['store,created_by->u'])
+    expect(twoRemoved.notes).toContain('foreign key (created_by) → u removed')
+    expect(twoAdded.relations.changed).toEqual([])
+    expect(listRelations(twoAdded.relations.removed)).toEqual(['created_by->u'])
+    expect(listRelations(twoAdded.relations.added)).toEqual([
+      'store,created_by->u',
+      'store,updated_by->u',
+    ])
+    expect(twoAdded.notes).toContain('foreign key (store, created_by) → u added')
   })
 
   it('keeps the identity of a named constraint by its name (PostgreSQL)', async () => {
@@ -193,14 +229,61 @@ describe('diffSchemas', () => {
     )
     expect(listChanges(same, 'loans')).toEqual(['branch,no->copies: ON DELETE NO ACTION → CASCADE'])
 
-    const renamed = getTableDiff(
-      diffSchemas(before, await loadPostgres(loans('loans_copy_fk', 'ON DELETE CASCADE'))),
-      'loans',
+    // Another name is still the only constraint to copies, so the label tells the name.
+    const renamed = diffSchemas(
+      before,
+      await loadPostgres(loans('loans_copy_fk', 'ON DELETE CASCADE')),
     )
-    // Another name is another constraint.
-    expect(renamed.relations.changed).toEqual([])
-    expect(listRelations(renamed.relations.removed)).toEqual(['branch,no->copies'])
-    expect(listRelations(renamed.relations.added)).toEqual(['branch,no->copies'])
+    expect(listChanges(renamed, 'loans')).toEqual([
+      'branch,no->copies: name loans_copy_fkey → loans_copy_fk; ON DELETE NO ACTION → CASCADE',
+    ])
+  })
+
+  it('treats a named constraint whose columns and name changed as one, when it is the only one to its table (PostgreSQL)', async () => {
+    const sql = (fk: string) => `
+      CREATE TABLE options (store_id int, id int, PRIMARY KEY (id), UNIQUE (store_id, id));
+      CREATE TABLE product_options (id int PRIMARY KEY, store_id int NOT NULL, option_id int NOT NULL, ${fk});`
+    const diff = diffSchemas(
+      await loadPostgres(
+        sql(
+          'CONSTRAINT product_options_option_id_fk FOREIGN KEY (option_id) REFERENCES options (id)',
+        ),
+      ),
+      await loadPostgres(
+        sql(
+          'CONSTRAINT product_options_store_id_option_id_fk FOREIGN KEY (store_id, option_id) REFERENCES options (store_id, id)',
+        ),
+      ),
+    )
+    const productOptions = getTableDiff(diff, 'product_options')
+
+    expect(productOptions.relations.removed).toEqual([])
+    expect(productOptions.relations.added).toEqual([])
+    // The new name only spells the new columns, so the label leaves it out.
+    expect(listChanges(diff, 'product_options')).toEqual([
+      'store_id,option_id->options: (option_id) → (store_id, option_id)',
+    ])
+  })
+
+  it('keeps two named constraints to the same table apart when both changed their columns (PostgreSQL)', async () => {
+    const sql = (fks: string) => `
+      CREATE TABLE u (store int, id int PRIMARY KEY, UNIQUE (store, id));
+      CREATE TABLE p (id int PRIMARY KEY, store int, created_by int, updated_by int, ${fks});`
+    const one = (column: string) =>
+      `CONSTRAINT p_${column}_fk FOREIGN KEY (${column}) REFERENCES u (id)`
+    const two = (column: string) =>
+      `CONSTRAINT p_store_${column}_fk FOREIGN KEY (store, ${column}) REFERENCES u (store, id)`
+    const p = getTableDiff(
+      diffSchemas(
+        await loadPostgres(sql(`${one('created_by')}, ${one('updated_by')}`)),
+        await loadPostgres(sql(`${two('created_by')}, ${two('updated_by')}`)),
+      ),
+      'p',
+    )
+
+    expect(p.relations.changed).toEqual([])
+    expect(listRelations(p.relations.removed)).toEqual(['created_by->u', 'updated_by->u'])
+    expect(listRelations(p.relations.added)).toEqual(['store,created_by->u', 'store,updated_by->u'])
   })
 
   it('pairs two foreign keys to the same table by their columns', async () => {

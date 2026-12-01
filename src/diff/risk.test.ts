@@ -122,6 +122,21 @@ describe('findRisks', () => {
     ])
   })
 
+  it('lists a foreign key whose columns changed as added, though it is drawn as one line', async () => {
+    const sql = (fk: string) => `
+      CREATE TABLE options (store_id INT, id INT, PRIMARY KEY (store_id, id));
+      CREATE TABLE product_options (id INTEGER PRIMARY KEY, store_id INT, option_id INT, ${fk});`
+
+    expect(
+      await listRisks(
+        sql('FOREIGN KEY (option_id) REFERENCES options (id)'),
+        sql('FOREIGN KEY (store_id, option_id) REFERENCES options (store_id, id)'),
+      ),
+    ).toEqual([
+      'foreign key added: Adds a foreign key product_options(store_id, option_id) → options(store_id, id)',
+    ])
+  })
+
   it('lists views, triggers and checks when added or removed', async () => {
     expect(
       await listRisks(
