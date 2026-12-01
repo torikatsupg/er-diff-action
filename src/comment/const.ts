@@ -35,7 +35,9 @@ export const MARKER_PREFIX = 'er-diff-action'
 export const MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/
 export const MARKER_KEY = /^[0-9a-f]{64}$/
 export const MARKER_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
-export const MARKER_COMMENT = /<!-- er-diff-action ((?:[a-z-]+=[^\s=]+ ?){1,8})-->/g
+// A value has no "=" and no space, so where one field ends and the next begins is never
+// ambiguous and the match cannot backtrack exponentially on a body a person controls.
+export const MARKER_COMMENT = /<!-- er-diff-action ((?:[a-z-]+=[^\s=]+(?: |(?=-->))){1,8})-->/g
 export const MILLISECONDS = /\.\d{3}Z$/
 
 export const MILLISECONDS_PER_DAY = 86400_000
