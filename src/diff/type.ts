@@ -90,3 +90,17 @@ export type KeyLabels = {
   /** The label of each index, in the table's order. */
   indexes: string[]
 }
+
+/** A foreign key of the base paired with the one of the head that is the same constraint. */
+export type ForeignKeyPair = {
+  before: ForeignKey
+  after: ForeignKey
+}
+
+/** How one column of the base compares with the head, with the note that tells it. */
+export type ColumnResult = {
+  key: string
+  diff: ColumnDiff
+  note: string
+  isRemoved: boolean
+}
