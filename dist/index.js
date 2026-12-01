@@ -32794,7 +32794,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 21;
+var FORMAT = 22;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -33203,9 +33203,9 @@ var buildKeySignature = (table, column, names) => {
       (idx) => idx.unique && idx.columns?.some((c4) => names.isSame(c4, column.name)) ? [toIndexMeaning(KEY_KIND.UNIQUE, idx, names)] : []
     )
   ];
-  return parts.sort().join(" ");
+  return parts.sort().join(", ");
 };
-var toForeignKeyMeaning = (fk, names) => `${KEY_KIND.FOREIGN_KEY}(${fk.columns.map(names.toKey).sort().join(",")})\u2192${names.toKey(fk.refTable)}`;
+var toForeignKeyMeaning = (fk, names) => `${KEY_KIND.FOREIGN_KEY}(${fk.columns.map(names.toKey).sort().join(",")}) to ${names.toKey(fk.refTable)}`;
 var toIndexMeaning = (kind, index, names) => `${kind}${index.partial ? PARTIAL_MARK : ""}(${(index.columns ?? []).map(names.toKey).sort().join(",")})`;
 
 // src/diagram/keyLabels.ts
@@ -33424,10 +33424,16 @@ var drawEdge = ({ child, schema, table, fk, status }, nodes, names) => {
   if (!status) {
     return `  ${child.id} -> ${parent.id} [${tail}, ${head}];`;
   }
+  const labels = status === STATUS.REMOVED ? child.labelsBefore : child.labelsAfter;
   const style = [
     `color="${COLORS[status].line}"`,
     "penwidth=2.2",
-    ...status === STATUS.REMOVED ? ["style=dashed"] : []
+    ...status === STATUS.REMOVED ? ["style=dashed"] : [],
+    `taillabel="${escapeDotString(pickLabel(labels?.foreignKeys, table.foreignKeys, fk))}"`,
+    `labelfontcolor="${COLORS[status].line}"`,
+    "labelfontsize=9",
+    "labeldistance=2.2",
+    "labelangle=-45"
   ].join(", ");
   return `  ${child.id} -> ${parent.id} [${tail}, ${head}, ${style}];`;
 };
@@ -33450,7 +33456,7 @@ var drawTable = (node, names) => {
   const header = headStatus ? COLORS[headStatus].fill : diff ? HEADER : MUTED.header;
   const border = tableStatus ? COLORS[tableStatus].line : diff ? BORDER : MUTED.border;
   const mark = headStatus ? `${COLORS[headStatus].mark} ` : "";
-  const title = diff?.renamedFrom ? `${diff.renamedFrom} \u2192 ${table.name}` : table.name;
+  const title = diff?.renamedFrom ? `${table.name} (renamed from ${diff.renamedFrom})` : table.name;
   const hidden = rows.length - visible.size;
   const lines = [
     `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeLabel(mark + title)}</B>`, diff ? TEXT : void 0)}</TD></TR>`,
@@ -33471,7 +33477,7 @@ var drawRow = ({ labelsBefore, labelsAfter }, row, i2, names) => {
     listMarks2(row.after ? labelsAfter : labelsBefore).map((mark) => mark.label).join(" ")
   );
   const renamedFrom = row.diff?.changed.name ? row.diff.before?.renamedFrom : void 0;
-  const label = renamedFrom ? `${renamedFrom} \u2192 ${row.name}` : row.name;
+  const label = renamedFrom ? `${row.name} (renamed from ${renamedFrom})` : row.name;
   const name2 = row.current.pk > 0 ? `<B>${escapeLabel(label)}</B>` : escapeLabel(label);
   return `<TR><TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${drawFont(escapeLabel(status ? COLORS[status].mark : ""), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(keys, color)}</TD><TD${background} ALIGN="LEFT">${drawFont(name2, color)}</TD><TD${background} ALIGN="LEFT" PORT="c${i2}e">${drawFont(describeAttributes(row), color)}</TD></TR>`;
 };
@@ -33506,11 +33512,11 @@ var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }, names) => 
     }
     const name2 = pickLabel(labelsBefore?.foreignKeys, before?.foreignKeys, fk);
     return [
-      drawFooterRow([`${name2} \u2192 ${fk.refTable}`, ...listActions(fk)].join(" "), STATUS.REMOVED)
+      drawFooterRow([`${name2} to ${fk.refTable}`, ...listActions(fk)].join(" "), STATUS.REMOVED)
     ];
   });
   const currentForeignKeys = (after?.foreignKeys ?? []).flatMap((fk) => {
-    const name2 = `${pickLabel(labelsAfter?.foreignKeys, after?.foreignKeys, fk)} \u2192 ${fk.refTable}`;
+    const name2 = `${pickLabel(labelsAfter?.foreignKeys, after?.foreignKeys, fk)} to ${fk.refTable}`;
     const change = diff?.relations.changed.find((relation) => relation.after === fk);
     if (change) {
       return [drawFooterRow(`${name2}: ${change.what.join("; ")}`, STATUS.CHANGED)];
@@ -33533,16 +33539,8 @@ var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }, names) => 
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
     const change = changedIndexes.find((candidate) => candidate.after === index);
     if (change) {
-      const names2 = [
-        pickLabel(labelsBefore?.indexes, before?.indexes, change.before),
-        pickLabel(labelsAfter?.indexes, after?.indexes, index)
-      ].join(" \u2192 ");
-      return [
-        drawFooterRow(
-          `${names2}: ${describeKeys(change.before)} \u2192 ${describeKeys(index)}`,
-          STATUS.CHANGED
-        )
-      ];
+      const name2 = pickLabel(labelsAfter?.indexes, after?.indexes, index);
+      return [drawFooterRow(`${name2}: ${change.what.join("; ")}`, STATUS.CHANGED)];
     }
     const text = `${pickLabel(labelsAfter?.indexes, after?.indexes, index)} ${describeKeys(index)}`;
     if (diff?.indexes.added.includes(index)) {
@@ -33579,7 +33577,9 @@ var drawPrimaryKeyRows = (before, after, tableStatus, names) => {
   if (toKeys(columnsBefore) === toKeys(columnsAfter)) {
     return [];
   }
-  return [drawFooterRow(`PK: ${toText(columnsBefore)} \u2192 ${toText(columnsAfter)}`, STATUS.CHANGED)];
+  return [
+    drawFooterRow(`PK: columns ${toText(columnsBefore)} \u2192 ${toText(columnsAfter)}`, STATUS.CHANGED)
+  ];
 };
 var pickLabel = (labels, items, item) => labels?.[items?.indexOf(item) ?? -1] ?? "";
 var drawFooterRow = (text, status) => {
@@ -33593,9 +33593,16 @@ var describeAttributes = ({ diff, before, after, current }) => {
     return [...describeType(current), ...diff ? describeDefault(current) : []].join(" ");
   }
   const { changed } = diff;
-  const typePart = changed.type || changed.notNull ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} \u2192 ${toTypeText(after) || EMPTY_MARK}`)] : describeType(after);
+  const typePart = changed.notNull ? [drawNullabilityChange(before, after, changed.type ?? false)] : changed.type ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} \u2192 ${toTypeText(after) || EMPTY_MARK}`)] : describeType(after);
   const defaultPart = changed.default ? [drawSmall(`DEFAULT ${shortenDefault(before.default)} \u2192 ${shortenDefault(after.default)}`)] : describeDefault(after);
   return [...typePart, ...defaultPart].join(" ");
+};
+var drawNullabilityChange = (before, after, isTypeChanged) => {
+  const type = isTypeChanged ? `${before.type || EMPTY_MARK} \u2192 ${after.type || EMPTY_MARK}` : after.type;
+  const mark = after.notNull ? drawFont("<S>?</S>", KEY_CHANGE_TEXT[STATUS.REMOVED]) : drawFont("?", KEY_CHANGE_TEXT[STATUS.ADDED]);
+  const text = escapeLabel(type);
+  const label = text.trimEnd();
+  return `${label}<B>${mark}</B>${text.slice(label.length)}`;
 };
 var toTypeText = (column) => `${column.type}${column.notNull ? "" : "?"}`;
 var describeType = (column) => toTypeText(column) ? [escapeLabel(toTypeText(column))] : [];
@@ -38553,7 +38560,7 @@ var diffRelations = (before, after, names, afterTables) => {
       what: describeRelationChanges(before, pair.before, after, pair.after, names)
     })
   );
-  const describeKey = (fk) => `(${fk.columns.join(", ")}) \u2192 ${fk.refTable}`;
+  const describeKey = (fk) => `(${fk.columns.join(", ")}) to ${fk.refTable}`;
   const notes = [
     ...changed.map((c4) => `foreign key ${describeKey(c4.after)}: ${c4.what.join("; ")}`),
     ...moved.map((m7) => `foreign key ${describeKey(m7.before)} moved to ${describeKey(m7.after)}`),
@@ -38620,7 +38627,7 @@ var describeRelationChanges = (before, old, after, now, names) => {
   const nowEnds = deriveRelationEnds(after, now, names);
   return [
     ...isNameChanged ? [`name ${old.name ?? EMPTY_MARK} \u2192 ${now.name ?? EMPTY_MARK}`] : [],
-    ...areColumnsChanged ? [`(${list(old.columns)}) \u2192 (${list(now.columns)})`] : [],
+    ...areColumnsChanged ? [`columns (${list(old.columns)}) \u2192 (${list(now.columns)})`] : [],
     ...areRefColumnsChanged ? [`${now.refTable}(${list(old.refColumns)}) \u2192 ${now.refTable}(${list(now.refColumns)})`] : [],
     ...old.onDelete === now.onDelete ? [] : [`ON DELETE ${old.onDelete} \u2192 ${now.onDelete}`],
     ...old.onUpdate === now.onUpdate ? [] : [`ON UPDATE ${old.onUpdate} \u2192 ${now.onUpdate}`],
@@ -38633,7 +38640,12 @@ var diffIndexes = (before, after, names) => {
   const afterSignatures = new Set(after.indexes.map((i2) => i2.signature));
   const removed = before.indexes.filter((i2) => !afterSignatures.has(i2.signature));
   const added = after.indexes.filter((i2) => !beforeSignatures.has(i2.signature));
-  const changed = pairIndexes(removed, added, names);
+  const changed = pairIndexes(removed, added, names).map(
+    (pair) => ({
+      ...pair,
+      what: describeIndexChanges(pair.before, pair.after)
+    })
+  );
   const isPaired = (index) => changed.some((c4) => c4.before === index || c4.after === index);
   return {
     diff: {
@@ -38642,7 +38654,7 @@ var diffIndexes = (before, after, names) => {
       changed
     },
     notes: [
-      ...changed.map((c4) => `${describeIndex(c4.before)} \u2192 ${describeIndexKeys(c4.after)}`),
+      ...changed.map((c4) => `${describeIndex(c4.after)}: ${c4.what.join("; ")}`),
       ...removed.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2)} removed`),
       ...added.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2)} added`)
     ]
@@ -38663,6 +38675,13 @@ var pairIndexes = (removed, added, names) => {
     const [, ...otherOlds] = removed.filter((o5) => isCandidate(o5, now));
     return otherOlds.length === 0 ? [{ before: old, after: now }] : [];
   });
+};
+var describeIndexChanges = (old, now) => {
+  const what = [
+    ...old.keys === now.keys ? [] : [`columns (${old.keys}) \u2192 (${now.keys})`],
+    ...old.where === now.where ? [] : [`WHERE ${old.where ?? EMPTY_MARK} \u2192 ${now.where ?? EMPTY_MARK}`]
+  ];
+  return what.length > 0 ? what : [`definition ${old.definition} \u2192 ${now.definition}`];
 };
 var diffOthers = (before, after, names) => {
   const toKey = (o5) => names.toKey(`${o5.kind}|${o5.table ?? ""}|${o5.name}`);
