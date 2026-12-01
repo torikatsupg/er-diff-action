@@ -30,10 +30,7 @@ describe('readInputs', () => {
       order: 'numeric',
       scope: 'related',
       maxTables: 40,
-      maxPixels: 40000000,
       retentionDays: 7,
-      edgeStyle: 'ortho',
-      direction: 'vertical',
       collapse: true,
       id: 'default',
       token: 'token',
@@ -52,8 +49,6 @@ describe('readInputs', () => {
       dialect: 'postgres',
       order: 'lexical',
       scope: 'all',
-      'edge-style': 'curved',
-      direction: 'horizontal',
       'collapse-columns': 'false',
       'max-tables': '5',
     })
@@ -62,8 +57,6 @@ describe('readInputs', () => {
       dialect: DIALECT.POSTGRES,
       order: 'lexical',
       scope: 'all',
-      edgeStyle: 'curved',
-      direction: 'horizontal',
       collapse: false,
       maxTables: 5,
     })

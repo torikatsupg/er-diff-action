@@ -1,6 +1,6 @@
 import type * as github from '@actions/github'
 import type { ImageFailureReason } from '../comment/type.ts'
-import type { Direction, EdgeStyle, Scope } from '../diagram/type.ts'
+import type { Scope } from '../diagram/type.ts'
 import type { Order } from '../git/type.ts'
 import type { Dialect } from '../schema/type.ts'
 
@@ -13,10 +13,7 @@ export type Inputs = {
   order: Order
   scope: Scope
   maxTables: number
-  maxPixels: number
   retentionDays: number
-  edgeStyle: EdgeStyle
-  direction: Direction
   collapse: boolean
   id: string
   token: string

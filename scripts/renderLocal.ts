@@ -1,10 +1,10 @@
 // Draws the diff of two local migration directories, for development:
-//   node scripts/renderLocal.ts <dialect> <before-dir> <after-dir> <out-dir> [ortho|curved] [vertical|horizontal] [related|all]
+//   node scripts/renderLocal.ts <dialect> <before-dir> <after-dir> <out-dir> [related|all]
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { DIRECTION, EDGE_STYLE, SCOPE } from '../src/diagram/const.ts'
+import { SCOPE } from '../src/diagram/const.ts'
 import { buildDot } from '../src/diagram/dot.ts'
 import { createRenderer } from '../src/diagram/render.ts'
 import { selectTables } from '../src/diagram/select.ts'
@@ -17,8 +17,7 @@ import { loadSchema } from '../src/schema/load.ts'
 import { filterEffectiveRenames, findRenames } from '../src/schema/renames.ts'
 import { createEmptySchema } from '../src/schema/schema.ts'
 
-const [dialectArg, beforeDir, afterDir, outDir, edgeStyleArg, directionArg, scopeArg] =
-  process.argv.slice(2)
+const [dialectArg, beforeDir, afterDir, outDir, scopeArg] = process.argv.slice(2)
 const root = path.resolve(import.meta.dirname, '..')
 
 /** The value of a const object that the argument names; an unknown name fails with the choices. */
@@ -38,8 +37,6 @@ const pickChoice = <T extends string>(
 }
 
 const dialect = pickChoice('dialect', DIALECT, dialectArg, DIALECT.SQLITE)
-const edgeStyle = pickChoice('edge style', EDGE_STYLE, edgeStyleArg, EDGE_STYLE.ORTHO)
-const direction = pickChoice('direction', DIRECTION, directionArg, DIRECTION.VERTICAL)
 const scope = pickChoice('scope', SCOPE, scopeArg, SCOPE.RELATED)
 if (!beforeDir || !afterDir || !outDir) {
   throw new Error('Usage: node scripts/renderLocal.ts <dialect> <before-dir> <after-dir> <out-dir>')
@@ -90,8 +87,6 @@ const dot = buildDot({
   diff,
   selected: selectTables(before, after, diff, scope),
   title: `${dialect}: ${path.basename(beforeDir)} → ${path.basename(afterDir)}`,
-  edgeStyle,
-  direction,
   collapse: true,
 })
 await mkdir(outDir, { recursive: true })

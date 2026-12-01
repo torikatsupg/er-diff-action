@@ -22,8 +22,8 @@ WebAssembly. No database server, Graphviz or fonts are needed on the runner.
 
 The diagram below is the SQLite demo schema (a fictional lending library) after
 [`003_branches_and_copies.sql`](https://github.com/torikatsupg/er-diff-action/pull/4)
-is added, drawn with `edge-style: ortho`. Red is removed, green is added, and
-yellow is changed. Click the image to see it at full size.
+is added. Red is removed, green is added, and yellow is changed. Click the image
+to see it at full size.
 
 <a href="docs/images/demo-sqlite.png"><img src="docs/images/demo-sqlite.png" alt="ER diagram of the demo library schema with the changes of migration 003: removed tables, columns and indexes in red, added ones in green, changed columns and relationships in yellow" width="640"></a>
 
@@ -128,10 +128,7 @@ shown.
 | `order` | `numeric` | Order to apply files in, by file name: `numeric` compares numbers as numbers (`2_x.sql` before `10_x.sql`); `lexical` compares characters. Ties are broken by the full path. |
 | `scope` | `related` | `related`: changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
-| `max-pixels` | `40000000` | Leave the diagram out when the PNG would have more pixels (width × height). |
 | `retention-days` | `7` | Days to keep the PNG. The first run after that removes it. |
-| `direction` | `vertical` | `vertical`: referencing tables above the tables they reference. `horizontal`: to the left of them. |
-| `edge-style` | `ortho` | `ortho`: right-angled lines between table boxes. `curved`: curves; with `direction: horizontal` they run from the referencing row to the referenced row, with `vertical` between boxes. |
 | `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
 | `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and image. |
 | `github-token` | `${{ github.token }}` | Token used to write the comment and to store the image. |
@@ -163,8 +160,8 @@ pasted by a person cannot take over or suppress the comment.
   error, and the job fails.
 - **Conflicts**: when the pull request has conflicts there is no merge commit;
   the comment says "Resolve conflicts to see the schema diff".
-- **Too large**: when the diagram would exceed `max-tables` or `max-pixels`, it
-  is left out and the comment keeps the lists.
+- **Too large**: when the diagram would have more than `max-tables` tables or
+  more than 40 million pixels, it is left out and the comment keeps the lists.
 
 The marker records a fingerprint of the migration files compared (paths and
 contents on both sides) and of the inputs, and when the image expires. When a

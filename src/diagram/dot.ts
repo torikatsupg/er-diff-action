@@ -10,10 +10,8 @@ import {
   COLLAPSE_ABOVE,
   COLORS,
   CONTROL_CHARS,
-  DIRECTION,
   DOT_ESCAPE,
   DOT_SPECIAL_CHAR,
-  EDGE_STYLE,
   ELLIPSIS,
   FONT,
   HEADER,
@@ -23,12 +21,9 @@ import {
   MIN_COLLAPSED,
   MUTED,
   NON_ASCII,
-  PORT_SIDE,
-  RANKDIR,
-  SPLINES,
   TEXT,
 } from './const.ts'
-import type { DotOptions, EdgeOptions, EdgePlan, PortSide, Row, TableNode } from './type.ts'
+import type { DotOptions, EdgePlan, Row, TableNode } from './type.ts'
 
 /**
  * Builds the DOT source of one diagram that overlays the schema before and
@@ -36,34 +31,20 @@ import type { DotOptions, EdgeOptions, EdgePlan, PortSide, Row, TableNode } from
  * the cardinality; the PK / FK / UQ / IX markers in the boxes show which
  * columns take part.
  *
- * Tables point up (vertical) or left (horizontal) to the tables they reference.
- * A change to a relationship is only written under the child table's columns,
+ * Tables point up to the tables they reference. A change to a relationship is only written under the child table's columns,
  * not on the line.
  */
-export const buildDot = ({
-  before,
-  after,
-  diff,
-  selected,
-  title,
-  edgeStyle,
-  direction,
-  collapse,
-}: DotOptions) => {
+export const buildDot = ({ before, after, diff, selected, title, collapse }: DotOptions) => {
   useDialect(after.dialect)
   const nodes = buildNodes(before, after, diff.tables, selected, collapse)
   const nodeList = [...nodes.values()]
-  const options = {
-    isOrtho: edgeStyle === EDGE_STYLE.ORTHO,
-    isVertical: direction === DIRECTION.VERTICAL,
-  }
   const plans = nodeList.flatMap((node) => planEdges(node, before, after))
   // Unchanged relationships first; with outputorder=edgesfirst all lines go behind the boxes.
   const unchanged = plans.filter((plan) => plan.status === undefined)
   const changed = plans.filter((plan) => plan.status !== undefined)
   const lines = [
     'digraph er {',
-    `  graph [rankdir=${RANKDIR[direction]}, splines=${SPLINES[edgeStyle]}, outputorder=edgesfirst, forcelabels=true, ` +
+    `  graph [rankdir=TB, splines=ortho, outputorder=edgesfirst, forcelabels=true, ` +
       `nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, ` +
       `label="${escapeDotString(title)}"];`,
     `  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`,
@@ -74,7 +55,7 @@ export const buildDot = ({
           `  empty [shape=box, style="rounded,dashed", color="${MUTED.border}", label="(no tables)"];`,
         ]
       : []),
-    ...[...unchanged, ...changed].flatMap((plan) => drawEdge(plan, nodes, options) ?? []),
+    ...[...unchanged, ...changed].flatMap((plan) => drawEdge(plan, nodes) ?? []),
     '}',
   ]
 
@@ -253,7 +234,6 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
 const drawEdge = (
   { child, schema, table, fk, status }: EdgePlan,
   nodes: Map<string, TableNode>,
-  { isOrtho, isVertical }: EdgeOptions,
 ) => {
   const parentTable = findTable(schema.tables, fk.refTable)
   const parent = parentTable && nodes.get(nameKey(parentTable.name))
@@ -261,21 +241,10 @@ const drawEdge = (
     return null
   }
   const ends = deriveRelationEnds(table, fk)
-  // Horizontal curved lines start at the referencing row and end at the
-  // referenced row: the child is usually left of its parent, so leave on the
-  // right and enter on the left. Vertically, lines from row sides would loop
-  // around the boxes, so they connect the boxes like ortho lines do.
-  const isRowToRow = !isOrtho && !isVertical
-  const from = isRowToRow
-    ? `${child.id}${drawPort(child, fk.columns[0], PORT_SIDE.EAST)}`
-    : child.id
-  const to = isRowToRow
-    ? `${parent.id}${drawPort(parent, fk.refColumns[0], PORT_SIDE.WEST)}`
-    : parent.id
   const tail = `arrowtail=${SYMBOL[ends.child]}`
   const head = `arrowhead=${SYMBOL[ends.parent]}`
   if (!status) {
-    return `  ${from} -> ${to} [${tail}, ${head}];`
+    return `  ${child.id} -> ${parent.id} [${tail}, ${head}];`
   }
   const style = [
     `color="${COLORS[status].line}"`,
@@ -283,13 +252,7 @@ const drawEdge = (
     ...(status === STATUS.REMOVED ? ['style=dashed'] : []),
   ].join(', ')
 
-  return `  ${from} -> ${to} [${tail}, ${head}, ${style}];`
-}
-
-const drawPort = (node: TableNode, column: string | undefined, side: PortSide) => {
-  const index = node.rows.findIndex((row) => isSameName(row.name, column ?? ''))
-
-  return index >= 0 && node.visible.has(index) ? `:"c${index}${side}":${side}` : ''
+  return `  ${child.id} -> ${parent.id} [${tail}, ${head}, ${style}];`
 }
 
 /**

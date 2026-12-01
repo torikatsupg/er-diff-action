@@ -1,6 +1,6 @@
 import * as core from '@actions/core'
 import { MARKER_ID } from '../comment/const.ts'
-import { DIRECTION, EDGE_STYLE, SCOPE } from '../diagram/const.ts'
+import { SCOPE } from '../diagram/const.ts'
 import { ORDER } from '../git/const.ts'
 import { DIALECT } from '../schema/const.ts'
 import { BOOLEAN_INPUT, INPUT_DEFAULT } from './const.ts'
@@ -25,10 +25,7 @@ export const readInputs = (): Inputs => {
     order: readChoice('order', ORDER, ORDER.NUMERIC),
     scope: readChoice('scope', SCOPE, SCOPE.RELATED),
     maxTables: readPositive('max-tables', INPUT_DEFAULT.MAX_TABLES),
-    maxPixels: readPositive('max-pixels', INPUT_DEFAULT.MAX_PIXELS),
     retentionDays: readPositive('retention-days', INPUT_DEFAULT.RETENTION_DAYS),
-    edgeStyle: readChoice('edge-style', EDGE_STYLE, EDGE_STYLE.ORTHO),
-    direction: readChoice('direction', DIRECTION, DIRECTION.VERTICAL),
     collapse:
       readChoice('collapse-columns', BOOLEAN_INPUT, BOOLEAN_INPUT.TRUE) === BOOLEAN_INPUT.TRUE,
     id,

@@ -1,7 +1,6 @@
 export const INPUT_DEFAULT = {
   ID: 'default',
   MAX_TABLES: '40',
-  MAX_PIXELS: '40000000',
   RETENTION_DAYS: '7',
 } as const
 

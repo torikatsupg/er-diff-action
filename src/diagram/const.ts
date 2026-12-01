@@ -6,33 +6,6 @@ export const SCOPE = {
   ALL: 'all',
 } as const
 
-export const EDGE_STYLE = {
-  ORTHO: 'ortho',
-  CURVED: 'curved',
-} as const
-
-export const DIRECTION = {
-  VERTICAL: 'vertical',
-  HORIZONTAL: 'horizontal',
-} as const
-
-/** Rank direction of Graphviz: referencing tables above (vertical) or left of (horizontal) the tables they reference. */
-export const RANKDIR = {
-  [DIRECTION.VERTICAL]: 'TB',
-  [DIRECTION.HORIZONTAL]: 'LR',
-} as const
-
-export const SPLINES = {
-  [EDGE_STYLE.ORTHO]: 'ortho',
-  [EDGE_STYLE.CURVED]: 'spline',
-} as const
-
-/** The side of a row a curved line leaves from or enters at. */
-export const PORT_SIDE = {
-  EAST: 'e',
-  WEST: 'w',
-} as const
-
 export const COLORS = {
   [STATUS.REMOVED]: {
     fill: '#ffd7d5',
@@ -69,6 +42,9 @@ export const FONT = 'Helvetica'
 /** Texts longer than this are cut, so one long default does not widen a whole table. */
 export const MAX_TEXT_LENGTH = 80
 export const ELLIPSIS = '...'
+
+/** The diagram is left out when its PNG would have more pixels (width × height) than this. */
+export const MAX_PIXELS = 40_000_000
 
 /** Tables with more columns than this show only changed and key columns when collapsing. */
 export const COLLAPSE_ABOVE = 8

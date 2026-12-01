@@ -1,15 +1,9 @@
 import type { ColumnDiff, KeyLabels, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
 import type { Column, ForeignKey, Schema, Table } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { DIRECTION, EDGE_STYLE, PORT_SIDE, SCOPE } from './const.ts'
+import type { SCOPE } from './const.ts'
 
 export type Scope = ValueOf<typeof SCOPE>
-
-export type EdgeStyle = ValueOf<typeof EDGE_STYLE>
-
-export type Direction = ValueOf<typeof DIRECTION>
-
-export type PortSide = ValueOf<typeof PORT_SIDE>
 
 export type DotOptions = {
   before: Schema
@@ -18,8 +12,6 @@ export type DotOptions = {
   /** nameKey() of the tables to draw. */
   selected: ReadonlySet<string>
   title: string
-  edgeStyle: EdgeStyle
-  direction: Direction
   collapse: boolean
 }
 
@@ -73,9 +65,4 @@ export type EdgePlan = {
   table: Table
   fk: ForeignKey
   status: Status | undefined
-}
-
-export type EdgeOptions = {
-  isOrtho: boolean
-  isVertical: boolean
 }

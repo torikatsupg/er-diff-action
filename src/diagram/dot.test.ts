@@ -7,7 +7,7 @@ import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
 import { createEmptySchema } from '../schema/schema.ts'
 import type { Schema } from '../schema/type.ts'
-import { COLORS, DIRECTION, EDGE_STYLE, MUTED } from './const.ts'
+import { COLORS, MUTED } from './const.ts'
 import { buildDot } from './dot.ts'
 import { createRenderer } from './render.ts'
 
@@ -48,8 +48,6 @@ const draw = (options: Partial<Parameters<typeof buildDot>[0]> = {}) =>
     diff,
     selected: ALL,
     title: 'T',
-    edgeStyle: EDGE_STYLE.ORTHO,
-    direction: DIRECTION.VERTICAL,
     collapse: true,
     ...options,
   })
@@ -185,8 +183,6 @@ describe('buildDot', () => {
       diff: diffSchemas(next, next),
       selected: new Set(['users']),
       title: 'T',
-      edgeStyle: EDGE_STYLE.ORTHO,
-      direction: DIRECTION.VERTICAL,
       collapse: true,
     })
 
@@ -234,27 +230,10 @@ describe('buildDot', () => {
     ).toBe(true)
   })
 
-  it('lays out vertically by default and horizontally on request', () => {
+  it('lays out vertically and connects boxes with ortho lines, not rows', () => {
     expect(dot).toMatch(/rankdir=TB/)
-    expect(draw({ direction: DIRECTION.HORIZONTAL })).toMatch(/rankdir=LR/)
-  })
-
-  it('connects boxes with ortho lines, and rows only with curved lines that run horizontally', () => {
     expect(dot).toMatch(/splines=ortho/)
-    // No ports.
     expect(listEdges(dot).every((line) => /^ {2}t\d+ -> t\d+ \[/.test(line))).toBe(true)
-
-    const vertical = draw({ edgeStyle: EDGE_STYLE.CURVED })
-
-    expect(vertical).toMatch(/splines=spline/)
-    // Vertical curves connect boxes, or they would loop around them.
-    expect(listEdges(vertical).every((line) => /^ {2}t\d+ -> t\d+ \[/.test(line))).toBe(true)
-
-    const horizontal = draw({ edgeStyle: EDGE_STYLE.CURVED, direction: DIRECTION.HORIZONTAL })
-
-    expect(
-      listEdges(horizontal).every((line) => /^ {2}t\d+:"c\d+e":e -> t\d+:"c\d+w":w \[/.test(line)),
-    ).toBe(true)
   })
 
   it('puts lines behind boxes and draws no legend', () => {
@@ -291,8 +270,6 @@ describe('buildDot', () => {
       diff: diffSchemas(empty, evil),
       selected: new Set([...evil.tables.keys()].map((key) => key.toLowerCase())),
       title: 'T "quoted" \\ title',
-      edgeStyle: EDGE_STYLE.ORTHO,
-      direction: DIRECTION.VERTICAL,
       collapse: true,
     })
 
@@ -312,8 +289,6 @@ describe('buildDot', () => {
       diff: diffSchemas(empty, next),
       selected: new Set(['表']),
       title: 'T',
-      edgeStyle: EDGE_STYLE.ORTHO,
-      direction: DIRECTION.VERTICAL,
       collapse: true,
     })
 
