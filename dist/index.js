@@ -43597,10 +43597,18 @@ var readPullRequest = () => {
 var run2 = async (assets) => {
   const pr = readPullRequest();
   setDefaultOutputs();
-  const [migrations, comment] = await Promise.all([
+  const [listed, found] = await Promise.allSettled([
     listMigrations(pr),
     findComment(pr.octokit, pr, pr.inputs.id)
   ]);
+  if ("reason" in listed) {
+    throw listed.reason;
+  }
+  if ("reason" in found) {
+    throw found.reason;
+  }
+  const migrations = listed.value;
+  const comment = found.value;
   if (comment && isUpToDate(comment.marker, migrations.key)) {
     return publishSkipped(comment);
   }
