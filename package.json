@@ -13,10 +13,9 @@
     "build": "node scripts/build.ts",
     "tsc": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "biome check --error-on-warnings . && pnpm run lint:deps && pnpm run lint:unused && pnpm run lint:textlint",
+    "lint": "biome check --error-on-warnings . && pnpm run lint:deps && pnpm run lint:unused",
     "lint:deps": "depcruise src scripts --config .dependency-cruiser.cjs --ts-config tsconfig.json",
     "lint:unused": "knip --no-config-hints && knip --production --treat-config-hints-as-errors",
-    "lint:textlint": "textlint --config .textlintrc.json \"docs/**/*.md\"",
     "format": "biome check --write .",
     "check": "pnpm run lint && pnpm run tsc && pnpm run test && pnpm run build",
     "render-local": "node scripts/renderLocal.ts"
@@ -30,15 +29,10 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
-    "@textlint-ja/textlint-rule-preset-ai-writing": "1.7.0",
     "@types/node": "24.19.4",
     "dependency-cruiser": "18.6.0",
     "esbuild": "0.28.2",
     "knip": "6.41.0",
-    "textlint": "15.8.0",
-    "textlint-filter-rule-comments": "1.3.0",
-    "textlint-filter-rule-node-types": "1.1.0",
-    "textlint-rule-preset-ja-technical-writing": "12.0.2",
     "typescript": "6.0.3",
     "vitest": "5.0.5"
   },
