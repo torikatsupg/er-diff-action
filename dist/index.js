@@ -115603,7 +115603,8 @@ var INPUT_DEFAULT = {
   ID: "default",
   MAX_TABLES: "40",
   MAX_PIXELS: "40000000",
-  RETENTION_DAYS: "7"
+  RETENTION_DAYS: "7",
+  IMAGE_BRANCH: "er-diff-images"
 };
 var BOOLEAN_INPUT = {
   TRUE: "true",
@@ -115614,10 +115615,31 @@ var USER_TYPE = {
   BOT: "Bot"
 };
 var HTTP_STATUS = {
-  FORBIDDEN: 403
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  UNPROCESSABLE: 422
 };
 var OUTPUT = {
   COMMENT_URL: "comment-url"
+};
+var BRANCH_NAME = /^(?!refs\/)(?!.*\.\.)(?!.*\.(?:lock)?(?:\/|$))[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
+var MAX_BRANCH_NAME = 100;
+var HEAD_REF = "HEAD";
+var IMAGE_FILE_NAME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-pr\d+-[A-Za-z0-9._-]{1,64}-[0-9a-f]{16}\.png$/;
+var KEY_IN_FILE_NAME = 16;
+var DATE_SEPARATORS = /[-:]/g;
+var IMAGE_COMMIT_MESSAGE = "er-diff-action images";
+var GIT_ENTRY = {
+  MODE: "100644",
+  TYPE: "blob"
+};
+var LOCK_TTL_MS = 6e4;
+var MAX_PUBLISH_ATTEMPTS = 10;
+var RETRY_DELAY_MS = 2e3;
+var PUBLISH_STEP = {
+  DONE: "done",
+  RETRY: "retry",
+  NOT_OURS: "not-ours"
 };
 
 // src/action/comment.ts
@@ -115668,6 +115690,204 @@ var writeComment = async (octokit, { owner, repo, issueNumber }, existing, body3
 };
 var isForbidden = (err2) => typeof err2 === "object" && err2 !== null && "status" in err2 && err2.status === HTTP_STATUS.FORBIDDEN;
 
+// src/action/imageBranch.ts
+import { setTimeout as sleep } from "node:timers/promises";
+var SYSTEM_CLOCK = { now: Date.now, sleep };
+var assertImageBranch = (branch, reserved) => {
+  if (branch.length > MAX_BRANCH_NAME || !BRANCH_NAME.test(branch)) {
+    throw new Error(
+      `image-branch must be a branch name of letters, digits, ".", "_" and "-", with "/" between parts (got "${branch}").`
+    );
+  }
+  const clash = [HEAD_REF, ...reserved].find((name2) => name2.toLowerCase() === branch.toLowerCase());
+  if (clash !== void 0) {
+    throw new Error(`image-branch must not be ${clash}: the action replaces the branch's history.`);
+  }
+};
+var publishImage = async (octokit, target, image, clock = SYSTEM_CLOCK) => {
+  const path6 = buildImageFileName(image);
+  try {
+    const { data: blob } = await octokit.rest.git.createBlob({
+      owner: target.owner,
+      repo: target.repo,
+      content: Buffer.from(image.png).toString("base64"),
+      encoding: "base64"
+    });
+    const file = { path: path6, sha: blob.sha };
+    for (let attempt = 1; attempt <= MAX_PUBLISH_ATTEMPTS; attempt++) {
+      if (attempt > 1) {
+        await clock.sleep(RETRY_DELAY_MS * (1 + Math.random()));
+      }
+      const step = await tryPublish(octokit, target, file, clock.now());
+      if (step === PUBLISH_STEP.DONE) {
+        return buildImageUrl(target, path6);
+      }
+      if (step === PUBLISH_STEP.NOT_OURS) {
+        return fallBack(
+          `the branch ${target.branch} has commits or files the action did not write. Choose another image-branch or delete that branch.`
+        );
+      }
+    }
+    return fallBack(
+      `the branch ${target.branch} kept changing under other jobs (${MAX_PUBLISH_ATTEMPTS} attempts).`
+    );
+  } catch (err2) {
+    if (!hasHttpStatus(err2)) {
+      throw err2;
+    }
+    return fallBack(
+      `writing to the branch ${target.branch} failed (${err2.status}: ${err2.message}). The workflow needs "contents: write"; pull requests from forks get a read-only token.`
+    );
+  }
+};
+var buildImageFileName = ({ expires, pullNumber, id, key }) => {
+  const name2 = `${expires.replace(DATE_SEPARATORS, "")}-pr${pullNumber}-${id}-${key.slice(0, KEY_IN_FILE_NAME)}.png`;
+  if (!IMAGE_FILE_NAME.test(name2)) {
+    throw new Error(`Invalid image file name: ${name2}`);
+  }
+  return name2;
+};
+var tryPublish = async (octokit, target, file, now) => {
+  const tip = await readTip(octokit, target);
+  if (tip === null) {
+    const tree2 = await createTree(octokit, target, [file]);
+    const commit = await createCommit(octokit, target, tree2, []);
+    const isCreated = await isAccepted(
+      octokit.rest.git.createRef({
+        owner: target.owner,
+        repo: target.repo,
+        ref: `refs/${branchRef(target)}`,
+        sha: commit
+      })
+    );
+    return isCreated ? confirm(octokit, target, file) : PUBLISH_STEP.RETRY;
+  }
+  if (!isOurs(tip)) {
+    return PUBLISH_STEP.NOT_OURS;
+  }
+  if (tip.parentCount > 0) {
+    const isStale = now - tip.committedAt >= LOCK_TTL_MS;
+    if (!isStale) {
+      return PUBLISH_STEP.RETRY;
+    }
+    info2(`Taking over a lock on ${target.branch} left by a job that did not finish.`);
+  }
+  const kept = tip.entries.filter((entry) => entry.path !== file.path && !hasExpired(entry, now));
+  const tree = await createTree(octokit, target, [...kept, file]);
+  const lock = await createCommit(octokit, target, tree, [tip.sha]);
+  const replacement = await createCommit(octokit, target, tree, []);
+  const isLocked = await isAccepted(
+    octokit.rest.git.updateRef({
+      owner: target.owner,
+      repo: target.repo,
+      ref: branchRef(target),
+      sha: lock,
+      force: false
+    })
+  );
+  if (!isLocked) {
+    return PUBLISH_STEP.RETRY;
+  }
+  await octokit.rest.git.updateRef({
+    owner: target.owner,
+    repo: target.repo,
+    ref: branchRef(target),
+    sha: replacement,
+    force: true
+  });
+  return confirm(octokit, target, file);
+};
+var readTip = async (octokit, target) => {
+  const { owner, repo } = target;
+  const ref = await octokit.rest.git.getRef({ owner, repo, ref: branchRef(target) }).catch((err2) => {
+    if (hasHttpStatus(err2) && err2.status === HTTP_STATUS.NOT_FOUND) {
+      return null;
+    }
+    throw err2;
+  });
+  if (ref === null) {
+    return null;
+  }
+  const { data: commit } = await octokit.rest.git.getCommit({
+    owner,
+    repo,
+    commit_sha: ref.data.object.sha
+  });
+  const { data: tree } = await octokit.rest.git.getTree({ owner, repo, tree_sha: commit.tree.sha });
+  return {
+    sha: commit.sha,
+    message: commit.message,
+    parentCount: commit.parents.length,
+    committedAt: Date.parse(commit.committer.date),
+    isTruncated: tree.truncated,
+    entries: tree.tree.map((entry) => ({
+      path: entry.path,
+      mode: entry.mode,
+      type: entry.type,
+      sha: entry.sha
+    }))
+  };
+};
+var branchRef = ({ branch }) => `heads/${branch}`;
+var createTree = async (octokit, { owner, repo }, entries) => {
+  const { data } = await octokit.rest.git.createTree({
+    owner,
+    repo,
+    tree: entries.map((entry) => ({
+      path: entry.path,
+      mode: GIT_ENTRY.MODE,
+      type: GIT_ENTRY.TYPE,
+      sha: entry.sha
+    }))
+  });
+  return data.sha;
+};
+var createCommit = async (octokit, { owner, repo }, tree, parents) => {
+  const { data } = await octokit.rest.git.createCommit({
+    owner,
+    repo,
+    message: IMAGE_COMMIT_MESSAGE,
+    tree,
+    parents
+  });
+  return data.sha;
+};
+var isAccepted = async (request2) => {
+  try {
+    await request2;
+    return true;
+  } catch (err2) {
+    if (hasHttpStatus(err2) && err2.status === HTTP_STATUS.UNPROCESSABLE) {
+      return false;
+    }
+    throw err2;
+  }
+};
+var confirm = async (octokit, target, file) => {
+  const tip = await readTip(octokit, target);
+  const hasFile = tip?.entries.some((entry) => entry.path === file.path && entry.sha === file.sha);
+  return hasFile ? PUBLISH_STEP.DONE : PUBLISH_STEP.RETRY;
+};
+var isOurs = (tip) => tip.message.trim() === IMAGE_COMMIT_MESSAGE && tip.parentCount <= 1 && !tip.isTruncated && tip.entries.every(
+  (entry) => entry.type === GIT_ENTRY.TYPE && entry.mode === GIT_ENTRY.MODE && IMAGE_FILE_NAME.test(entry.path)
+);
+var hasExpired = ({ path: path6 }, now) => {
+  const match = IMAGE_FILE_NAME.exec(path6);
+  if (!match) {
+    return false;
+  }
+  const [, year, month, day, hour, minute, second] = match;
+  return Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`) <= now;
+};
+var buildImageUrl = ({ serverUrl, owner, repo, branch }, path6) => `${serverUrl}/${owner}/${repo}/raw/${branch}/${path6}`;
+var fallBack = (reason) => {
+  warning(
+    `The diagram is linked as a workflow artifact instead of shown in the comment: ${reason}`
+  );
+  return null;
+};
+var hasHttpStatus = (err2) => err2 instanceof Error && "status" in err2 && typeof err2.status === "number";
+
 // src/comment/const.ts
 var STATE = {
   OK: "ok",
@@ -115676,11 +115896,15 @@ var STATE = {
   ERROR: "error",
   CONFLICT: "conflict"
 };
+var IMAGE_KIND = {
+  EMBEDDED: "embedded",
+  LINK: "link"
+};
 var SIDE = {
   BASE: "base",
   PULL_REQUEST: "pull request"
 };
-var FORMAT = 10;
+var FORMAT = 11;
 var LEGACY_FORMAT = 1;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^[A-Za-z0-9._-]{1,64}$/;
@@ -115695,7 +115919,6 @@ var BODY_SLACK = 200;
 var RISK_SHARE = 0.6;
 var RISK_OVERHEAD = 30;
 var SHORT_SHA_LENGTH = 7;
-var DATE_LENGTH = 10;
 var MAX_ERROR_DETAIL = 4e3;
 var MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g;
 var AMPERSAND = /&/g;
@@ -116016,6 +116239,7 @@ var readInputs = () => {
     direction: readChoice("direction", DIRECTION, DIRECTION.VERTICAL),
     collapse: readChoice("collapse-columns", BOOLEAN_INPUT, BOOLEAN_INPUT.TRUE) === BOOLEAN_INPUT.TRUE,
     id,
+    imageBranch: getInput("image-branch") || INPUT_DEFAULT.IMAGE_BRANCH,
     token: getInput("github-token", { required: true })
   };
 };
@@ -116044,9 +116268,8 @@ var buildChangesBody = ({
   patterns,
   diff,
   risks,
-  imageUrl,
+  image,
   omittedReason,
-  expires,
   baseSha,
   headSha,
   runUrl,
@@ -116058,14 +116281,13 @@ var buildChangesBody = ({
   const head = [
     marker2,
     HEADING,
+    IMAGE_KIND,
     "",
     `${dialect} migrations ${patterns.map((p5) => `\`${escapeCode(p5)}\``).join(", ")}, base \`${baseSha.slice(0, SHORT_SHA_LENGTH)}\` \u2192 merge \`${headSha.slice(0, SHORT_SHA_LENGTH)}\`: ${countTablesWith(STATUS.ADDED)} table(s) added, ${countTablesWith(STATUS.REMOVED)} removed, ${countTablesWith(STATUS.CHANGED)} changed` + (others > 0 ? `, ${others} other object(s) changed.` : "."),
     ""
   ];
-  const image = [...describeImage(imageUrl, omittedReason, expires), ""];
-  const tail = [
-    `<sub>Made by er-diff-action in [this workflow run](${runUrl}). The image is a workflow artifact, visible to people who can read this repository.</sub>`
-  ];
+  const imageLines = [...describeImage(image, omittedReason), ""];
+  const tail = [`<sub>Made by er-diff-action in [this workflow run](${runUrl}).</sub>`];
   const changes = [
     ...tables.flatMap(
       (table) => table.notes.map((note) => `${escapeMarkdown(table.name)}: ${escapeMarkdown(note)}`)
@@ -116074,7 +116296,7 @@ var buildChangesBody = ({
     ...describeOthers(diff.others.removed, STATUS.REMOVED),
     ...describeOthers(diff.others.changed, STATUS.CHANGED)
   ];
-  const fixed = [...head, ...image, ...tail].join("\n").length + BODY_SLACK;
+  const fixed = [...head, ...imageLines, ...tail].join("\n").length + BODY_SLACK;
   const total = maxLength - fixed;
   const fittedRisks = risks.length > 0 ? fitList(
     risks.map((risk) => escapeMarkdown(risk.text)),
@@ -116091,7 +116313,7 @@ var buildChangesBody = ({
     "</details>",
     ""
   ] : [];
-  return `${[...head, ...riskLines, ...image, ...changeLines, ...tail].join("\n")}
+  return `${[...head, ...riskLines, ...imageLines, ...changeLines, ...tail].join("\n")}
 `;
 };
 var buildNoChangesBody = (marker2) => `${marker2}
@@ -116116,14 +116338,10 @@ The migrations of the ${side} (\`${sha.slice(0, SHORT_SHA_LENGTH)}\`) could not 
 Fix the migration and push again.
 `;
 };
-var describeImage = (imageUrl, omittedReason, expires) => {
-  if (imageUrl) {
+var describeImage = (image, omittedReason) => {
+  if (image) {
     return [
-      `**[ER diagram](${imageUrl})**: removed in red, added in green, changed columns in yellow. A relationship that now points at another table is drawn twice (old: dashed red, new: green); one that changed between the same two tables is one yellow line. What changed is written under the referencing table.`,
-      ...expires ? [
-        "",
-        `Image available until ${expires.slice(0, DATE_LENGTH)} (UTC). After that, push again or re-run the workflow to regenerate it.`
-      ] : []
+      image.kind === IMAGE_KIND.EMBEDDED ? `![ER diagram](${image.url})` : `**[ER diagram](${image.url})**`
     ];
   }
   return omittedReason ? [`The diagram was left out: ${escapeMarkdown(omittedReason)}`] : [];
@@ -121700,6 +121918,12 @@ var run2 = async (assets) => {
   }
   const inputs = readInputs();
   const { id } = inputs;
+  assertImageBranch(
+    inputs.imageBranch,
+    [context5.payload.repository?.default_branch, pr.base?.ref].filter(
+      (name2) => typeof name2 === "string"
+    )
+  );
   const cwd = process.env.GITHUB_WORKSPACE || process.cwd();
   const { owner, repo } = context5.repo;
   const repoUrl = `${context5.serverUrl}/${owner}/${repo}`;
@@ -121847,35 +122071,56 @@ var run2 = async (assets) => {
     if (width * height > inputs.maxPixels) {
       return omit2(`it would be ${width} \xD7 ${height} pixels (max-pixels: ${inputs.maxPixels}).`);
     }
+    const png = renderer.renderPng(svg);
+    const expires2 = buildExpiry(inputs.retentionDays);
+    const embeddedUrl = await publishImage(
+      octokit,
+      {
+        owner,
+        repo,
+        branch: inputs.imageBranch,
+        serverUrl: context5.serverUrl
+      },
+      {
+        png,
+        pullNumber: pr.number,
+        id,
+        key,
+        expires: expires2
+      }
+    );
+    const image2 = embeddedUrl ? { kind: IMAGE_KIND.EMBEDDED, url: embeddedUrl } : { kind: IMAGE_KIND.LINK, url: await uploadArtifact2(png) };
+    setOutput("image-url", image2.url);
+    return {
+      image: image2,
+      omittedReason: null,
+      expires: expires2
+    };
+  };
+  const uploadArtifact2 = async (png) => {
     const outDir = path4.join(process.env.RUNNER_TEMP || cwd, `er-diff-action-${id}`);
     await mkdir2(outDir, { recursive: true });
     const firstAttempt = 1;
     const attempt = Number(process.env.GITHUB_RUN_ATTEMPT || firstAttempt);
     const suffix = `${id === INPUT_DEFAULT.ID ? "" : `-${id}`}${attempt > firstAttempt ? `-attempt${attempt}` : ""}`;
     const file = path4.join(outDir, `er-diff${suffix}.png`);
-    await writeFile2(file, renderer.renderPng(svg));
-    const imageUrl2 = await uploadImage({
+    await writeFile2(file, png);
+    return uploadImage({
       path: file,
       retentionDays: inputs.retentionDays,
       rootDir: outDir,
       repoUrl,
       runId: context5.runId
     });
-    setOutput("image-url", imageUrl2);
-    return {
-      imageUrl: imageUrl2,
-      omittedReason: null,
-      expires: buildExpiry(inputs.retentionDays)
-    };
   };
-  const { imageUrl, omittedReason, expires } = await drawDiagram();
+  const { image, omittedReason, expires } = await drawDiagram();
   if (omittedReason) {
     info2(`The diagram was left out: ${omittedReason}`);
   }
   const marker2 = formatMarker({
     id,
     key,
-    state: imageUrl ? STATE.OK : STATE.OVERSIZE,
+    state: image ? STATE.OK : STATE.OVERSIZE,
     expires
   });
   const body3 = buildChangesBody({
@@ -121884,9 +122129,8 @@ var run2 = async (assets) => {
     patterns: inputs.include,
     diff,
     risks,
-    imageUrl,
+    image,
     omittedReason,
-    expires,
     baseSha,
     headSha,
     runUrl
@@ -121895,7 +122139,7 @@ var run2 = async (assets) => {
   await writeComment(octokit, where2, existing, body3);
 };
 var omit2 = (omittedReason) => ({
-  imageUrl: null,
+  image: null,
   omittedReason,
   expires: null
 });
