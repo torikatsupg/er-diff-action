@@ -26,11 +26,8 @@ export const buildKeySignature = (table: Table, column: Column, names: NameRules
 
 /** A foreign key by its columns and the table it points at: `FK(a,b)→stores`. */
 export const toForeignKeyMeaning = (fk: ForeignKey, names: NameRules) =>
-  `${KEY_KIND.FOREIGN_KEY}(${toColumnSet(fk.columns, names)})→${names.toKey(fk.refTable)}`
+  `${KEY_KIND.FOREIGN_KEY}(${fk.columns.map(names.toKey).sort().join(',')})→${names.toKey(fk.refTable)}`
 
 /** An index by its kind and columns: `UQ*(email)`. */
 export const toIndexMeaning = (kind: string, index: Index, names: NameRules) =>
-  `${kind}${index.partial ? PARTIAL_MARK : ''}(${toColumnSet(index.columns ?? [], names)})`
-
-const toColumnSet = (columns: readonly string[], names: NameRules) =>
-  columns.map(names.toKey).sort().join(',')
+  `${kind}${index.partial ? PARTIAL_MARK : ''}(${(index.columns ?? []).map(names.toKey).sort().join(',')})`

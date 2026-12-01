@@ -244,6 +244,23 @@ describe('buildDot', () => {
       expect(findKeyCell(row('store_id'))).toBe('+FK1 +IX2')
     })
 
+    it('shows one of two keys with the same meaning as removed when the other stays', async () => {
+      const row = await drawColumns(
+        `CREATE TABLE u (id INTEGER PRIMARY KEY);
+         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT UNIQUE,
+           FOREIGN KEY (d) REFERENCES u);
+         CREATE UNIQUE INDEX c_e ON c (e);`,
+        `CREATE TABLE u (id INTEGER PRIMARY KEY);
+         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT UNIQUE);`,
+        'c',
+      )
+
+      expect(row('d')).toContain(COLORS.changed.fill)
+      expect(findKeyCell(row('d'))).toBe('FK -FK2')
+      expect(row('e')).toContain(COLORS.changed.fill)
+      expect(findKeyCell(row('e'))).toBe('UQ -UQ2')
+    })
+
     it('shows a primary key that was added or dropped on the column', async () => {
       const added = await drawColumns(
         'CREATE TABLE t (id INT, s INT);',

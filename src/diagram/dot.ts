@@ -358,19 +358,25 @@ const drawRow = (
  * through with its old label, an added one is green.
  */
 const drawKeyChanges = (marksBefore: readonly KeyMark[], marksAfter: readonly KeyMark[]) => {
-  const isIn = (marks: readonly KeyMark[], mark: KeyMark) =>
-    marks.some((other) => other.meaning === mark.meaning)
+  // Each old mark keeps at most one new mark of the same meaning, in order, so a
+  // key that was there twice and is now there once shows the lost one.
+  const keptByAfterIndex = marksBefore.reduce((kept, mark) => {
+    const index = marksAfter.findIndex((other, i) => other.meaning === mark.meaning && !kept.has(i))
+
+    return index < 0 ? kept : new Map(kept).set(index, mark)
+  }, new Map<number, KeyMark>())
+  const keptBefore = new Set(keptByAfterIndex.values())
   // Within a kind: kept, then removed, then added, so a replaced key reads old → new.
   const shown = [
-    ...marksAfter
-      .filter((mark) => isIn(marksBefore, mark))
-      .map((mark) => ({ mark, status: undefined })),
+    ...marksAfter.flatMap((mark, i) =>
+      keptByAfterIndex.has(i) ? [{ mark, status: undefined }] : [],
+    ),
     ...marksBefore
-      .filter((mark) => !isIn(marksAfter, mark))
+      .filter((mark) => !keptBefore.has(mark))
       .map((mark) => ({ mark, status: STATUS.REMOVED })),
-    ...marksAfter
-      .filter((mark) => !isIn(marksBefore, mark))
-      .map((mark) => ({ mark, status: STATUS.ADDED })),
+    ...marksAfter.flatMap((mark, i) =>
+      keptByAfterIndex.has(i) ? [] : [{ mark, status: STATUS.ADDED }],
+    ),
   ].toSorted((a, b) => KEY_ORDER.indexOf(a.mark.kind) - KEY_ORDER.indexOf(b.mark.kind))
 
   return shown
