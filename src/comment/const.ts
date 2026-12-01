@@ -1,3 +1,10 @@
+/** What the comment shows where the diagram goes. */
+export const STORED_DIAGRAM = {
+  STORED: 'stored',
+  FAILED: 'failed',
+  OMITTED: 'omitted',
+} as const
+
 export const IMAGE_FAILURE = {
   NO_PERMISSION: 'no-permission',
   ERROR: 'error',
@@ -47,7 +54,6 @@ export const RISK_SHARE = 0.6
 /** Room for the heading and spacing of the risk list. */
 export const RISK_OVERHEAD = 30
 
-export const SHORT_SHA_LENGTH = 7
 export const MAX_ERROR_DETAIL = 4000
 
 export const MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g

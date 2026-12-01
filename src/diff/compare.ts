@@ -2,7 +2,7 @@ import { loadSchema } from '../schema/load.ts'
 import { MigrationError } from '../schema/migrationError.ts'
 import { filterEffectiveRenames, findRenames } from '../schema/renames.ts'
 import type { Dialect, MigrationFile } from '../schema/type.ts'
-import { SIDE } from './const.ts'
+import { COMPARISON, SIDE } from './const.ts'
 import { applyRenames, diffSchemas } from './diff.ts'
 import { findRisks } from './risk.ts'
 import type { MigrationSides, Side } from './type.ts'
@@ -11,30 +11,33 @@ import type { MigrationSides, Side } from './type.ts'
  * Applies each side's migrations, matches renamed tables, and diffs the two schemas.
  * A migration that fails to apply is returned with its side, so the caller can report it.
  */
-export const compareMigrations = async ({ base, head }: MigrationSides, dialect: Dialect) => {
-  const original = await loadSide(SIDE.BASE, base, dialect)
-  if ('error' in original) {
-    return { failure: original }
+export const compareMigrations = async (sides: MigrationSides, dialect: Dialect) => {
+  const base = await loadSide(SIDE.BASE, sides.base, dialect)
+  if (base.kind === COMPARISON.FAILED) {
+    return base
   }
-  const after = await loadSide(SIDE.PULL_REQUEST, head, dialect)
-  if ('error' in after) {
-    return { failure: after }
+
+  const head = await loadSide(SIDE.PULL_REQUEST, sides.head, dialect)
+  if (head.kind === COMPARISON.FAILED) {
+    return head
   }
+
   // Table renames are taken from ALTER TABLE ... RENAME TO in the migrations
   // the pull request adds or changes; anything else is compared by name.
-  const touched = head.filter(
-    (file) => !base.some((old) => old.name === file.name && old.sql === file.sql),
+  const touched = sides.head.filter(
+    (file) => !sides.base.some((old) => old.name === file.name && old.sql === file.sql),
   )
   const renames = filterEffectiveRenames(
-    await findRenames(head, new Set(touched.map((file) => file.name)), dialect),
-    original,
-    after,
+    await findRenames(sides.head, new Set(touched.map((file) => file.name)), dialect),
+    base.schema,
+    head.schema,
   )
-  const before = applyRenames(original, renames)
+  const before = applyRenames(base.schema, renames)
+  const after = head.schema
   const diff = diffSchemas(before, after)
 
   return {
-    failure: null,
+    kind: COMPARISON.COMPARED,
     before,
     after,
     diff,
@@ -44,12 +47,19 @@ export const compareMigrations = async ({ base, head }: MigrationSides, dialect:
 
 const loadSide = async (side: Side, files: readonly MigrationFile[], dialect: Dialect) => {
   try {
-    return await loadSchema(dialect, files)
+    return {
+      kind: COMPARISON.LOADED,
+      schema: await loadSchema(dialect, files),
+    }
   } catch (err) {
     if (!(err instanceof MigrationError)) {
       throw err
     }
 
-    return { side, error: err }
+    return {
+      kind: COMPARISON.FAILED,
+      side,
+      error: err,
+    }
   }
 }

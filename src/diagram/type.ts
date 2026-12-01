@@ -1,7 +1,7 @@
 import type { ColumnDiff, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
-import type { Column, ForeignKey, Schema, Table } from '../schema/type.ts'
+import type { Column, Dialect, ForeignKey, Schema, Table } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { SCOPE } from './const.ts'
+import type { DIAGRAM, SCOPE } from './const.ts'
 
 export type Scope = ValueOf<typeof SCOPE>
 
@@ -21,13 +21,33 @@ export type PlanOptions = {
   collapse: boolean
 }
 
-/** Why the diagram is left out of the comment. */
-type Omission = { omittedReason: string }
+/** What the title of a pull request's diagram names. */
+export type TitleSource = {
+  pullNumber: number
+  mergeSha: string
+  inputs: { dialect: Dialect }
+}
 
-export type DiagramPlan = { dot: string } | Omission
+/** Why the diagram is left out of the comment. */
+type Omission = {
+  kind: typeof DIAGRAM.OMITTED
+  reason: string
+}
+
+export type DiagramPlan =
+  | {
+      kind: typeof DIAGRAM.PLANNED
+      dot: string
+    }
+  | Omission
 
 /** The PNG, or why there is none. */
-export type DiagramResult = (PngSize & { png: Uint8Array }) | Omission
+export type DiagramResult =
+  | (PngSize & {
+      kind: typeof DIAGRAM.RENDERED
+      png: Uint8Array
+    })
+  | Omission
 
 export type RendererAssets = {
   wasmPath: string

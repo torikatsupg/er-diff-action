@@ -10,6 +10,13 @@ export const SIDE = {
   PULL_REQUEST: 'pull request',
 } as const
 
+/** How applying and comparing the migrations of both sides ended. */
+export const COMPARISON = {
+  LOADED: 'loaded',
+  COMPARED: 'compared',
+  FAILED: 'failed',
+} as const
+
 export const CARDINALITY = {
   ONE: 'one',
   ZERO_OR_ONE: 'zeroOrOne',

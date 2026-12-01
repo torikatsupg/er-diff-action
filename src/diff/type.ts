@@ -9,7 +9,7 @@ import type {
   Table,
 } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { CARDINALITY, RISK_KIND, SIDE, STATUS } from './const.ts'
+import type { CARDINALITY, COMPARISON, RISK_KIND, SIDE, STATUS } from './const.ts'
 
 export type Status = ValueOf<typeof STATUS>
 
@@ -114,11 +114,13 @@ export type MigrationSides = {
 }
 
 export type MigrationFailure = {
+  kind: typeof COMPARISON.FAILED
   side: Side
   error: MigrationError
 }
 
 export type Comparison = {
+  kind: typeof COMPARISON.COMPARED
   /** The base schema with the table renames of the pull request applied. */
   before: Schema
   after: Schema

@@ -1,13 +1,16 @@
 // Draws the diff of two local migration directories, for development:
 //   pnpm run render-local [--dialect sqlite|postgres] [--scope related|all] <before-dir> <after-dir> <out-dir>
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
-import { SCOPE } from '../src/diagram/const.ts'
-import { planDiagram, renderDiagram } from '../src/diagram/diagram.ts'
+import { DIAGRAM, SCOPE } from '../src/diagram/const.ts'
+import { renderDiagram } from '../src/diagram/diagram.ts'
+import { buildDot } from '../src/diagram/dot.ts'
+import { selectTables } from '../src/diagram/select.ts'
 import { compareMigrations } from '../src/diff/compare.ts'
+import { COMPARISON } from '../src/diff/const.ts'
 import { orderFiles } from '../src/git/order.ts'
 import { pickChoice } from '../src/github/inputs.ts'
 import { DIALECT } from '../src/schema/const.ts'
@@ -25,6 +28,7 @@ if (!beforeDir || !afterDir || !outDir) {
     'Usage: pnpm run render-local [--dialect <dialect>] [--scope <scope>] <before-dir> <after-dir> <out-dir>',
   )
 }
+
 const dialect = pickChoice('dialect', DIALECT, values.dialect)
 const scope = pickChoice('scope', SCOPE, values.scope)
 const root = path.resolve(import.meta.dirname, '..')
@@ -47,51 +51,61 @@ const comparison = await compareMigrations(
   },
   dialect,
 )
-if (comparison.failure) {
-  throw comparison.failure.error
+if (comparison.kind === COMPARISON.FAILED) {
+  throw comparison.error
 }
-const { diff, risks } = comparison
-// max-tables keeps the comment readable; locally every selected table is drawn.
-const plan = planDiagram(
-  comparison,
-  {
-    scope,
-    maxTables: Number.POSITIVE_INFINITY,
-    collapse: true,
-  },
-  `${dialect}: ${path.basename(beforeDir)} → ${path.basename(afterDir)}`,
-)
-await mkdir(outDir, { recursive: true })
-if ('dot' in plan) {
-  await writeFile(path.join(outDir, 'er-diff.dot'), plan.dot)
-}
-const drawing = await renderDiagram(plan, {
-  wasmPath: path.join(
-    path.dirname(createRequire(import.meta.url).resolve('@resvg/resvg-wasm')),
-    'index_bg.wasm',
-  ),
-  fontPaths: [
-    path.join(root, 'fonts/LiberationSans-Regular.ttf'),
-    path.join(root, 'fonts/LiberationSans-Bold.ttf'),
-  ],
+
+const { before, after, diff, risks } = comparison
+// Unlike the action, draw even with no table to show or more tables than max-tables.
+const dot = buildDot({
+  before,
+  after,
+  diff,
+  selected: selectTables(before, after, diff, scope),
+  title: `${dialect}: ${path.basename(beforeDir)} → ${path.basename(afterDir)}`,
+  collapse: true,
 })
-if ('omittedReason' in drawing) {
-  console.info('The diagram was left out:', drawing.omittedReason)
+await mkdir(outDir, { recursive: true })
+await writeFile(path.join(outDir, 'er-diff.dot'), dot)
+const pngPath = path.join(outDir, 'er-diff.png')
+const rendered = await renderDiagram(
+  {
+    kind: DIAGRAM.PLANNED,
+    dot,
+  },
+  {
+    wasmPath: path.join(
+      path.dirname(createRequire(import.meta.url).resolve('@resvg/resvg-wasm')),
+      'index_bg.wasm',
+    ),
+    fontPaths: [
+      path.join(root, 'fonts/LiberationSans-Regular.ttf'),
+      path.join(root, 'fonts/LiberationSans-Bold.ttf'),
+    ],
+  },
+)
+if (rendered.kind === DIAGRAM.OMITTED) {
+  // An earlier run's PNG would look like this run's result.
+  await rm(pngPath, { force: true })
+  console.info(`No PNG: ${rendered.reason}`)
 } else {
   console.info('size', {
-    width: drawing.width,
-    height: drawing.height,
+    width: rendered.width,
+    height: rendered.height,
   })
-  await writeFile(path.join(outDir, 'er-diff.png'), drawing.png)
+  await writeFile(pngPath, rendered.png)
 }
+
 for (const table of diff.tables.values()) {
   console.info(`${table.name} [${table.status}]: ${table.notes.join(' | ')}`)
 }
+
 for (const [kind, objects] of Object.entries(diff.others)) {
   for (const object of objects) {
     console.info(`other ${kind}: ${object.kind} ${object.name}`)
   }
 }
+
 for (const risk of risks) {
   console.info('RISK', risk.text)
 }

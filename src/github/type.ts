@@ -1,5 +1,5 @@
 import type * as github from '@actions/github'
-import type { ImageFailureReason, Marker } from '../comment/type.ts'
+import type { Marker } from '../comment/type.ts'
 import type { Scope } from '../diagram/type.ts'
 import type { Dialect } from '../schema/type.ts'
 
@@ -50,16 +50,6 @@ export type PullRequest = CommentTarget &
     octokit: Octokit
   }
 
-export type ImageToPublish = {
-  png: Uint8Array
-  pullNumber: number
-  id: string
-  runId: number
-  runAttempt: number
-  /** When the image may be removed (ISO 8601, UTC, to the second). */
-  expires: string
-}
-
 export type ImageRefName = {
   expiresAt: number
   pullNumber: number
@@ -67,7 +57,3 @@ export type ImageRefName = {
   runId: number
   runAttempt: number
 }
-
-export type PublishResult =
-  | { url: string; failure: null }
-  | { url: null; failure: ImageFailureReason }

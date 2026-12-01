@@ -1,5 +1,6 @@
 import * as core from '@actions/core'
 import { buildChangesBody, buildErrorBody, buildNoChangesBody } from '../comment/body.ts'
+import { STORED_DIAGRAM } from '../comment/const.ts'
 import { formatMarker } from '../comment/marker.ts'
 import type { StoredDiagram } from '../comment/type.ts'
 import { SIDE } from '../diff/const.ts'
@@ -58,6 +59,7 @@ export const publishNoChanges = async (
     })
     await postComment(pr, comment, buildNoChangesBody(marker))
   }
+
   await core.summary
     .addHeading('ER diagram of schema changes', 3)
     .addRaw('No schema changes.')
@@ -73,18 +75,10 @@ export const publishChanges = async (
 ) => {
   core.setOutput(OUTPUT.CHANGED, 'true')
   core.setOutput(OUTPUT.RISKY_CHANGES, String(risks.length))
-  if ('image' in diagram) {
-    core.setOutput(OUTPUT.IMAGE_URL, diagram.image.url)
-  }
-  if ('omittedReason' in diagram) {
-    core.info(`The diagram was left out: ${diagram.omittedReason}`)
-  }
   const marker = formatMarker({
     id: pr.inputs.id,
-    // A comment without its image has no key, so the next run draws it again.
-    key: 'imageFailure' in diagram ? null : migrations.key,
     hasChanges: true,
-    expires: 'image' in diagram ? diagram.expires : null,
+    ...publishDiagram(diagram, migrations.key),
   })
   const body = buildChangesBody({
     marker,
@@ -99,6 +93,26 @@ export const publishChanges = async (
   })
   await core.summary.addRaw(body.replace(marker, '')).write()
   await postComment(pr, comment, body)
+}
+
+/** Sets the image-url output or logs why there is no diagram, and returns the marker's key and expiry. */
+const publishDiagram = (diagram: StoredDiagram, key: string) => {
+  switch (diagram.kind) {
+    case STORED_DIAGRAM.STORED:
+      core.setOutput(OUTPUT.IMAGE_URL, diagram.image.url)
+
+      return {
+        key,
+        expires: diagram.expires,
+      }
+    case STORED_DIAGRAM.FAILED:
+      // A comment without its image has no key, so the next run draws it again.
+      return { key: null }
+    case STORED_DIAGRAM.OMITTED:
+      core.info(`The diagram was left out: ${diagram.reason}`)
+
+      return { key }
+  }
 }
 
 const postComment = async (pr: PullRequest, comment: OwnComment | null, body: string) => {

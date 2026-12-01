@@ -10,10 +10,12 @@ export const readPullRequest = () => {
       `er-diff-action runs on ${PULL_REQUEST_EVENT} events (got ${context.eventName}).`,
     )
   }
+
   const payload = context.payload.pull_request
   if (!payload) {
     throw new Error('The event has no pull_request payload.')
   }
+
   const inputs = readInputs()
   const { owner, repo } = context.repo
 

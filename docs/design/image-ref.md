@@ -25,7 +25,7 @@ The ref points to a parentless commit that holds exactly one PNG. The file name 
 
 ## 3. Write steps and cleanup
 
-`publishImage` in `src/github/imageRef.ts` writes in this order.
+`storeDiagram` in `src/github/imageRef.ts` writes in this order.
 
 1. Create a blob, a tree, and a parentless commit, then create the ref with `createRef`.
 2. List the refs under `refs/er-diff-action/` with `listMatchingRefs`, and delete each ref that meets either condition below. When deleting, ignore 404 and 422, because another job deleted the ref first.
@@ -46,7 +46,7 @@ If listing or deleting fails with an HTTP error, log a warning, stop the cleanup
 
 ## 5. When writing is not possible
 
-When the image cannot be stored, `publishImage` logs the detailed reason with `core.warning`. It returns the reason (`IMAGE_FAILURE` in `src/comment/const.ts`) in place of a URL. The comment is then written without a diagram, and the job still succeeds.
+When the image cannot be stored, `storeDiagram` logs the detailed reason with `core.warning`. It returns the reason (`IMAGE_FAILURE` in `src/comment/const.ts`) in place of the image. The comment is then written without a diagram, and the job still succeeds.
 
 | Reason | When it applies |
 | --- | --- |
@@ -71,7 +71,7 @@ Dependency directions follow §2 of DESIGN-0001 (`typescript-port.md`).
 
 - Writing and cleaning up images lives in `src/github/imageRef.ts`. Only `src/github` touches the GitHub API.
 - `src/comment/body.ts` receives only the image URL and size, or the reason it could not be written. How the image is stored stays inside `src/github/imageRef.ts`.
-- `src/run.ts` passes the result of `publishImage` to the comment.
+- `src/run.ts` passes the result of `storeDiagram` (`StoredDiagram` in `src/comment/type.ts`) to `src/github/publish.ts`, which writes the comment.
 
 ## 8. Out of scope
 

@@ -1,14 +1,15 @@
 import * as core from '@actions/core'
-import { FORMAT, SHORT_SHA_LENGTH } from './comment/const.ts'
-import { buildExpiry, isUpToDate } from './comment/marker.ts'
-import { planDiagram, renderDiagram } from './diagram/diagram.ts'
-import type { DiagramResult, RendererAssets } from './diagram/type.ts'
+import { FORMAT } from './comment/const.ts'
+import { isUpToDate } from './comment/marker.ts'
+import { buildDiagramTitle, planDiagram, renderDiagram } from './diagram/diagram.ts'
+import type { RendererAssets } from './diagram/type.ts'
 import { compareMigrations } from './diff/compare.ts'
-import { buildFingerprint, listFiles, readFiles, selectFiles } from './git/files.ts'
+import { COMPARISON } from './diff/const.ts'
+import { buildFingerprint, listFiles, readMigrations, selectFiles } from './git/files.ts'
 import { listParents } from './git/git.ts'
 import type { Migrations } from './git/type.ts'
 import { findComment } from './github/comment.ts'
-import { publishImage } from './github/imageRef.ts'
+import { storeDiagram } from './github/imageRef.ts'
 import {
   publishChanges,
   publishFailure,
@@ -28,20 +29,21 @@ export const run = async (assets: RendererAssets) => {
     return publishSkipped(comment)
   }
 
-  const sides = await readMigrations(pr, migrations)
+  const sides = await readMigrations(pr.workspace, migrations)
   const comparison = await compareMigrations(sides, pr.inputs.dialect)
-  if (comparison.failure) {
-    await publishFailure(pr, comment, migrations, comparison.failure)
-    throw comparison.failure.error
+  if (comparison.kind === COMPARISON.FAILED) {
+    await publishFailure(pr, comment, migrations, comparison)
+    throw comparison.error
   }
+
   if (!comparison.diff.hasChanges) {
     return publishNoChanges(pr, comment, migrations)
   }
 
-  const plan = planDiagram(comparison, pr.inputs, buildTitle(pr, migrations))
-  const drawing = await renderDiagram(plan, assets)
-  const diagram = await storeDiagram(pr, drawing)
-  await publishChanges(pr, comment, migrations, comparison, diagram)
+  const plan = planDiagram(comparison, pr.inputs, buildDiagramTitle(pr, migrations.baseSha))
+  const rendered = await renderDiagram(plan, assets)
+  const stored = await storeDiagram(pr, rendered)
+  await publishChanges(pr, comment, migrations, comparison, stored)
 }
 
 const listMigrations = async ({ workspace, mergeSha, inputs }: PullRequest) => {
@@ -52,6 +54,7 @@ const listMigrations = async ({ workspace, mergeSha, inputs }: PullRequest) => {
       `Could not read the parents of ${mergeSha}. Use actions/checkout with fetch-depth: 2.`,
     )
   }
+
   // GitHub does not run pull_request workflows while the pull request has conflicts,
   // so the merge commit it checks out always has two parents.
   const mergeParentCount = 2
@@ -60,6 +63,7 @@ const listMigrations = async ({ workspace, mergeSha, inputs }: PullRequest) => {
       `${mergeSha} is not the merge commit of the pull request. Check out the commit of the pull_request event, as actions/checkout does by default.`,
     )
   }
+
   const base = selectFiles(await listFiles(workspace, baseSha), inputs)
   const head = selectFiles(await listFiles(workspace, mergeSha), inputs)
   core.info(`Base ${baseSha}: ${base.length} migration file(s). Merge ${mergeSha}: ${head.length}.`)
@@ -76,40 +80,4 @@ const listMigrations = async ({ workspace, mergeSha, inputs }: PullRequest) => {
       head,
     }),
   } satisfies Migrations
-}
-
-/** Reads the SQL only after the up-to-date check, which needs just the list of files. */
-const readMigrations = async ({ workspace }: PullRequest, { base, head }: Migrations) => ({
-  base: await readFiles(workspace, base),
-  head: await readFiles(workspace, head),
-})
-
-const buildTitle = ({ pullNumber, mergeSha, inputs }: PullRequest, { baseSha }: Migrations) =>
-  `PR #${pullNumber}: base ${baseSha.slice(0, SHORT_SHA_LENGTH)} → merge ${mergeSha.slice(0, SHORT_SHA_LENGTH)} (${inputs.dialect})`
-
-const storeDiagram = async (pr: PullRequest, drawing: DiagramResult) => {
-  if ('omittedReason' in drawing) {
-    return drawing
-  }
-  const expires = buildExpiry(pr.inputs.retentionDays)
-  const { url, failure } = await publishImage(pr.octokit, pr, {
-    png: drawing.png,
-    pullNumber: pr.pullNumber,
-    id: pr.inputs.id,
-    runId: pr.runId,
-    runAttempt: pr.runAttempt,
-    expires,
-  })
-  if (url === null) {
-    return { imageFailure: failure }
-  }
-
-  return {
-    image: {
-      url,
-      width: drawing.width,
-      height: drawing.height,
-    },
-    expires,
-  }
 }

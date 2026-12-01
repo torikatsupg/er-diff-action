@@ -36,6 +36,7 @@ export const findComment = async (
     if (found) {
       return found
     }
+
     if (data.length < COMMENT_PAGE_SIZE) {
       return null
     }
@@ -72,6 +73,7 @@ export const writeComment = async (
     if (!isForbidden(err)) {
       throw err
     }
+
     core.warning(
       'Could not write the pull request comment (403). Pull requests from forks get a read-only token; ' +
         'the result is in the job summary instead.',

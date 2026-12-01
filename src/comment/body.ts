@@ -1,5 +1,6 @@
 import { STATUS } from '../diff/const.ts'
 import type { OtherObject } from '../schema/type.ts'
+import { SHORT_SHA_LENGTH } from '../utils/const.ts'
 import { escapeHtml } from '../utils/escapeHtml.ts'
 import {
   BACKTICK,
@@ -14,7 +15,7 @@ import {
   NOT_FOUND,
   RISK_OVERHEAD,
   RISK_SHARE,
-  SHORT_SHA_LENGTH,
+  STORED_DIAGRAM,
 } from './const.ts'
 import type {
   ChangesBodyInput,
@@ -107,14 +108,14 @@ export const buildErrorBody = ({ marker, side, sha, file, error }: ErrorBodyInpu
 }
 
 const describeDiagram = (diagram: StoredDiagram) => {
-  if ('image' in diagram) {
-    return embedImage(diagram.image)
+  switch (diagram.kind) {
+    case STORED_DIAGRAM.STORED:
+      return embedImage(diagram.image)
+    case STORED_DIAGRAM.FAILED:
+      return describeImageFailure(diagram.failure)
+    case STORED_DIAGRAM.OMITTED:
+      return `The diagram was left out: ${escapeMarkdown(diagram.reason)}`
   }
-  if ('imageFailure' in diagram) {
-    return describeImageFailure(diagram.imageFailure)
-  }
-
-  return `The diagram was left out: ${escapeMarkdown(diagram.omittedReason)}`
 }
 
 const embedImage = ({ url, width, height }: DiagramImage) => {
