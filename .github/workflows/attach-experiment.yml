@@ -1,0 +1,22 @@
+name: attach-experiment
+on:
+  pull_request:
+permissions:
+  pull-requests: write
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: gh version
+        run: gh --version
+      - name: install gh 2.106.0
+        run: |
+          curl -sL https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_linux_amd64.tar.gz | tar xz
+          echo "$PWD/gh_2.106.0_linux_amd64/bin" >> "$GITHUB_PATH"
+      - name: comment with attach
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh --version
+          gh pr comment ${{ github.event.number }} --attach './dummy.png#dummy diagram' --body "attach experiment via GITHUB_TOKEN" 2>&1 | tee out.txt
