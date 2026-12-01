@@ -38126,10 +38126,11 @@ var diffRelations = (before, after, names) => {
     }
     return !o5.name && !n3.name && joinColumns(o5) === joinColumns(n3);
   });
+  const isAloneToTable = (fk, list) => list.every((other) => other === fk || !names.isSame(other.refTable, fk.refTable));
   const alone = pairForeignKeys(
     same.removed,
     same.added,
-    (o5, n3) => names.isSame(o5.refTable, n3.refTable) && isAloneToTable(o5, same.removed, names) && isAloneToTable(n3, same.added, names)
+    (o5, n3) => names.isSame(o5.refTable, n3.refTable) && isAloneToTable(o5, same.removed) && isAloneToTable(n3, same.added)
   );
   const { removed, added } = alone;
   const changed = [...same.pairs, ...alone.pairs].map(
@@ -38177,7 +38178,6 @@ var describeLine = (table, fk, names) => {
   const line = [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join("|");
   return `${names.toKey(line)}#${names.toKey(`${fk.columns.join(",")}>${fk.refColumns.join(",")}`)}`;
 };
-var isAloneToTable = (fk, list, names) => list.every((other) => other === fk || !names.isSame(other.refTable, fk.refTable));
 var describeRelationChanges = (before, old, after, now, names) => {
   const list = (columns) => columns.join(", ");
   const areColumnsChanged = names.toKey(list(old.columns)) !== names.toKey(list(now.columns));
