@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { FORMAT, STATE } from './const.ts'
 import { buildExpiry, formatMarker, isUpToDate, parseMarker } from './marker.ts'
 import type { Marker } from './type.ts'
 
@@ -7,22 +6,20 @@ const KEY = 'a'.repeat(64)
 const OTHER_KEY = 'b'.repeat(64)
 
 describe('formatMarker and parseMarker', () => {
-  it('round-trips id, key, state and expiry', () => {
+  it('round-trips key, changes and expiry', () => {
     const marker = formatMarker({
       id: 'default',
       key: KEY,
-      state: STATE.OK,
+      hasChanges: true,
       expires: '2026-01-08T00:00:00Z',
     })
 
     expect(marker).toBe(
-      `<!-- er-diff-action id=default format=${FORMAT} key=${KEY} state=ok expires=2026-01-08T00:00:00Z -->`,
+      `<!-- er-diff-action id=default key=${KEY} changed=true expires=2026-01-08T00:00:00Z -->`,
     )
     expect(parseMarker(`${marker}\n### body`, 'default')).toEqual({
-      id: 'default',
-      format: FORMAT,
       key: KEY,
-      state: STATE.OK,
+      hasChanges: true,
       expires: '2026-01-08T00:00:00Z',
     })
     expect(
@@ -30,15 +27,13 @@ describe('formatMarker and parseMarker', () => {
         formatMarker({
           id: 'x',
           key: null,
-          state: STATE.CONFLICT,
+          hasChanges: false,
         }),
         'x',
       ),
     ).toEqual({
-      id: 'x',
-      format: FORMAT,
       key: null,
-      state: STATE.CONFLICT,
+      hasChanges: false,
       expires: null,
     })
   })
@@ -48,12 +43,12 @@ describe('formatMarker and parseMarker', () => {
       formatMarker({
         id: 'pg',
         key: KEY,
-        state: STATE.OK,
+        hasChanges: true,
       }),
       formatMarker({
         id: 'default',
         key: OTHER_KEY,
-        state: STATE.NO_CHANGE,
+        hasChanges: false,
       }),
     ].join('\n')
 
@@ -64,27 +59,18 @@ describe('formatMarker and parseMarker', () => {
 
   it('finds markers of earlier versions, so their comment is updated in place', () => {
     const v1 = `<!-- er-diff-action id=default base-tree=${'c'.repeat(40)} head-tree=none -->`
-    const v2 = `<!-- er-diff-action id=default format=2 base-tree=${'c'.repeat(40)} head-tree=none expires=2026-12-08T10:41:05Z -->`
+    const v11 = `<!-- er-diff-action id=default format=11 key=${KEY} state=ok expires=2026-12-08T10:41:05Z -->`
 
-    expect(parseMarker(v1, 'default')?.format).toBe(1)
-    expect(parseMarker(v2, 'default')?.format).toBe(2)
-    // An older format is never up to date, so the run draws again.
-    expect(isUpToDate(parseMarker(v2, 'default'), KEY)).toBe(false)
+    expect(parseMarker(v1, 'default')).not.toBeNull()
+    expect(parseMarker(v11, 'default')).not.toBeNull()
   })
 
   it('ignores malformed markers', () => {
     expect(
-      parseMarker('<!-- er-diff-action id=default format=3 key=xyz state=ok -->', 'default'),
+      parseMarker('<!-- er-diff-action id=default key=xyz changed=true -->', 'default'),
     ).toBeNull()
     expect(parseMarker('', 'default')).toBeNull()
     expect(parseMarker(null, 'default')).toBeNull()
-  })
-
-  it('treats an unknown state as ok', () => {
-    expect(
-      parseMarker(`<!-- er-diff-action id=default format=${FORMAT} state=weird -->`, 'default')
-        ?.state,
-    ).toBe(STATE.OK)
   })
 
   it('refuses values that would break out of the comment', () => {
@@ -92,28 +78,21 @@ describe('formatMarker and parseMarker', () => {
       formatMarker({
         id: 'x -->',
         key: KEY,
-        state: STATE.OK,
+        hasChanges: true,
       }),
     ).toThrow()
     expect(() =>
       formatMarker({
         id: 'x',
         key: 'HEAD',
-        state: STATE.OK,
+        hasChanges: true,
       }),
     ).toThrow()
     expect(() =>
       formatMarker({
         id: 'x',
         key: KEY,
-        state: 'bad' as typeof STATE.OK,
-      }),
-    ).toThrow()
-    expect(() =>
-      formatMarker({
-        id: 'x',
-        key: KEY,
-        state: STATE.OK,
+        hasChanges: true,
         expires: 'soon -->',
       }),
     ).toThrow()
@@ -123,66 +102,26 @@ describe('formatMarker and parseMarker', () => {
 describe('isUpToDate', () => {
   const now = new Date('2026-01-05T00:00:00Z')
   const previous = {
-    id: 'default',
-    format: FORMAT,
     key: KEY,
-    state: STATE.OK,
+    hasChanges: true,
     expires: '2026-01-08T00:00:00Z',
   } satisfies Marker
 
-  it('is true for the same key and format with an unexpired image', () => {
+  it('is true for the same key with an unexpired image', () => {
     expect(isUpToDate(previous, KEY, now)).toBe(true)
   })
 
-  it('is true for a final state that has no image', () => {
-    expect(
-      isUpToDate(
-        {
-          ...previous,
-          state: STATE.NO_CHANGE,
-          expires: null,
-        },
-        KEY,
-        now,
-      ),
-    ).toBe(true)
-    expect(
-      isUpToDate(
-        {
-          ...previous,
-          state: STATE.OVERSIZE,
-          expires: null,
-        },
-        KEY,
-        now,
-      ),
-    ).toBe(true)
+  it('is true for the same key without an image', () => {
+    expect(isUpToDate({ ...previous, expires: null }, KEY, now)).toBe(true)
   })
 
-  it('is false when the inputs, the format or the image changed', () => {
+  it('is false when the inputs changed or the image expired', () => {
     expect(isUpToDate(previous, OTHER_KEY, now)).toBe(false)
     expect(isUpToDate({ ...previous, expires: '2026-01-04T00:00:00Z' }, KEY, now)).toBe(false)
-    expect(isUpToDate({ ...previous, format: FORMAT - 1 }, KEY, now)).toBe(false)
-    expect(isUpToDate(null, KEY, now)).toBe(false)
   })
 
-  it('is false after an error or a conflict, so the next run retries', () => {
-    expect(isUpToDate({ ...previous, state: STATE.ERROR }, KEY, now)).toBe(false)
-    expect(isUpToDate({ ...previous, state: STATE.CONFLICT }, KEY, now)).toBe(false)
-  })
-
-  it('image-ref/AC-17 is false after an image that could not be stored, so the next run retries', () => {
-    expect(
-      isUpToDate(
-        {
-          ...previous,
-          state: STATE.NO_IMAGE,
-          expires: null,
-        },
-        KEY,
-        now,
-      ),
-    ).toBe(false)
+  it('image-ref/AC-17 is false for a comment written without a key, so the next run draws again', () => {
+    expect(isUpToDate({ ...previous, key: null, expires: null }, KEY, now)).toBe(false)
   })
 })
 

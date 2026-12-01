@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IMAGE_FAILURE } from '../comment/const.ts'
+import { always } from '../utils/function.ts'
 import { publishImage } from './imageRef.ts'
 import type { Octokit } from './type.ts'
 
@@ -71,7 +72,7 @@ const createFakeRepo = (refNames: readonly string[] = []) => {
 describe('publishImage', () => {
   beforeEach(() => {
     // core.warning prints a workflow command to stdout.
-    vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    vi.spyOn(process.stdout, 'write').mockImplementation(always(true))
   })
 
   afterEach(() => {

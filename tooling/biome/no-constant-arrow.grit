@@ -1,0 +1,17 @@
+language js
+
+pattern constant() {
+  or {
+    JsStringLiteralExpression(),
+    JsNumberLiteralExpression(),
+    JsBooleanLiteralExpression(),
+    JsNullLiteralExpression(),
+    JsUnaryExpression(argument=JsNumberLiteralExpression()),
+    `$name` where { $name <: r"[A-Z][A-Z0-9_]*" }
+  }
+}
+
+`() => $body` as $arrow where {
+  $body <: constant(),
+  register_diagnostic(span=$arrow, message="定数を返すだけの関数を書かない。src/utils/function.ts の always(...) を使う（docs/coding-standards.md）")
+}

@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { RISK_KIND, STATUS } from '../diff/const.ts'
 import type { Risk, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
 import { DIALECT, OTHER_KIND } from '../schema/const.ts'
-import { buildChangesBody, buildConflictBody, buildErrorBody, buildNoChangesBody } from './body.ts'
-import { IMAGE_FAILURE, SIDE, STATE } from './const.ts'
+import { buildChangesBody, buildErrorBody, buildNoChangesBody } from './body.ts'
+import { IMAGE_FAILURE, SIDE } from './const.ts'
 import { formatMarker, parseMarker } from './marker.ts'
 
 const KEY = 'a'.repeat(64)
 const marker = formatMarker({
   id: 'default',
   key: KEY,
-  state: STATE.OK,
+  hasChanges: true,
   expires: '2026-12-08T10:00:00Z',
 })
 const SHAS = {
@@ -265,10 +265,6 @@ describe('buildChangesBody', () => {
 describe('the other bodies', () => {
   it('says there are no schema changes', () => {
     expect(buildNoChangesBody(marker)).toMatch(/No schema changes\./)
-  })
-
-  it('asks to resolve conflicts', () => {
-    expect(buildConflictBody(marker)).toMatch(/Resolve conflicts to see the schema diff\./)
   })
 
   it('names the side and file of a failed migration and escapes the error', () => {

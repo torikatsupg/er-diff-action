@@ -53,7 +53,7 @@ When the image cannot be stored, `publishImage` logs the detailed reason with `c
 | `NO_PERMISSION` | The GitHub API returned 403 or 404. A read-only token on a PR from a fork, or a token without `contents: write` |
 | `ERROR` | The GitHub API returned any other HTTP error |
 
-The marker state is `STATE.NO_IMAGE`. `isUpToDate` treats this state as out of date, so after you fix the permission and re-run, the diagram is redrawn even when the migrations are the same.
+The marker is then written without `key`. `isUpToDate` never matches a marker without a key, so after you fix the permission and re-run, the diagram is redrawn even when the migrations are the same.
 
 An exception that is not an HTTP error is a bug in the code, so it is rethrown and fails the job.
 

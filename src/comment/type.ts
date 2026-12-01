@@ -1,9 +1,7 @@
 import type { Risk, SchemaDiff } from '../diff/type.ts'
 import type { Dialect } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { IMAGE_FAILURE, SIDE, STATE } from './const.ts'
-
-export type State = ValueOf<typeof STATE>
+import type { IMAGE_FAILURE, SIDE } from './const.ts'
 
 export type Side = ValueOf<typeof SIDE>
 
@@ -17,10 +15,9 @@ export type DiagramImage = {
 }
 
 export type Marker = {
-  id: string
-  format: number
+  /** The fingerprint of what the comment shows; null when the next run must draw it again. */
   key: string | null
-  state: State
+  hasChanges: boolean
   /** When the linked image expires (ISO 8601, UTC). */
   expires: string | null
 }
@@ -28,7 +25,7 @@ export type Marker = {
 export type MarkerInput = {
   id: string
   key: string | null
-  state: State
+  hasChanges: boolean
   expires?: string | null
 }
 

@@ -37027,14 +37027,6 @@ var writeComment = async (octokit, { owner, repo, issueNumber }, existing, body2
 var isForbidden = (err2) => typeof err2 === "object" && err2 !== null && "status" in err2 && err2.status === HTTP_STATUS.FORBIDDEN;
 
 // src/comment/const.ts
-var STATE = {
-  OK: "ok",
-  NO_CHANGE: "nochange",
-  OVERSIZE: "oversize",
-  NO_IMAGE: "noimage",
-  ERROR: "error",
-  CONFLICT: "conflict"
-};
 var IMAGE_FAILURE = {
   NO_PERMISSION: "no-permission",
   ERROR: "error"
@@ -37047,8 +37039,7 @@ var SIDE = {
   BASE: "base",
   PULL_REQUEST: "pull request"
 };
-var FORMAT = 11;
-var LEGACY_FORMAT = 1;
+var FORMAT = 12;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -37528,11 +37519,6 @@ ${HEADING}
 
 No schema changes.
 `;
-var buildConflictBody = (marker) => `${marker}
-${HEADING}
-
-Resolve conflicts to see the schema diff.
-`;
 var buildErrorBody = ({ marker, side, sha, file, error: error2 }) => {
   const detail = error2.length > MAX_ERROR_DETAIL ? `${error2.slice(0, MAX_ERROR_DETAIL)}...` : error2;
   return `${marker}
@@ -37584,24 +37570,20 @@ var escapeMarkdown = (text) => escapeHtml(text.replace(MARKDOWN_SPECIAL_CHAR, "\
 var escapeCode = (text) => text.replace(BACKTICK, "'").replace(LINE_BREAKS, " ");
 
 // src/comment/marker.ts
-var formatMarker = ({ id, key, state, expires = null }) => {
+var formatMarker = ({ id, key, hasChanges, expires = null }) => {
   if (!MARKER_ID.test(id)) {
     throw new Error(`Invalid marker id: ${id}`);
   }
   if (key != null && !MARKER_KEY.test(key)) {
     throw new Error("Invalid key in marker");
   }
-  if (!isState(state)) {
-    throw new Error(`Invalid state in marker: ${state}`);
-  }
   if (expires != null && !MARKER_DATE.test(expires)) {
     throw new Error("Invalid expiry in marker");
   }
   const fields = [
     `id=${id}`,
-    `format=${FORMAT}`,
     ...key ? [`key=${key}`] : [],
-    `state=${state}`,
+    `changed=${hasChanges}`,
     ...expires ? [`expires=${expires}`] : []
   ];
   return `<!-- ${MARKER_PREFIX} ${fields.join(" ")} -->`;
@@ -37620,10 +37602,6 @@ var parseMarker = (body2, id) => {
     if (fields.id !== id) {
       continue;
     }
-    const format = fields.format === void 0 ? LEGACY_FORMAT : Number(fields.format);
-    if (!Number.isInteger(format)) {
-      continue;
-    }
     if (fields.key !== void 0 && !MARKER_KEY.test(fields.key)) {
       continue;
     }
@@ -37631,26 +37609,15 @@ var parseMarker = (body2, id) => {
       continue;
     }
     return {
-      id,
-      format,
       key: fields.key ?? null,
-      state: isState(fields.state) ? fields.state : STATE.OK,
+      hasChanges: fields.changed === String(true),
       expires: fields.expires ?? null
     };
   }
   return null;
 };
-var isUpToDate = (previous, key, now = /* @__PURE__ */ new Date()) => {
-  if (previous == null || previous.format !== FORMAT || previous.key !== key) {
-    return false;
-  }
-  if (previous.state === STATE.ERROR || previous.state === STATE.CONFLICT || previous.state === STATE.NO_IMAGE) {
-    return false;
-  }
-  return previous.expires == null || Date.parse(previous.expires) > now.getTime();
-};
+var isUpToDate = (previous, key, now = /* @__PURE__ */ new Date()) => previous.key === key && (previous.expires == null || Date.parse(previous.expires) > now.getTime());
 var buildExpiry = (retentionDays, now = /* @__PURE__ */ new Date()) => new Date(now.getTime() + retentionDays * MILLISECONDS_PER_DAY).toISOString().replace(MILLISECONDS, "Z");
-var isState = (value) => Object.values(STATE).some((state) => state === value);
 
 // src/schema/name.ts
 var isCaseSensitive = false;
@@ -42222,7 +42189,6 @@ var readFiles = (cwd, files) => files.reduce(
   Promise.resolve([])
 );
 var buildFingerprint = (parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-var isSameFileList = (a3, b4) => a3.length === b4.length && a3.every((file, i2) => file.path === b4[i2]?.path && file.sha === b4[i2]?.sha);
 
 // src/schema/migrationError.ts
 var MigrationError = class extends Error {
@@ -42953,33 +42919,20 @@ var run2 = async (assets) => {
     repo,
     issueNumber: pr.number
   };
-  const existing = await findComment(octokit, where, (body3) => parseMarker(body3, id) !== null);
   setOutput("skipped", "false");
   setOutput("changed", "false");
   const headSha = context3.sha;
   const parents = await listParents(cwd, headSha);
-  const nonMergeParentCount = 1;
-  const hasConflict = typeof pr.mergeable === "boolean" && !pr.mergeable;
-  if (hasConflict || parents.length === nonMergeParentCount) {
-    warning("The pull request has conflicts, so there is no merge commit to compare.");
-    await writeComment(
-      octokit,
-      where,
-      existing,
-      buildConflictBody(
-        formatMarker({
-          id,
-          key: null,
-          state: STATE.CONFLICT
-        })
-      )
-    );
-    return;
-  }
   const [baseSha] = parents;
   if (baseSha === void 0) {
     throw new Error(
       `Could not read the parents of ${headSha}. Use actions/checkout with fetch-depth: 2.`
+    );
+  }
+  const mergeParentCount = 2;
+  if (parents.length !== mergeParentCount) {
+    throw new Error(
+      `${headSha} is not the merge commit of the pull request. Check out the commit of the pull_request event, as actions/checkout does by default.`
     );
   }
   const pickFiles = async (sha) => selectFiles(await listFiles(cwd, sha), inputs);
@@ -42995,33 +42948,13 @@ var run2 = async (assets) => {
     base: baseFiles,
     head: headFiles
   });
-  if (existing && isUpToDate(parseMarker(existing.body, id), key)) {
+  const existing = await findComment(octokit, where, (body3) => parseMarker(body3, id) !== null);
+  const previous = parseMarker(existing?.body, id);
+  if (existing && previous && isUpToDate(previous, key)) {
     info2("The comment already shows these migrations; nothing to do.");
     setOutput("skipped", "true");
-    setOutput("changed", String(!(existing.body ?? "").includes("No schema changes.")));
+    setOutput("changed", String(previous.hasChanges));
     setOutput("comment-url", existing.html_url);
-    return;
-  }
-  const reportNoChanges = async () => {
-    info2("No schema changes.");
-    if (existing) {
-      await writeComment(
-        octokit,
-        where,
-        existing,
-        buildNoChangesBody(
-          formatMarker({
-            id,
-            key,
-            state: STATE.NO_CHANGE
-          })
-        )
-      );
-    }
-    await summary.addHeading("ER diagram of schema changes", 3).addRaw("No schema changes.").write();
-  };
-  if (isSameFileList(baseFiles, headFiles)) {
-    await reportNoChanges();
     return;
   }
   const loadSide = async (side, sha, files) => {
@@ -43034,8 +42967,8 @@ var run2 = async (assets) => {
       const body3 = buildErrorBody({
         marker: formatMarker({
           id,
-          key,
-          state: STATE.ERROR
+          key: null,
+          hasChanges: false
         }),
         side,
         sha,
@@ -43064,7 +42997,22 @@ var run2 = async (assets) => {
   const before = applyRenames(original, renames);
   const diff = diffSchemas(before, after);
   if (!diff.hasChanges) {
-    await reportNoChanges();
+    info2("No schema changes.");
+    if (existing) {
+      await writeComment(
+        octokit,
+        where,
+        existing,
+        buildNoChangesBody(
+          formatMarker({
+            id,
+            key,
+            hasChanges: false
+          })
+        )
+      );
+    }
+    await summary.addHeading("ER diagram of schema changes", 3).addRaw("No schema changes.").write();
     return;
   }
   setOutput("changed", "true");
@@ -43135,8 +43083,8 @@ var run2 = async (assets) => {
   }
   const marker = formatMarker({
     id,
-    key,
-    state: image ? STATE.OK : imageFailure ? STATE.NO_IMAGE : STATE.OVERSIZE,
+    key: imageFailure ? null : key,
+    hasChanges: true,
     expires
   });
   const body2 = buildChangesBody({

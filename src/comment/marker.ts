@@ -1,6 +1,4 @@
 import {
-  FORMAT,
-  LEGACY_FORMAT,
   MARKER_COMMENT,
   MARKER_DATE,
   MARKER_ID,
@@ -8,32 +6,27 @@ import {
   MARKER_PREFIX,
   MILLISECONDS,
   MILLISECONDS_PER_DAY,
-  STATE,
 } from './const.ts'
-import type { Marker, MarkerInput, State } from './type.ts'
+import type { Marker, MarkerInput } from './type.ts'
 
 /**
  * The hidden marker that identifies this action's comment on a pull request
  * and records what it was made from.
  */
-export const formatMarker = ({ id, key, state, expires = null }: MarkerInput) => {
+export const formatMarker = ({ id, key, hasChanges, expires = null }: MarkerInput) => {
   if (!MARKER_ID.test(id)) {
     throw new Error(`Invalid marker id: ${id}`)
   }
   if (key != null && !MARKER_KEY.test(key)) {
     throw new Error('Invalid key in marker')
   }
-  if (!isState(state)) {
-    throw new Error(`Invalid state in marker: ${state}`)
-  }
   if (expires != null && !MARKER_DATE.test(expires)) {
     throw new Error('Invalid expiry in marker')
   }
   const fields = [
     `id=${id}`,
-    `format=${FORMAT}`,
     ...(key ? [`key=${key}`] : []),
-    `state=${state}`,
+    `changed=${hasChanges}`,
     ...(expires ? [`expires=${expires}`] : []),
   ]
 
@@ -42,8 +35,7 @@ export const formatMarker = ({ id, key, state, expires = null }: MarkerInput) =>
 
 /**
  * Reads the marker with the given id from a comment body. Markers written by
- * earlier versions are found too (format 1 or 2), so their comment is updated
- * in place.
+ * earlier versions are found too, so their comment is updated in place.
  */
 export const parseMarker = (body: string | null | undefined, id: string): Marker | null => {
   if (!body) {
@@ -63,10 +55,6 @@ export const parseMarker = (body: string | null | undefined, id: string): Marker
     if (fields.id !== id) {
       continue
     }
-    const format = fields.format === undefined ? LEGACY_FORMAT : Number(fields.format)
-    if (!Number.isInteger(format)) {
-      continue
-    }
     if (fields.key !== undefined && !MARKER_KEY.test(fields.key)) {
       continue
     }
@@ -75,10 +63,8 @@ export const parseMarker = (body: string | null | undefined, id: string): Marker
     }
 
     return {
-      id,
-      format,
       key: fields.key ?? null,
-      state: isState(fields.state) ? fields.state : STATE.OK,
+      hasChanges: fields.changed === String(true),
       expires: fields.expires ?? null,
     }
   }
@@ -87,30 +73,14 @@ export const parseMarker = (body: string | null | undefined, id: string): Marker
 }
 
 /**
- * Whether the existing comment already shows the result for these inputs, so
- * the run can stop without drawing: same key and format, a final state, and
- * an image that has not expired.
+ * Whether the existing comment already shows the result for this key, so the
+ * run can stop without drawing: the image, if any, must not have expired.
  */
-export const isUpToDate = (previous: Marker | null, key: string, now = new Date()) => {
-  if (previous == null || previous.format !== FORMAT || previous.key !== key) {
-    return false
-  }
-  if (
-    previous.state === STATE.ERROR ||
-    previous.state === STATE.CONFLICT ||
-    previous.state === STATE.NO_IMAGE
-  ) {
-    return false
-  }
-
-  return previous.expires == null || Date.parse(previous.expires) > now.getTime()
-}
+export const isUpToDate = (previous: Marker, key: string, now = new Date()) =>
+  previous.key === key && (previous.expires == null || Date.parse(previous.expires) > now.getTime())
 
 /** The time an image stored now expires, to the second. */
 export const buildExpiry = (retentionDays: number, now = new Date()) =>
   new Date(now.getTime() + retentionDays * MILLISECONDS_PER_DAY)
     .toISOString()
     .replace(MILLISECONDS, 'Z')
-
-const isState = (value: unknown): value is State =>
-  Object.values(STATE).some((state) => state === value)

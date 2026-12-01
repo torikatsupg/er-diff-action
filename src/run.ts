@@ -3,13 +3,8 @@ import * as github from '@actions/github'
 import { findComment, writeComment } from './action/comment.ts'
 import { publishImage } from './action/imageRef.ts'
 import { readInputs } from './action/inputs.ts'
-import {
-  buildChangesBody,
-  buildConflictBody,
-  buildErrorBody,
-  buildNoChangesBody,
-} from './comment/body.ts'
-import { FORMAT, SHORT_SHA_LENGTH, SIDE, STATE } from './comment/const.ts'
+import { buildChangesBody, buildErrorBody, buildNoChangesBody } from './comment/body.ts'
+import { FORMAT, SHORT_SHA_LENGTH, SIDE } from './comment/const.ts'
 import { buildExpiry, formatMarker, isUpToDate, parseMarker } from './comment/marker.ts'
 import type { Side } from './comment/type.ts'
 import { MAX_PIXELS } from './diagram/const.ts'
@@ -19,7 +14,7 @@ import { selectTables } from './diagram/select.ts'
 import type { RendererAssets } from './diagram/type.ts'
 import { applyRenames, diffSchemas } from './diff/diff.ts'
 import { findRisks } from './diff/risk.ts'
-import { buildFingerprint, isSameFileList, listFiles, readFiles, selectFiles } from './git/files.ts'
+import { buildFingerprint, listFiles, readFiles, selectFiles } from './git/files.ts'
 import { listParents } from './git/git.ts'
 import type { FileEntry } from './git/type.ts'
 import { loadSchema } from './schema/load.ts'
@@ -49,36 +44,23 @@ export const run = async (assets: RendererAssets) => {
     repo,
     issueNumber: pr.number,
   }
-  const existing = await findComment(octokit, where, (body) => parseMarker(body, id) !== null)
   core.setOutput('skipped', 'false')
   core.setOutput('changed', 'false')
 
   const headSha = context.sha
   const parents = await listParents(cwd, headSha)
-  // The merge commit of a pull request has two parents; one means GitHub could not merge.
-  const nonMergeParentCount = 1
-  const hasConflict = typeof pr.mergeable === 'boolean' && !pr.mergeable
-  if (hasConflict || parents.length === nonMergeParentCount) {
-    core.warning('The pull request has conflicts, so there is no merge commit to compare.')
-    await writeComment(
-      octokit,
-      where,
-      existing,
-      buildConflictBody(
-        formatMarker({
-          id,
-          key: null,
-          state: STATE.CONFLICT,
-        }),
-      ),
-    )
-
-    return
-  }
   const [baseSha] = parents
   if (baseSha === undefined) {
     throw new Error(
       `Could not read the parents of ${headSha}. Use actions/checkout with fetch-depth: 2.`,
+    )
+  }
+  // GitHub does not run pull_request workflows while the pull request has conflicts,
+  // so the merge commit it checks out always has two parents.
+  const mergeParentCount = 2
+  if (parents.length !== mergeParentCount) {
+    throw new Error(
+      `${headSha} is not the merge commit of the pull request. Check out the commit of the pull_request event, as actions/checkout does by default.`,
     )
   }
 
@@ -96,38 +78,13 @@ export const run = async (assets: RendererAssets) => {
     head: headFiles,
   })
 
-  if (existing && isUpToDate(parseMarker(existing.body, id), key)) {
+  const existing = await findComment(octokit, where, (body) => parseMarker(body, id) !== null)
+  const previous = parseMarker(existing?.body, id)
+  if (existing && previous && isUpToDate(previous, key)) {
     core.info('The comment already shows these migrations; nothing to do.')
     core.setOutput('skipped', 'true')
-    core.setOutput('changed', String(!(existing.body ?? '').includes('No schema changes.')))
+    core.setOutput('changed', String(previous.hasChanges))
     core.setOutput('comment-url', existing.html_url)
-
-    return
-  }
-
-  const reportNoChanges = async () => {
-    core.info('No schema changes.')
-    if (existing) {
-      await writeComment(
-        octokit,
-        where,
-        existing,
-        buildNoChangesBody(
-          formatMarker({
-            id,
-            key,
-            state: STATE.NO_CHANGE,
-          }),
-        ),
-      )
-    }
-    await core.summary
-      .addHeading('ER diagram of schema changes', 3)
-      .addRaw('No schema changes.')
-      .write()
-  }
-  if (isSameFileList(baseFiles, headFiles)) {
-    await reportNoChanges()
 
     return
   }
@@ -142,8 +99,8 @@ export const run = async (assets: RendererAssets) => {
       const body = buildErrorBody({
         marker: formatMarker({
           id,
-          key,
-          state: STATE.ERROR,
+          key: null,
+          hasChanges: false,
         }),
         side,
         sha,
@@ -174,7 +131,25 @@ export const run = async (assets: RendererAssets) => {
   const before = applyRenames(original, renames)
   const diff = diffSchemas(before, after)
   if (!diff.hasChanges) {
-    await reportNoChanges()
+    core.info('No schema changes.')
+    if (existing) {
+      await writeComment(
+        octokit,
+        where,
+        existing,
+        buildNoChangesBody(
+          formatMarker({
+            id,
+            key,
+            hasChanges: false,
+          }),
+        ),
+      )
+    }
+    await core.summary
+      .addHeading('ER diagram of schema changes', 3)
+      .addRaw('No schema changes.')
+      .write()
 
     return
   }
@@ -250,8 +225,8 @@ export const run = async (assets: RendererAssets) => {
 
   const marker = formatMarker({
     id,
-    key,
-    state: image ? STATE.OK : imageFailure ? STATE.NO_IMAGE : STATE.OVERSIZE,
+    key: imageFailure ? null : key,
+    hasChanges: true,
     expires,
   })
   const body = buildChangesBody({
