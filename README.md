@@ -57,6 +57,12 @@ The diagram uses crow's foot notation and has no legend.
   The row shows each change as `old → new`, e.g. `INTEGER → TEXT` or `— → FK`.
 - A relationship that now points at **another table** is drawn twice: the old
   line dashed red and the new line green.
+- A foreign key that **moved** to a parent that leads back to the old one is
+  drawn as the new green line only, with the old parent named under the
+  columns: `+ FK1 → stores (moved from organizations)`. It moved when it is the
+  only foreign key the table lost and the only one it gained, the new key holds
+  all the old key's columns, and the new parent's own foreign key takes those
+  columns on to the old parent (so every row still reaches the old parent).
 - A relationship that still connects **the same two tables** but changed in any
   way (its columns, the referenced columns, ON DELETE / ON UPDATE, or the
   cardinality at either end) is **one yellow line**. Column type changes do not
@@ -270,7 +276,8 @@ put into the diagram or the comment.
   table; then a change is one yellow line. Of the rest, a foreign key that is
   the only one on each side pointing at its table is also one yellow line, so a
   key that gained or lost columns stays one line even when the name changed
-  with them. Otherwise it is a constraint removed and one added. Indexes are
+  with them. Then a key that moved to a parent leading back to the old one is
+  one green line. Otherwise it is a constraint removed and one added. Indexes are
   compared by what they do (method, keys, order, collation, INCLUDE, WHERE),
   not by name.
 - PostgreSQL: migrations run in PGlite (PostgreSQL compiled to WebAssembly) with

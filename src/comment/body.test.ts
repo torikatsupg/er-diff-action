@@ -34,6 +34,7 @@ const tableDiff = (name: string, status: Status, notes: string[]) =>
         removed: [],
         added: [],
         changed: [],
+        moved: [],
       },
       indexes: { removed: [], added: [] },
       notes,

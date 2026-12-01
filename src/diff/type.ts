@@ -65,6 +65,8 @@ export type TableDiff = {
     removed: ForeignKey[]
     added: ForeignKey[]
     changed: RelationChange[]
+    /** A foreign key that left its parent for one that leads back to it (drawn as the new line only). */
+    moved: ForeignKeyPair[]
   }
   indexes: {
     removed: Index[]
@@ -93,7 +95,7 @@ export type Risk = {
   text: string
 }
 
-/** A foreign key of the base paired with the one of the head that is the same constraint. */
+/** A foreign key of the base paired with the one of the head that is the same constraint, or that it moved to. */
 export type ForeignKeyPair = {
   before: ForeignKey
   after: ForeignKey

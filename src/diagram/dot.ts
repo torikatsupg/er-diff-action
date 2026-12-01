@@ -214,7 +214,9 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
         status: STATUS.CHANGED,
       }
     }
-    const isAdded = child.diff?.relations.added.includes(fk)
+    const isAdded =
+      child.diff?.relations.added.includes(fk) ||
+      child.diff?.relations.moved.some((move) => move.after === fk)
 
     return {
       child,
@@ -228,7 +230,8 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
 /**
  * One line, or null when the table it points at is not drawn. A relationship that
  * changed is a coloured line: dashed red (old) and green (new) when it points at
- * another table, one yellow line when it still connects the same two tables.
+ * another table, one yellow line when it still connects the same two tables. A key
+ * that moved to a parent leading back to the old one is only the green line.
  */
 const drawEdge = (
   { child, schema, table, fk, status }: EdgePlan,
@@ -357,6 +360,15 @@ const drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }: TableNod
     const change = diff?.relations.changed.find((relation) => relation.after === fk)
     if (change) {
       return [drawFooterRow(`${name}: ${change.what.join('; ')}`, STATUS.CHANGED)]
+    }
+    const move = diff?.relations.moved.find((relation) => relation.after === fk)
+    if (move) {
+      return [
+        drawFooterRow(
+          [`${name} (moved from ${move.before.refTable})`, ...listActions(fk)].join(' '),
+          STATUS.ADDED,
+        ),
+      ]
     }
     const hasActions = listActions(fk).length > 0
     if (diff?.relations.added.includes(fk)) {
