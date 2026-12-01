@@ -50,26 +50,35 @@ test('re-pointing a foreign key: old line removed, new line added; the column is
   assert.deepEqual(rels(books.relations.removed), ['imprint_id->publishers']);
   assert.deepEqual(rels(books.relations.added), ['imprint_id->imprints']);
   assert.equal(books.columns.size, 0);
+  assert.deepEqual(books.relations.changed, []);
   assert.ok(books.notes.includes('foreign key (imprint_id): now references imprints'));
 });
 
-test('a cardinality change replaces the line', async () => {
+const changes = (td) => td.relations.changed.map((c) => `${c.after.columns.join(',')}->${c.after.refTable}: ${c.what.join('; ')}`);
+
+test('a cardinality change between the same tables is one changed relationship', async () => {
   const after = await schema(BASE.replace('imprint_id INTEGER REFERENCES', 'imprint_id INTEGER NOT NULL REFERENCES'));
   const books = diffSchemas(await schema(BASE), after).tables.get('books');
-  assert.deepEqual(rels(books.relations.removed), ['imprint_id->publishers']);
-  assert.deepEqual(rels(books.relations.added), ['imprint_id->publishers']);
-  assert.ok(books.notes.some((n) => n.includes('zero or more to zero or one → zero or more to exactly one')));
+  assert.deepEqual(books.relations.removed, []);
+  assert.deepEqual(books.relations.added, []);
+  assert.deepEqual(changes(books), ['imprint_id->publishers: publishers end: zero or one → exactly one']);
 });
 
-test('an ON DELETE / ON UPDATE change replaces the line', async () => {
-  const after = await schema(BASE.replace('REFERENCES authors (id)', 'REFERENCES authors (id) ON DELETE CASCADE'));
+test('an ON DELETE / ON UPDATE change is one changed relationship', async () => {
+  const after = await schema(BASE.replace('REFERENCES authors (id)', 'REFERENCES authors (id) ON DELETE CASCADE ON UPDATE RESTRICT'));
   const books = diffSchemas(await schema(BASE), after).tables.get('books');
-  assert.deepEqual(rels(books.relations.removed), ['author_id->authors']);
-  assert.deepEqual(rels(books.relations.added), ['author_id->authors']);
-  assert.ok(books.notes.includes('foreign key (author_id): ON DELETE NO ACTION → CASCADE'));
+  assert.deepEqual(changes(books), ['author_id->authors: ON DELETE NO ACTION → CASCADE; ON UPDATE NO ACTION → RESTRICT']);
+  assert.ok(books.notes.includes('foreign key (author_id) → authors: ON DELETE NO ACTION → CASCADE; ON UPDATE NO ACTION → RESTRICT'));
 });
 
-test('when only the referencing columns change, the line stays and the columns show the change', async () => {
+test('a change of the referenced columns is one changed relationship', async () => {
+  const sql = (ref) => `CREATE TABLE a (id INTEGER PRIMARY KEY, code TEXT UNIQUE); CREATE TABLE b (id INTEGER PRIMARY KEY, a_ref INT REFERENCES a (${ref}));`;
+  const b = diffSchemas(await schema(sql('id')), await schema(sql('code'))).tables.get('b');
+  assert.deepEqual(changes(b), ['a_ref->a: a(id) → a(code)']);
+  assert.equal(b.columns.size, 0);
+});
+
+test('when the referencing columns change, the relationship is one changed line and the columns are yellow', async () => {
   const before = await schema(`
     CREATE TABLE copies (branch INT, no INT, PRIMARY KEY (branch, no));
     CREATE TABLE loans (id INTEGER PRIMARY KEY, branch INT NOT NULL REFERENCES copies (branch), no INT NOT NULL);`);
@@ -77,15 +86,20 @@ test('when only the referencing columns change, the line stays and the columns s
     CREATE TABLE copies (branch INT, no INT, PRIMARY KEY (branch, no));
     CREATE TABLE loans (id INTEGER PRIMARY KEY, branch INT NOT NULL, no INT NOT NULL, FOREIGN KEY (branch, no) REFERENCES copies (branch, no));`);
   const loans = diffSchemas(before, after).tables.get('loans');
-  assert.deepEqual(loans.relations, { removed: [], added: [] });
+  assert.deepEqual(changes(loans), ['branch,no->copies: (branch) → (branch, no)']);
   assert.deepEqual(loans.columns.get('no'), { status: 'changed', changed: { keys: true } });
   assert.deepEqual(loans.columns.get('branch'), { status: 'changed', changed: { keys: true } }, 'FK(branch) → FK(branch,no)');
-  assert.ok(loans.notes.includes('foreign key to copies now uses (branch, no) instead of (branch)'));
 });
 
-test('unchanged relationships are in neither list', async () => {
+test('two foreign keys to the same table pair up by columns', async () => {
+  const sql = (x) => `CREATE TABLE u (id INTEGER PRIMARY KEY); CREATE TABLE p (id INTEGER PRIMARY KEY, created_by INT REFERENCES u, updated_by INT REFERENCES u ${x});`;
+  const p = diffSchemas(await schema(sql('')), await schema(sql('ON DELETE SET NULL'))).tables.get('p');
+  assert.deepEqual(changes(p), ['updated_by->u: ON DELETE NO ACTION → SET NULL']);
+});
+
+test('unchanged relationships are in no list', async () => {
   const books = diffSchemas(await schema(BASE), await schema(BASE, 'ALTER TABLE books ADD COLUMN x INT;')).tables.get('books');
-  assert.deepEqual(books.relations, { removed: [], added: [] });
+  assert.deepEqual(books.relations, { removed: [], added: [], changed: [] });
 });
 
 test('indexes and unique constraints added and removed', async () => {

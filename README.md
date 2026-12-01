@@ -30,16 +30,19 @@ The diagram uses crow's foot notation and has no legend.
   (`FK1`, `FK2`) so the columns that belong together share a number.
 - `?` after a type means the column allows NULL. Defaults are shown after the type.
 - Referential actions other than `NO ACTION` are listed under the columns
-  (`FK1 → members ON DELETE CASCADE`).
+  (`FK1 → members ON DELETE CASCADE`); a changed one is yellow and shows
+  `old → new`.
 - **Red**: removed tables, columns and indexes. **Green**: added ones. A removed
   or added table has its header in the same color.
 - **Yellow**: columns whose type, NULL, default or keys (PK, FK, UQ) changed.
   The row shows each change as `old → new`, e.g. `INTEGER → TEXT` or `— → FK`.
-- Lines are never yellow. When a relationship's target table, the cardinality
-  at either end, or its ON DELETE / ON UPDATE changes, the old line is drawn
-  dashed red and the new line green, each with a white label. When only the
-  columns it uses change (for example, it becomes a composite foreign key),
-  it stays one line and the change shows on the yellow column rows.
+- A relationship that now points at **another table** is drawn twice: the old
+  line dashed red and the new line green, each with a white label.
+- A relationship that still connects **the same two tables** but changed in any
+  way (its columns, the referenced columns, ON DELETE / ON UPDATE, or the
+  cardinality at either end) is **one yellow line**. Its label says what changed
+  as `old → new`. Column type changes do not affect lines; they show on the
+  yellow column rows.
 - Everything that did not change is drawn in muted gray.
 - Tables with many columns show only changed and key columns, with a count of
   the rest (`+12 unchanged columns`), unless `collapse-columns: false`.

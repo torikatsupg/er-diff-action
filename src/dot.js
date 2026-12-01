@@ -160,10 +160,13 @@ export function buildDot({ before, after, diff, selected, title, edgeStyle = 'or
   for (const n of nodes.values()) {
     const removed = n.td?.relations.removed ?? [];
     const added = n.td?.relations.added ?? [];
+    const modified = n.td?.relations.changed ?? [];
     for (const fk of removed) changed.push(edge(nodes, before, n, n.b, fk, 'removed', ortho));
     for (const fk of n.a?.foreignKeys ?? []) {
-      const status = added.includes(fk) ? 'added' : undefined;
-      (status ? changed : unchanged).push(edge(nodes, after, n, n.a, fk, status, ortho));
+      const change = modified.find((c) => c.after === fk);
+      if (change) changed.push(edge(nodes, after, n, n.a, fk, 'changed', ortho, change.what));
+      else if (added.includes(fk)) changed.push(edge(nodes, after, n, n.a, fk, 'added', ortho));
+      else unchanged.push(edge(nodes, after, n, n.a, fk, undefined, ortho));
     }
   }
   lines.push(...unchanged.filter(Boolean), ...changed.filter(Boolean));
@@ -196,10 +199,11 @@ function visibleRows(rows, lb, la, collapse) {
  * @param {Node} child
  * @param {import('./model.js').Table} table
  * @param {import('./model.js').ForeignKey} fk
- * @param {'added'|'removed'|undefined} status
+ * @param {'added'|'removed'|'changed'|undefined} status
  * @param {boolean} ortho
+ * @param {string[]} [what]  For "changed": what changed, as "old → new".
  */
-function edge(nodes, schema, child, table, fk, status, ortho) {
+function edge(nodes, schema, child, table, fk, status, ortho, what = []) {
   const parentTable = findTable(schema.tables, fk.refTable);
   const parent = parentTable && nodes.get(parentTable.name.toLowerCase());
   if (!parent) return null;
@@ -215,15 +219,17 @@ function edge(nodes, schema, child, table, fk, status, ortho) {
   if (!status) {
     return `  ${from} -> ${to} [arrowtail=${SYMBOLS[ends.child]}, arrowhead=${SYMBOLS[ends.parent]}];`;
   }
-  // A changed relationship is drawn through a small node that holds its name.
+  // A relationship that changed is drawn through a small node that holds its name:
+  // dashed red (old) and green (new) when it points at another table, one yellow
+  // line saying what changed when it still connects the same two tables.
   // Graphviz places nodes so they never overlap, whereas edge labels (and
   // xlabels) can end up under a box with ortho lines and rankdir=LR. The line
   // passes behind the name's white background.
   const color = COLORS[status].line;
   const style = [`color="${color}"`, 'penwidth=2.2', ...(status === 'removed' ? ['style=dashed'] : [])].join(', ');
-  const label = `${child.id}_${status === 'removed' ? 'r' : 'a'}${child.labels++}`;
+  const label = `${child.id}_${status[0]}${child.labels++}`;
   return [
-    `  ${label} [shape=plain, label=<${edgeLabel(fk, color)}>];`,
+    `  ${label} [shape=plain, label=<${edgeLabel(fk, color, status === 'changed' ? what : actions(fk))}>];`,
     `  ${from} -> ${label} [arrowtail=${SYMBOLS[ends.child]}, arrowhead=none, ${style}];`,
     `  ${label} -> ${to} [arrowtail=none, arrowhead=${SYMBOLS[ends.parent]}, ${style}];`,
   ].join('\n');
@@ -232,9 +238,10 @@ function edge(nodes, schema, child, table, fk, status, ortho) {
 /**
  * @param {import('./model.js').ForeignKey} fk
  * @param {string} color
+ * @param {string[]} details  Lines under the name.
  */
-function edgeLabel(fk, color) {
-  const lines = [`${fk.columns.join(', ')} → ${fk.refTable}`, ...actions(fk)];
+function edgeLabel(fk, color, details) {
+  const lines = [`${fk.columns.join(', ')} → ${fk.refTable}`, ...details];
   const text = lines.map((l) => escapeHtml(truncate(l))).join('<BR/>');
   return (
     '<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white">' +
@@ -283,7 +290,9 @@ function tableLabel(n) {
     const labelsOf = (labels) => (labels?.columns.get(r.name.toLowerCase()) ?? []).join(' ');
     const bk = r.before ? labelsOf(lb) : '';
     const ak = r.after ? labelsOf(la) : '';
-    const keys = r.diff?.changed.keys ? `${bk || NONE} → ${ak || NONE}` : r.after ? ak : bk;
+    // The markers can stay the same while the key changed (FK1 grew from one to two
+    // columns); then the yellow row alone shows it.
+    const keys = r.diff?.changed.keys && bk !== ak ? `${bk || NONE} → ${ak || NONE}` : r.after ? ak : bk;
     const col = r.after ?? r.before;
     const name = col.pk > 0 ? `<B>${escapeHtml(col.name)}</B>` : escapeHtml(col.name);
     out.push(
@@ -328,8 +337,17 @@ function footer({ b, a, td, lb, la }) {
     if (act.length) out.push(row(`${lb.foreignKeys[b.foreignKeys.indexOf(fk)]} → ${fk.refTable} ${act.join(' ')}`, 'removed'));
   }
   (a?.foreignKeys ?? []).forEach((fk, i) => {
+    const change = td?.relations.changed.find((c) => c.after === fk);
     const act = actions(fk);
-    if (act.length) out.push(row(`${la.foreignKeys[i]} → ${fk.refTable} ${act.join(' ')}`, addedFks.includes(fk) ? 'added' : undefined));
+    if (change && actions(change.before).join() !== act.join()) {
+      const old = change.before;
+      const parts = [];
+      if (old.onDelete !== fk.onDelete) parts.push(`ON DELETE ${old.onDelete} → ${fk.onDelete}`);
+      if (old.onUpdate !== fk.onUpdate) parts.push(`ON UPDATE ${old.onUpdate} → ${fk.onUpdate}`);
+      out.push(row(`${la.foreignKeys[i]} → ${fk.refTable} ${parts.join(' ')}`, 'changed'));
+    } else if (act.length) {
+      out.push(row(`${la.foreignKeys[i]} → ${fk.refTable} ${act.join(' ')}`, addedFks.includes(fk) ? 'added' : undefined));
+    }
   });
   for (const idx of td?.indexes.removed ?? []) {
     if (td.status === 'removed') break;
