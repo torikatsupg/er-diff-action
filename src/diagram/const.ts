@@ -45,6 +45,19 @@ export const KEY_LABEL = {
   INDEX: 'IX',
 } as const
 
+/** The order of the markers in a key cell. */
+export const KEY_ORDER = Object.values(KEY_LABEL)
+
+/**
+ * Key markers a changed column lost (struck through) or gained. The line colours
+ * are too light for small text on the yellow row (4.7:1 and 4.4:1), so these are
+ * the next darker shades of the same red and green (6.9:1 and 6.4:1 on yellow).
+ */
+export const KEY_CHANGE_TEXT = {
+  [STATUS.REMOVED]: '#a40e26',
+  [STATUS.ADDED]: '#116329',
+} as const
+
 /** Unchanged things are drawn in muted colours so the changes stand out. */
 export const MUTED = {
   text: '#8c959f',

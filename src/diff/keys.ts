@@ -1,4 +1,4 @@
-import type { Column, NameRules, Table } from '../schema/type.ts'
+import type { Column, ForeignKey, Index, NameRules, Table } from '../schema/type.ts'
 import { KEY_KIND, PARTIAL_MARK } from './const.ts'
 
 /**
@@ -9,18 +9,25 @@ import { KEY_KIND, PARTIAL_MARK } from './const.ts'
  * indexes are not keys and are left out.
  */
 export const buildKeySignature = (table: Table, column: Column, names: NameRules) => {
-  const toSet = (columns: readonly string[]) => columns.map(names.toKey).sort().join(',')
   const parts = [
     ...(column.pk > 0 ? [KEY_KIND.PRIMARY_KEY as string] : []),
     ...table.foreignKeys
       .filter((fk) => fk.columns.some((c) => names.isSame(c, column.name)))
-      .map((fk) => `${KEY_KIND.FOREIGN_KEY}(${toSet(fk.columns)})→${names.toKey(fk.refTable)}`),
+      .map((fk) => toForeignKeyMeaning(fk, names)),
     ...table.indexes.flatMap((idx) =>
       idx.unique && idx.columns?.some((c) => names.isSame(c, column.name))
-        ? [`${KEY_KIND.UNIQUE}${idx.partial ? PARTIAL_MARK : ''}(${toSet(idx.columns)})`]
+        ? [toIndexMeaning(KEY_KIND.UNIQUE, idx, names)]
         : [],
     ),
   ]
 
   return parts.sort().join(' ')
 }
+
+/** A foreign key by its columns and the table it points at: `FK(a,b)→stores`. */
+export const toForeignKeyMeaning = (fk: ForeignKey, names: NameRules) =>
+  `${KEY_KIND.FOREIGN_KEY}(${fk.columns.map(names.toKey).sort().join(',')})→${names.toKey(fk.refTable)}`
+
+/** An index by its kind and columns: `UQ*(email)`. */
+export const toIndexMeaning = (kind: string, index: Index, names: NameRules) =>
+  `${kind}${index.partial ? PARTIAL_MARK : ''}(${(index.columns ?? []).map(names.toKey).sort().join(',')})`

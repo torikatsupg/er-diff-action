@@ -1,7 +1,7 @@
 import type { ColumnDiff, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
 import type { Column, Dialect, ForeignKey, Schema, Table } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { DIAGRAM, SCOPE } from './const.ts'
+import type { DIAGRAM, KEY_LABEL, SCOPE } from './const.ts'
 
 export type Scope = ValueOf<typeof SCOPE>
 
@@ -66,10 +66,24 @@ export type Renderer = {
   renderPng: (svg: string) => Uint8Array
 }
 
+export type KeyKind = ValueOf<typeof KEY_LABEL>
+
+/** One key marker of a column. */
+export type KeyMark = {
+  kind: KeyKind
+  /** As drawn: PK, FK2, UQ1*, ... */
+  label: string
+  /**
+   * The key independent of its number, as buildKeySignature names it (`FK(a,b)→stores`),
+   * so the same key has the same meaning in both versions of a table.
+   */
+  meaning: string
+}
+
 /** Key markers of a table as drawn: PK, FK, UQ, IX, numbered when needed (FK1, UQ2*). */
 export type KeyLabels = {
   /** Markers per NameRules.toKey(column name). */
-  columns: Map<string, string[]>
+  columns: Map<string, KeyMark[]>
   foreignKeys: string[]
   indexes: string[]
 }

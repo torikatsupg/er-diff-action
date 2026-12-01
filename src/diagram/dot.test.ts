@@ -8,7 +8,7 @@ import type { SchemaDiff } from '../diff/type.ts'
 import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
 import type { Schema } from '../schema/type.ts'
-import { COLORS, MUTED } from './const.ts'
+import { COLORS, KEY_CHANGE_TEXT, MUTED } from './const.ts'
 import { buildDot } from './dot.ts'
 import { createRenderer } from './render.ts'
 
@@ -100,9 +100,11 @@ const findRow = (text: string, table: string, column: string) => {
   return found
 }
 
-/** The text of a row's key marker cell, the second cell. */
+/** The text of a row's key marker cell, the second cell, with removed markers as "-FK1" and added ones as "+FK2". */
 const findKeyCell = (row: string) =>
   (row.split('<TD')[2] ?? '')
+    .replaceAll(`<FONT COLOR="${KEY_CHANGE_TEXT.removed}"><S>`, '-')
+    .replaceAll(`<FONT COLOR="${KEY_CHANGE_TEXT.added}">`, '+')
     .replace(/<[^>]*>/g, '')
     .replace(/^[^>]*>/, '')
     .trim()
@@ -155,7 +157,7 @@ describe('buildDot', () => {
     expect(findRow(dot, 'books', 'id')).toContain('>PK<')
   })
 
-  it('shows only the new marker when a foreign key got another number', async () => {
+  it('shows a key that only got another number as the new marker, on any row', async () => {
     const sql = (columns: string) => `
       CREATE TABLE u (id INTEGER PRIMARY KEY);
       CREATE TABLE v (id INTEGER PRIMARY KEY);
@@ -183,36 +185,139 @@ describe('buildDot', () => {
     expect(e).toContain('INT? → TEXT?')
   })
 
-  it('shows only the new markers on a column whose keys changed, and the old ones on a removed column', async () => {
-    const old = await loadSqlite(`
-      CREATE TABLE u (id INTEGER PRIMARY KEY);
-      CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT REFERENCES u, f INT REFERENCES u);
-      CREATE INDEX c_d ON c (d);
-      CREATE INDEX c_e ON c (e);`)
-    const next = await loadSqlite(`
-      CREATE TABLE u (id INTEGER PRIMARY KEY);
-      CREATE TABLE c (id INTEGER PRIMARY KEY, d INT, e INT REFERENCES u);
-      CREATE UNIQUE INDEX c_e ON c (e);`)
-    const text = buildDot({
-      before: old,
-      after: next,
-      diff: diffSchemas(old, next),
-      selected: new Set(['c']),
-      title: 'T',
-      collapse: true,
-    })
-    const d = findRow(text, 'c', 'd')
-    const e = findRow(text, 'c', 'e')
-    const f = findRow(text, 'c', 'f')
+  describe('key cell of a changed column', () => {
+    const drawColumns = async (beforeSql: string, afterSql: string, table: string) => {
+      const old = await loadSqlite(beforeSql)
+      const next = await loadSqlite(afterSql)
+      const text = buildDot({
+        before: old,
+        after: next,
+        diff: diffSchemas(old, next),
+        selected: new Set([...next.tables.keys(), ...old.tables.keys()]),
+        title: 'T',
+        collapse: false,
+      })
 
-    expect(findKeyCell(e)).toBe('FK UQ')
-    expect(e).not.toContain('→')
-    expect(e).toContain(COLORS.changed.fill)
-    expect(e).toContain(`>${COLORS.changed.mark}<`)
-    expect(findKeyCell(d)).toBe('')
-    expect(d).toContain(COLORS.changed.fill)
-    expect(findKeyCell(f)).toBe('FK3')
-    expect(f).toContain(COLORS.removed.fill)
+      return (column: string) => findRow(text, table, column)
+    }
+
+    it('shows an added key in green and a removed one in red, struck through, with its old label', async () => {
+      const added = await drawColumns(
+        'CREATE TABLE c (id INTEGER PRIMARY KEY, d INT);',
+        'CREATE TABLE c (id INTEGER PRIMARY KEY, d INT UNIQUE);',
+        'c',
+      )
+      const removed = await drawColumns(
+        'CREATE TABLE c (id INTEGER PRIMARY KEY, d INT UNIQUE, e INT); CREATE UNIQUE INDEX c_e ON c (e);',
+        'CREATE TABLE c (id INTEGER PRIMARY KEY, d INT, e INT); CREATE UNIQUE INDEX c_e ON c (e);',
+        'c',
+      )
+
+      expect(findKeyCell(added('d'))).toBe('+UQ')
+      expect(added('d')).toContain(COLORS.changed.fill)
+      // UQ2 before, UQ after: the old label is the one that is struck through.
+      expect(findKeyCell(removed('d'))).toBe('-UQ1')
+      expect(findKeyCell(removed('e'))).toBe('UQ')
+    })
+
+    it('matches keys by meaning when a foreign key is replaced and an index renumbered', async () => {
+      const sql = (key: string, indexes: string) => `
+        CREATE TABLE organizations (id TEXT PRIMARY KEY);
+        CREATE TABLE stores (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations (id),
+          UNIQUE (organization_id, id));
+        CREATE TABLE options (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, store_id TEXT NOT NULL, ${key});
+        ${indexes}`
+      const row = await drawColumns(
+        sql(
+          'FOREIGN KEY (organization_id) REFERENCES organizations (id)',
+          'CREATE INDEX options_org ON options (organization_id);',
+        ),
+        sql(
+          'FOREIGN KEY (organization_id, store_id) REFERENCES stores (organization_id, id)',
+          'CREATE INDEX options_org ON options (organization_id); CREATE INDEX options_store ON options (store_id);',
+        ),
+        'options',
+      )
+
+      // FK → organizations is gone and FK1 → stores is new; IX became IX1 and is kept.
+      expect(findKeyCell(row('organization_id'))).toBe('-FK +FK1 IX1')
+      expect(findKeyCell(row('store_id'))).toBe('+FK1 +IX2')
+    })
+
+    it('shows one of two keys with the same meaning as removed when the other stays', async () => {
+      const row = await drawColumns(
+        `CREATE TABLE u (id INTEGER PRIMARY KEY);
+         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT UNIQUE,
+           FOREIGN KEY (d) REFERENCES u);
+         CREATE UNIQUE INDEX c_e ON c (e);`,
+        `CREATE TABLE u (id INTEGER PRIMARY KEY);
+         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT UNIQUE);`,
+        'c',
+      )
+
+      expect(row('d')).toContain(COLORS.changed.fill)
+      expect(findKeyCell(row('d'))).toBe('FK -FK2')
+      expect(row('e')).toContain(COLORS.changed.fill)
+      expect(findKeyCell(row('e'))).toBe('UQ -UQ2')
+    })
+
+    it('shows a primary key that was added or dropped on the column', async () => {
+      const added = await drawColumns(
+        'CREATE TABLE t (id INT, s INT);',
+        'CREATE TABLE t (id INT PRIMARY KEY, s INT);',
+        't',
+      )
+      const dropped = await drawColumns(
+        'CREATE TABLE t (id INT PRIMARY KEY, s INT);',
+        'CREATE TABLE t (id INT, s INT);',
+        't',
+      )
+
+      expect(findKeyCell(added('id'))).toBe('+PK')
+      expect(findKeyCell(dropped('id'))).toBe('-PK')
+    })
+
+    it('renders the colours and the strikethrough in the SVG', async () => {
+      const old = await loadSqlite('CREATE TABLE c (id INTEGER PRIMARY KEY, d INT UNIQUE, e INT);')
+      const next = await loadSqlite('CREATE TABLE c (id INTEGER PRIMARY KEY, d INT, e INT UNIQUE);')
+      const renderer = await createTestRenderer()
+      const svg = renderer.renderSvg(
+        buildDot({
+          before: old,
+          after: next,
+          diff: diffSchemas(old, next),
+          selected: new Set(['c']),
+          title: 'T',
+          collapse: false,
+        }),
+      )
+
+      expect(svg).toMatch(
+        new RegExp(`text-decoration="line-through"[^>]*fill="${KEY_CHANGE_TEXT.removed}">UQ<`),
+      )
+      expect(svg).toMatch(new RegExp(`fill="${KEY_CHANGE_TEXT.added}">UQ<`))
+    })
+
+    it('leaves the markers of removed, added and unchanged columns as they were', async () => {
+      const row = await drawColumns(
+        `CREATE TABLE u (id INTEGER PRIMARY KEY);
+         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT REFERENCES u, f INT REFERENCES u);
+         CREATE INDEX c_e ON c (e);`,
+        `CREATE TABLE u (id INTEGER PRIMARY KEY);
+         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT REFERENCES u, g INT REFERENCES u);`,
+        'c',
+      )
+
+      expect(findKeyCell(row('f'))).toBe('FK3')
+      expect(row('f')).toContain(COLORS.removed.fill)
+      expect(findKeyCell(row('g'))).toBe('FK3')
+      expect(row('g')).toContain(COLORS.added.fill)
+      // An ordinary index is not a key change, so e stays muted and shows only its new markers.
+      expect(findKeyCell(row('e'))).toBe('FK2')
+      expect(row('e')).not.toContain('BGCOLOR')
+      expect(row('e')).not.toContain('FONT COLOR')
+      expect(findKeyCell(row('d'))).toBe('FK1')
+    })
   })
 
   it('writes a primary key that was added, dropped or moved under the columns', async () => {
@@ -249,8 +354,8 @@ describe('buildDot', () => {
     const pubId = findRow(dot, 'books', 'pub_id')
 
     expect(pubId).toContain(COLORS.changed.fill)
-    // FK2 on both sides, so the row colour alone shows the change.
-    expect(findKeyCell(pubId)).toBe('FK2')
+    // FK2 on both sides, but it points at another table.
+    expect(findKeyCell(pubId)).toBe('-FK2 +FK2')
   })
 
   it('mutes unchanged tables and rows', () => {

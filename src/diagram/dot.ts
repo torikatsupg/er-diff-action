@@ -15,7 +15,9 @@ import {
   ELLIPSIS,
   FONT,
   HEADER,
+  KEY_CHANGE_TEXT,
   KEY_LABEL,
+  KEY_ORDER,
   MAX_DEFAULT_LENGTH,
   MAX_TEXT_LENGTH,
   MIN_COLLAPSED,
@@ -25,7 +27,7 @@ import {
   TEXT,
 } from './const.ts'
 import { buildKeyLabels } from './keyLabels.ts'
-import type { DotOptions, EdgePlan, KeyLabels, Row, TableNode } from './type.ts'
+import type { DotOptions, EdgePlan, KeyLabels, KeyMark, Row, TableNode } from './type.ts'
 
 /**
  * Builds the DOT source of one diagram that overlays the schema before and
@@ -177,8 +179,8 @@ const listVisibleRows = (
   if (!collapse || (tableDiff && rows.length <= COLLAPSE_ABOVE)) {
     return all
   }
-  const isKey = (labels: readonly string[] | undefined) =>
-    (labels ?? []).some((label) => !label.startsWith(KEY_LABEL.INDEX))
+  const isKey = (marks: readonly KeyMark[] | undefined) =>
+    (marks ?? []).some((mark) => mark.kind !== KEY_LABEL.INDEX)
   const keep = new Set(
     rows.flatMap((row, i) => {
       const key = names.toKey(row.name)
@@ -326,12 +328,15 @@ const drawRow = (
   const status = row.diff?.status
   const color = status ? TEXT : undefined
   const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : ''
-  const joinLabels = (labels: KeyLabels | null) =>
-    (labels?.columns.get(names.toKey(row.name)) ?? []).join(' ')
-  // A changed column shows only its new markers: the numbers are per table and per
-  // version, so an old → new pair is hard to read. The yellow row and the footer rows
-  // say what changed; a removed column has no new markers and keeps its old ones.
-  const keys = joinLabels(row.after ? labelsAfter : labelsBefore)
+  const listMarks = (labels: KeyLabels | null) => labels?.columns.get(names.toKey(row.name)) ?? []
+  const keys =
+    status === STATUS.CHANGED
+      ? drawKeyChanges(listMarks(labelsBefore), listMarks(labelsAfter))
+      : escapeLabel(
+          listMarks(row.after ? labelsAfter : labelsBefore)
+            .map((mark) => mark.label)
+            .join(' '),
+        )
   const renamedFrom = row.diff?.changed.name ? row.diff.before?.renamedFrom : undefined
   const label = renamedFrom ? `${renamedFrom} → ${row.name}` : row.name
   const name = row.current.pk > 0 ? `<B>${escapeLabel(label)}</B>` : escapeLabel(label)
@@ -339,11 +344,51 @@ const drawRow = (
   return (
     '<TR>' +
     `<TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i}w">${drawFont(escapeLabel(status ? COLORS[status].mark : ''), color)}</TD>` +
-    `<TD${background} ALIGN="LEFT">${drawFont(escapeLabel(keys), color)}</TD>` +
+    `<TD${background} ALIGN="LEFT">${drawFont(keys, color)}</TD>` +
     `<TD${background} ALIGN="LEFT">${drawFont(name, color)}</TD>` +
     `<TD${background} ALIGN="LEFT" PORT="c${i}e">${drawFont(describeAttributes(row), color)}</TD>` +
     '</TR>'
   )
+}
+
+/**
+ * The markers of both versions of a changed column, matched by what the key is
+ * rather than by its number, which is per table and per version: a key kept under
+ * another number is plain with its new label, a removed one is red and struck
+ * through with its old label, an added one is green.
+ */
+const drawKeyChanges = (marksBefore: readonly KeyMark[], marksAfter: readonly KeyMark[]) => {
+  // Each old mark keeps at most one new mark of the same meaning, in order, so a
+  // key that was there twice and is now there once shows the lost one.
+  const keptByAfterIndex = marksBefore.reduce((kept, mark) => {
+    const index = marksAfter.findIndex((other, i) => other.meaning === mark.meaning && !kept.has(i))
+
+    return index < 0 ? kept : new Map(kept).set(index, mark)
+  }, new Map<number, KeyMark>())
+  const keptBefore = new Set(keptByAfterIndex.values())
+  // Within a kind: kept, then removed, then added, so a replaced key reads old → new.
+  const shown = [
+    ...marksAfter.flatMap((mark, i) =>
+      keptByAfterIndex.has(i) ? [{ mark, status: undefined }] : [],
+    ),
+    ...marksBefore
+      .filter((mark) => !keptBefore.has(mark))
+      .map((mark) => ({ mark, status: STATUS.REMOVED })),
+    ...marksAfter.flatMap((mark, i) =>
+      keptByAfterIndex.has(i) ? [] : [{ mark, status: STATUS.ADDED }],
+    ),
+  ].toSorted((a, b) => KEY_ORDER.indexOf(a.mark.kind) - KEY_ORDER.indexOf(b.mark.kind))
+
+  return shown
+    .map(({ mark, status }) => {
+      const text = escapeLabel(mark.label)
+      if (!status) {
+        return text
+      }
+
+      return drawFont(status === STATUS.REMOVED ? `<S>${text}</S>` : text, KEY_CHANGE_TEXT[status])
+    })
+    .join(' ')
 }
 
 const drawFooter = (
@@ -430,9 +475,9 @@ const drawFooter = (
   ]
 }
 
-// The key cell of a changed column shows only the current "PK", so a primary key
-// that was added, dropped or moved to other columns is written here. A whole table
-// that was added or removed needs no row: its header is colored already.
+// The key cells mark the primary key per column, so the whole key, in its order,
+// is written here when it was added, dropped or moved to other columns. A whole
+// table that was added or removed needs no row: its header is colored already.
 const drawPrimaryKeyRows = (
   before: Table | null,
   after: Table | null,
