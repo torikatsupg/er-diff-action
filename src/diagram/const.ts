@@ -88,6 +88,9 @@ export const ELLIPSIS = '...'
  */
 export const MAX_FOOTER_LINE_LENGTH = 160
 
+/** A footer row of at most this many lines, its name and one part, is joined into one line when it fits. */
+export const MAX_JOINED_FOOTER_LINES = 2
+
 /** Indents the lines of a footer row after its first, under the name of the key. */
 export const FOOTER_INDENT = '   '
 

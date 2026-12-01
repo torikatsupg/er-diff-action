@@ -65,13 +65,13 @@ The diagram uses crow's foot notation and has no legend.
   green when it became nullable. With a type change it follows `old → new`:
   `INTEGER → TEXT` and the red `?`. A renamed column reads
   `author_id (renamed from author)`. The key cell shows the markers of both
-  versions, one per marker, with keys matched by what they are: a foreign key
+  versions, with keys matched by what they are: a foreign key
   by its columns and the table it points at, `UQ` and `IX` by their columns,
-  `PK` as `PK`. A marker is plain when a key with it is still there, whatever
-  else came or went; dark red when the column lost every key with it; dark
-  green when it had none and gained one; and dark red then dark green when
-  every such key was replaced by another, e.g. a column whose foreign key now
-  points at another table shows `FK` twice, red then green. What changed in
+  `PK` as `PK`. Per marker, it is plain when a key with it is still there,
+  dark red when the column lost a key with it, and dark green when it gained
+  one, so a yellow row always shows what changed: at most `FK FK FK` (plain,
+  red, green). A column whose foreign key now points at another table shows
+  `FK` twice, red then green. What changed in
   the keys is written under the columns (see below). Other rows show only
   their current markers; a removed column keeps its old ones.
 - A relationship that now points at **another table** is drawn twice: the old

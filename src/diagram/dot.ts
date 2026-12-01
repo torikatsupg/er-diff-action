@@ -22,6 +22,7 @@ import {
   KEY_ORDER,
   MAX_DEFAULT_LENGTH,
   MAX_FOOTER_LINE_LENGTH,
+  MAX_JOINED_FOOTER_LINES,
   MAX_TEXT_LENGTH,
   MIN_COLLAPSED,
   MUTED,
@@ -367,25 +368,29 @@ const listLabels = (marks: readonly KeyMark[]) =>
     .map(([label]) => label)
 
 /**
- * The markers of both versions of a changed column, one per marker, with keys matched
- * by what they are: plain when a key with that marker is still there, dark red when
- * the column lost every key with it, dark green when it had none and gained one, and
- * red then green when every such key was replaced by another. The rows under the
- * columns say which keys changed.
+ * The markers of both versions of a changed column, with keys matched by what they
+ * are. Per marker: plain when a key with it stays, dark red when one was lost, dark
+ * green when one was gained, so a yellow row always shows what changed in its keys,
+ * at most as `FK FK FK`. The rows under the columns say which keys changed.
  */
 const drawKeyChanges = (marksBefore: readonly KeyMark[], marksAfter: readonly KeyMark[]) =>
   listLabels([...marksBefore, ...marksAfter])
     .flatMap((label) => {
       const before = marksBefore.filter((mark) => mark.label === label)
       const after = marksAfter.filter((mark) => mark.label === label)
+      // Each old key keeps at most one new key of the same meaning, so a key that was
+      // there twice and is now there once counts as lost.
+      const kept = before.reduce((matched, mark) => {
+        const match = after.find((other) => other.meaning === mark.meaning && !matched.has(other))
+
+        return match ? new Set(matched).add(match) : matched
+      }, new Set<KeyMark>())
       const text = escapeLabel(label)
-      if (before.some((mark) => after.some((other) => other.meaning === mark.meaning))) {
-        return [text]
-      }
 
       return [
-        ...(before.length > 0 ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.REMOVED])] : []),
-        ...(after.length > 0 ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.ADDED])] : []),
+        ...(kept.size > 0 ? [text] : []),
+        ...(before.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.REMOVED])] : []),
+        ...(after.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.ADDED])] : []),
       ]
     })
     .join(' ')
@@ -480,7 +485,9 @@ const nameForeignKey = (fk: ForeignKey) =>
  * after its name; otherwise the name, then each part on a line of its own.
  */
 const fitLines = (oneLine: string, lines: readonly string[]) =>
-  lines.length <= 2 && [...oneLine].length <= MAX_TEXT_LENGTH ? [oneLine] : lines
+  lines.length <= MAX_JOINED_FOOTER_LINES && [...oneLine].length <= MAX_TEXT_LENGTH
+    ? [oneLine]
+    : lines
 
 const listForeignKeyLines = (fk: ForeignKey) =>
   fitLines([nameForeignKey(fk), ...listActions(fk)].join(' '), [

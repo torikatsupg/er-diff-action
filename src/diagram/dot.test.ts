@@ -309,27 +309,44 @@ describe('buildDot', () => {
       expect(findKeyCell(row('store_id'))).toBe('+FK +IX')
     })
 
-    it('shows one plain marker when a key with it stays, whatever else came or went', async () => {
+    it('shows a kept key plain and adds a red or green marker when a key with it was lost or gained', async () => {
       const row = await drawColumns(
         `CREATE TABLE u (id INTEGER PRIMARY KEY);
-         CREATE TABLE v (id INTEGER PRIMARY KEY);
+         CREATE TABLE v (id INTEGER PRIMARY KEY, w INT, UNIQUE (id, w));
          CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT UNIQUE, f INT REFERENCES u,
-           FOREIGN KEY (d) REFERENCES v);
+           g INT, FOREIGN KEY (d) REFERENCES v);
          CREATE UNIQUE INDEX c_e ON c (e);`,
         `CREATE TABLE u (id INTEGER PRIMARY KEY);
-         CREATE TABLE v (id INTEGER PRIMARY KEY);
+         CREATE TABLE v (id INTEGER PRIMARY KEY, w INT, UNIQUE (id, w));
          CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT UNIQUE, f INT REFERENCES u,
-           FOREIGN KEY (f) REFERENCES v);`,
+           g INT, FOREIGN KEY (f, g) REFERENCES v (id, w));`,
         'c',
       )
 
-      // d lost its key to v, e a second unique index, f gained a key to v.
+      // d kept its key to u and lost the one to v; e lost a second unique index.
       expect(row('d')).toContain(COLORS.changed.fill)
-      expect(findKeyCell(row('d'))).toBe('FK')
+      expect(findKeyCell(row('d'))).toBe('FK -FK')
       expect(row('e')).toContain(COLORS.changed.fill)
-      expect(findKeyCell(row('e'))).toBe('UQ')
+      expect(findKeyCell(row('e'))).toBe('UQ -UQ')
+      // f kept its key to u and gained (f, g) to v.
       expect(row('f')).toContain(COLORS.changed.fill)
-      expect(findKeyCell(row('f'))).toBe('FK')
+      expect(findKeyCell(row('f'))).toBe('FK +FK')
+    })
+
+    it('shows a kept, a lost and a gained key with the same marker as three markers', async () => {
+      const row = await drawColumns(
+        `CREATE TABLE u (id INTEGER PRIMARY KEY);
+         CREATE TABLE v (id INTEGER PRIMARY KEY);
+         CREATE TABLE x (id INTEGER PRIMARY KEY);
+         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, FOREIGN KEY (d) REFERENCES v);`,
+        `CREATE TABLE u (id INTEGER PRIMARY KEY);
+         CREATE TABLE v (id INTEGER PRIMARY KEY);
+         CREATE TABLE x (id INTEGER PRIMARY KEY);
+         CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, FOREIGN KEY (d) REFERENCES x);`,
+        'c',
+      )
+
+      expect(findKeyCell(row('d'))).toBe('FK -FK +FK')
     })
 
     it('shows a primary key that was added or dropped on the column', async () => {
