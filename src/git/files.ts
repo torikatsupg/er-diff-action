@@ -29,9 +29,9 @@ export const listFiles = async (cwd: string, commit: string) => {
 }
 
 export const selectFiles = (all: readonly FileEntry[], options: SelectOptions) => {
-  const includes = options.include.map(stripLeadingSlash)
+  const includes = options.include.map((pattern) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ''))
   const excludes = options.exclude.map((pattern) => ({
-    glob: stripLeadingSlash(pattern),
+    glob: pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ''),
     // Decided on the pattern as written, so "./x.down.sql" is anchored to the root like "db/x.down.sql".
     isMatchedByName: !pattern.includes(posix.sep),
   }))
@@ -72,5 +72,3 @@ export const buildFingerprint = (parts: unknown) =>
 
 export const isSameFileList = (a: readonly FileEntry[], b: readonly FileEntry[]) =>
   a.length === b.length && a.every((file, i) => file.path === b[i]?.path && file.sha === b[i]?.sha)
-
-const stripLeadingSlash = (pattern: string) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, '')
