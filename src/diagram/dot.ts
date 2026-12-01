@@ -307,7 +307,7 @@ const drawTable = (node: TableNode, names: NameRules) => {
           `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="9"><I>+${hidden} unchanged column${hidden > 1 ? 's' : ''}</I></FONT></TD></TR>`,
         ]
       : []),
-    ...drawFooter(node),
+    ...drawFooter(node, names),
   ]
 
   return (
@@ -328,16 +328,10 @@ const drawRow = (
   const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : ''
   const joinLabels = (labels: KeyLabels | null) =>
     (labels?.columns.get(names.toKey(row.name)) ?? []).join(' ')
-  const keysBefore = row.before ? joinLabels(labelsBefore) : ''
-  const keysAfter = row.after ? joinLabels(labelsAfter) : ''
-  // The markers can stay the same while the key changed (FK1 grew from one to two
-  // columns); then the yellow row alone shows it.
-  const keys =
-    row.diff?.changed.keys && keysBefore !== keysAfter
-      ? `${keysBefore || EMPTY_MARK} → ${keysAfter || EMPTY_MARK}`
-      : row.after
-        ? keysAfter
-        : keysBefore
+  // A changed column shows only its new markers: the numbers are per table and per
+  // version, so an old → new pair is hard to read. The yellow row and the footer rows
+  // say what changed; a removed column has no new markers and keeps its old ones.
+  const keys = joinLabels(row.after ? labelsAfter : labelsBefore)
   const renamedFrom = row.diff?.changed.name ? row.diff.before?.renamedFrom : undefined
   const label = renamedFrom ? `${renamedFrom} → ${row.name}` : row.name
   const name = row.current.pk > 0 ? `<B>${escapeLabel(label)}</B>` : escapeLabel(label)
@@ -352,7 +346,10 @@ const drawRow = (
   )
 }
 
-const drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }: TableNode) => {
+const drawFooter = (
+  { before, after, diff, labelsBefore, labelsAfter }: TableNode,
+  names: NameRules,
+) => {
   const tableStatus = diff?.status
   // One row per foreign key whose relationship changed, or that has
   // referential actions: what the line means and what changed.
@@ -424,7 +421,54 @@ const drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }: TableNod
     return index.partial || !index.columns ? [drawFooterRow(text, undefined)] : []
   })
 
-  return [...removedForeignKeys, ...currentForeignKeys, ...removedIndexes, ...currentIndexes]
+  return [
+    ...drawPrimaryKeyRows(before, after, tableStatus, names),
+    ...removedForeignKeys,
+    ...currentForeignKeys,
+    ...removedIndexes,
+    ...currentIndexes,
+  ]
+}
+
+// The key cell of a changed column shows only the current "PK", so a primary key
+// that was added, dropped or moved to other columns is written here. A whole table
+// that was added or removed needs no row: its header is colored already.
+const drawPrimaryKeyRows = (
+  before: Table | null,
+  after: Table | null,
+  tableStatus: Status | undefined,
+  names: NameRules,
+) => {
+  if (!before || !after || tableStatus === STATUS.ADDED || tableStatus === STATUS.REMOVED) {
+    return []
+  }
+
+  const listColumns = (table: Table) =>
+    table.columns
+      .filter((column) => column.pk > 0)
+      .sort((a, b) => a.pk - b.pk)
+      .map((column) => column.name)
+  const columnsBefore = listColumns(before)
+  const columnsAfter = listColumns(after)
+  const toText = (columns: string[]) => `(${columns.join(', ')})`
+  if (columnsBefore.length === 0 && columnsAfter.length === 0) {
+    return []
+  }
+
+  if (columnsBefore.length === 0) {
+    return [drawFooterRow(`PK ${toText(columnsAfter)}`, STATUS.ADDED)]
+  }
+
+  if (columnsAfter.length === 0) {
+    return [drawFooterRow(`PK ${toText(columnsBefore)}`, STATUS.REMOVED)]
+  }
+
+  const toKeys = (columns: string[]) => columns.map(names.toKey).join(',')
+  if (toKeys(columnsBefore) === toKeys(columnsAfter)) {
+    return []
+  }
+
+  return [drawFooterRow(`PK: ${toText(columnsBefore)} → ${toText(columnsAfter)}`, STATUS.CHANGED)]
 }
 
 const pickLabel = <T>(

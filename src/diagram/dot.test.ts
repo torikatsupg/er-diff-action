@@ -183,6 +183,68 @@ describe('buildDot', () => {
     expect(e).toContain('INT? → TEXT?')
   })
 
+  it('shows only the new markers on a column whose keys changed, and the old ones on a removed column', async () => {
+    const old = await loadSqlite(`
+      CREATE TABLE u (id INTEGER PRIMARY KEY);
+      CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT REFERENCES u, f INT REFERENCES u);
+      CREATE INDEX c_d ON c (d);
+      CREATE INDEX c_e ON c (e);`)
+    const next = await loadSqlite(`
+      CREATE TABLE u (id INTEGER PRIMARY KEY);
+      CREATE TABLE c (id INTEGER PRIMARY KEY, d INT, e INT REFERENCES u);
+      CREATE UNIQUE INDEX c_e ON c (e);`)
+    const text = buildDot({
+      before: old,
+      after: next,
+      diff: diffSchemas(old, next),
+      selected: new Set(['c']),
+      title: 'T',
+      collapse: true,
+    })
+    const d = findRow(text, 'c', 'd')
+    const e = findRow(text, 'c', 'e')
+    const f = findRow(text, 'c', 'f')
+
+    expect(findKeyCell(e)).toBe('FK UQ')
+    expect(e).not.toContain('→')
+    expect(e).toContain(COLORS.changed.fill)
+    expect(e).toContain(`>${COLORS.changed.mark}<`)
+    expect(findKeyCell(d)).toBe('')
+    expect(d).toContain(COLORS.changed.fill)
+    expect(findKeyCell(f)).toBe('FK3')
+    expect(f).toContain(COLORS.removed.fill)
+  })
+
+  it('writes a primary key that was added, dropped or moved under the columns', async () => {
+    const draw = async (beforeColumns: string, afterColumns: string) => {
+      const old = await loadSqlite(`CREATE TABLE t (${beforeColumns});`)
+      const next = await loadSqlite(`CREATE TABLE t (${afterColumns});`)
+
+      return listRows(
+        buildDot({
+          before: old,
+          after: next,
+          diff: diffSchemas(old, next),
+          selected: new Set(['t']),
+          title: 'T',
+          collapse: true,
+        }),
+        't',
+      ).join('')
+    }
+    const added = await draw('id INT, s INT', 'id INT, s INT, PRIMARY KEY (s, id)')
+    const dropped = await draw('id INT PRIMARY KEY, s INT', 'id INT, s INT')
+    const moved = await draw('id INT PRIMARY KEY, s INT', 'id INT, s INT, PRIMARY KEY (s, id)')
+    const same = await draw('id INT PRIMARY KEY, s INT, n INT', 'id INT PRIMARY KEY, s INT, n TEXT')
+
+    expect(added).toContain('+ PK (s, id)')
+    expect(added).toContain(COLORS.added.fill)
+    expect(dropped).toContain('- PK (id)')
+    expect(moved).toContain('~ PK: (id) → (s, id)')
+    expect(same).not.toContain('PK (')
+    expect(same).not.toContain('PK:')
+  })
+
   it('colours a column whose foreign key points at another table', () => {
     const pubId = findRow(dot, 'books', 'pub_id')
 
