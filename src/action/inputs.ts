@@ -32,8 +32,15 @@ export const readInputs = (): Inputs => {
   }
 }
 
-const readChoice = <T extends string>(name: string, choices: Record<string, T>, fallback: T) => {
-  const value = core.getInput(name) || fallback
+const readChoice = <T extends string>(name: string, choices: Record<string, T>, fallback: T) =>
+  pickChoice(name, choices, core.getInput(name) || fallback)
+
+/** The value of a const object that `value` names; an unknown value fails with the choices. */
+export const pickChoice = <T extends string>(
+  name: string,
+  choices: Record<string, T>,
+  value: string,
+) => {
   const choice = Object.values(choices).find((candidate) => candidate === value)
   if (choice === undefined) {
     throw new Error(`${name} must be one of ${Object.values(choices).join(', ')} (got "${value}").`)

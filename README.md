@@ -298,7 +298,7 @@ pnpm install
 pnpm test                 # unit tests (vitest)
 pnpm run check            # lint, type check, tests and build; CI runs this
 pnpm run build            # bundle into dist/ with esbuild; commit dist/
-pnpm run render-local sqlite path/to/before path/to/after out/ [ortho|curved]
+pnpm run render-local [--dialect sqlite|postgres] [--scope related|all] path/to/before path/to/after out/
 ```
 
 The source is TypeScript and runs on Node.js without a compile step (type
