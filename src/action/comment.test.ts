@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatMarker, parseMarker } from '../comment/marker.ts'
+import { always } from '../utils/function.ts'
 import { findComment, writeComment } from './comment.ts'
 import type { Octokit } from './type.ts'
 
@@ -80,7 +81,7 @@ describe('findComment', () => {
 describe('writeComment', () => {
   beforeEach(() => {
     // core.setOutput and core.warning print workflow commands to stdout.
-    vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    vi.spyOn(process.stdout, 'write').mockImplementation(always(true))
   })
 
   afterEach(() => {

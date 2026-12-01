@@ -28,6 +28,12 @@
 
 **Decision** — These are exceptions: `typeof x === 'string'`, comparisons with `null` and `undefined`, and comparisons of a length with `0` (`xs.length === 0`). Do not read a length as a boolean (Biome's `useExplicitLengthCheck`).
 
+### 2.3 Identity and constant functions
+
+**Decision** — Do not write a function that only returns its argument (`x => x`). Use `identity` from `src/utils/function.ts`. Do not write an arrow function with no parameters that only returns a literal, `null`, a negative number, or an UPPER_CASE constant (`() => true`, `() => null`, `() => -1`, `() => CONSTANT`). Use `always(value)` from the same file.
+
+**Decision** — `tooling/biome/no-identity-arrow.grit` and `tooling/biome/no-constant-arrow.grit` check this in `src/` and `scripts/`, tests included. Only `src/utils/function.ts`, which defines the helpers, is excluded.
+
 ## 3. Modules
 
 **Applies to** — `src/` and `scripts/`.

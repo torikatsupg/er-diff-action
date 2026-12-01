@@ -4,7 +4,8 @@
   // scripts/renderLocal.ts is the command the README gives for drawing a diagram locally, so it stays an entry in --production.
   "entry": ["src/index.ts!", "scripts/build.ts!", "scripts/renderLocal.ts!"],
   // src/testing.ts is a vitest setupFiles entry, which --production does not read.
-  "project": ["src/**/*.ts!", "scripts/**/*.ts!", "!src/testing.ts!"],
+  // src/utils/function.ts (identity, always) is left out of --production on purpose: the helpers have no production callers yet, only tests use them.
+  "project": ["src/**/*.ts!", "scripts/**/*.ts!", "!src/testing.ts!", "!src/utils/function.ts!"],
   // scripts/build.ts copies these files from node_modules into dist/ without importing them.
   "ignoreDependencies": ["@resvg/resvg-wasm"]
 }
