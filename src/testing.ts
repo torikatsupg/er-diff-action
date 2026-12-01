@@ -3,7 +3,7 @@ import { afterEach, beforeEach, vi } from 'vitest'
 // Unexpected console.warn / console.error fail the test that printed them, so
 // warnings do not pile up unread (docs/coding-standards.md §7). A test that
 // expects one spies on console itself.
-const unexpected: string[] = []
+const unexpected = new Array<string>()
 
 beforeEach(() => {
   unexpected.length = 0
