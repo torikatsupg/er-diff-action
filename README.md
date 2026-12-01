@@ -324,7 +324,8 @@ put into the diagram or the comment.
 5. Lay out with [`@viz-js/viz`](https://github.com/mdaines/viz-js) (Graphviz in
    WebAssembly) and rasterize with [`@resvg/resvg-wasm`](https://github.com/thx/resvg-js)
    using the bundled font. Text is drawn slightly smaller than Graphviz
-   measured it, so it is never cut off.
+   measured it, so it is never cut off. The pixels are written as an RGB PNG
+   with `node:zlib` (`src/diagram/png.ts`).
 6. Store the PNG as a commit under `refs/er-diff-action/` with the Git Data API,
    delete expired and superseded images, then write the comment.
 

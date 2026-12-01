@@ -11,6 +11,7 @@ import {
   SVG_SIZE,
   TEXT_SHRINK,
 } from './const.ts'
+import { encodePng } from './png.ts'
 import type { PngSize, Renderer, RendererAssets } from './type.ts'
 
 /**
@@ -53,11 +54,12 @@ export const createRenderer = async ({
       const resvg = new Resvg(svg, {
         font,
         fitTo: { mode: 'zoom', value: SCALE },
+        // encodePng drops the alpha channel, so every pixel must be opaque.
         background: 'white',
       })
       try {
         const image = resvg.render()
-        const png = image.asPng()
+        const png = encodePng(image.pixels, { width: image.width, height: image.height })
         image.free()
 
         return png

@@ -116,3 +116,36 @@ export const DOT_ESCAPE = new Map([
   ['\\', '\\\\'],
   ['"', '\\"'],
 ])
+
+/** The first bytes of every PNG file. */
+export const PNG_SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+
+export const PNG_CHUNK = {
+  HEADER: 'IHDR',
+  DATA: 'IDAT',
+  END: 'IEND',
+} as const
+
+/**
+ * IHDR holds the width and height, then 1 byte each for the bit depth, the colour type,
+ * and the compression, filter and interlace methods, which are all 0.
+ */
+export const PNG_HEADER = {
+  LENGTH: 13,
+  BIT_DEPTH: 8,
+  /** Truecolour without alpha. */
+  COLOR_TYPE_RGB: 2,
+} as const
+
+/**
+ * Filter type 0 (None) on every row. On diagrams it compressed smaller than Sub, Up,
+ * Average, Paeth and choosing a filter per row, and it costs nothing to apply.
+ */
+export const PNG_FILTER_NONE = 0
+
+/** zlib's default. Levels 8 and 9 save about 5% more and take two to five times longer. */
+export const PNG_DEFLATE_LEVEL = 6
+
+export const RGBA_CHANNELS = 4
+export const RGB_CHANNELS = 3
+export const UINT32_BYTES = 4
