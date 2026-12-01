@@ -1,0 +1,29 @@
+language js
+
+pattern literal() {
+  or {
+    JsStringLiteralExpression(),
+    JsNumberLiteralExpression(),
+    JsBooleanLiteralExpression(),
+    JsUnaryExpression(argument=JsNumberLiteralExpression())
+  }
+}
+
+or {
+  or {
+    `$left === $right`,
+    `$left !== $right`,
+    `$left == $right`,
+    `$left != $right`
+  } as $comparison where {
+    or { $left <: literal(), $right <: literal() },
+    not $left <: `typeof $_`,
+    not $right <: `typeof $_`,
+    not and { or { $left <: `$_.length`, $left <: `$_.size` }, $right <: `0` },
+    register_diagnostic(span=$comparison, message="リテラルとじかに比べない。as const の定数のオブジェクトを作り、その定数と比べる（docs/coding-standards.md）")
+  },
+  JsCaseClause(test=$test) as $case where {
+    $test <: literal(),
+    register_diagnostic(span=$test, message="case にリテラルをじかに書かない。as const の定数のオブジェクトを作り、その定数を書く（docs/coding-standards.md）")
+  }
+}

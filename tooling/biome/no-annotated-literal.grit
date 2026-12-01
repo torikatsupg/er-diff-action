@@ -1,0 +1,11 @@
+language js
+
+JsVariableDeclarator(variable_annotation=$annotation, initializer=$initializer) as $declarator where {
+  $annotation <: TsTypeAnnotation(),
+  $initializer <: JsInitializerClause(expression=$value),
+  $value <: or {
+    JsObjectExpression(),
+    JsArrayExpression()
+  },
+  register_diagnostic(span=$declarator, message="リテラルに型の注釈を付けない。推論に任せ、型に合わせたいときは satisfies を使う（docs/coding-standards.md）")
+}

@@ -1,0 +1,29 @@
+{
+  "filters": {
+    "comments": true,
+    "node-types": { "nodeTypes": ["BlockQuote"] }
+  },
+  "rules": {
+    "@textlint-ja/preset-ai-writing": {
+      "ai-tech-writing-guideline": false
+    },
+    "preset-ja-technical-writing": {
+      "no-mix-dearu-desumasu": {
+        "preferInHeader": "",
+        "preferInBody": "",
+        "preferInList": "",
+        "strict": false
+      },
+      "sentence-length": { "max": 100, "severity": "warning" },
+      "max-ten": { "max": 3, "severity": "warning" },
+      "max-comma": { "max": 3, "severity": "warning" },
+      "max-kanji-continuous-len": { "max": 6, "severity": "warning" },
+      "no-doubled-joshi": { "severity": "warning" },
+      "ja-no-mixed-period": { "severity": "warning" },
+      "arabic-kanji-numbers": { "severity": "warning" },
+      "no-exclamation-question-mark": { "severity": "warning" },
+      "ja-unnatural-alphabet": { "severity": "warning" },
+      "ja-no-weak-phrase": { "severity": "warning" }
+    }
+  }
+}
