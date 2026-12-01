@@ -42,11 +42,6 @@ export type TableDiff = {
   status: Status
   /** Keyed by nameKey(column name). */
   columns: Map<string, ColumnDiff>
-  /**
-   * A foreign key is the same constraint on both sides when it has the same name
-   * (PostgreSQL) or, unnamed, the same columns (SQLite), and points at the same
-   * table. Then a change is in `changed`; any other difference is removed and added.
-   */
   relations: {
     removed: ForeignKey[]
     added: ForeignKey[]
@@ -56,9 +51,7 @@ export type TableDiff = {
     removed: Index[]
     added: Index[]
   }
-  /** The base name, when a migration renamed the table (see applyRenames). */
   renamedFrom?: string
-  /** Human readable descriptions of what changed. */
   notes: string[]
 }
 
@@ -85,9 +78,7 @@ export type Risk = {
 export type KeyLabels = {
   /** Markers per nameKey(column name). */
   columns: Map<string, string[]>
-  /** The label of each foreign key, in the table's order. */
   foreignKeys: string[]
-  /** The label of each index, in the table's order. */
   indexes: string[]
 }
 

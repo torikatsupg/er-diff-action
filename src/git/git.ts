@@ -51,11 +51,10 @@ const fetchCommit = async (cwd: string, commit: string) => {
       commit,
     ])
   } catch {
-    // Fall through: the caller reports what is missing.
+    // Best effort: a commit that is still missing shows up as unknown parents.
   }
 }
 
-/** Null when the parents are unknown, so the caller can fetch and try again. */
 const readParents = async (cwd: string, commit: string) => {
   try {
     const line = (await runGit(cwd, ['rev-list', '--parents', '-n', '1', commit]))

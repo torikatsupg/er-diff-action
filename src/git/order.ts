@@ -2,10 +2,6 @@ import { DIGIT_OR_NON_DIGIT_RUN, ORDER, STARTS_WITH_DIGIT } from './const.ts'
 import { getBaseName } from './path.ts'
 import type { Order } from './type.ts'
 
-/**
- * Orders migration files: by file name (numbers compared as numbers, or plain
- * code unit order), then by full path.
- */
 export const orderFiles = <T extends { path: string }>(files: readonly T[], order: Order) => {
   const compareNames = order === ORDER.NUMERIC ? compareNumeric : compareLexical
 

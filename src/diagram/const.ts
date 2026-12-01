@@ -1,6 +1,5 @@
 import { STATUS } from '../diff/const.ts'
 
-/** Which tables the diagram draws. */
 export const SCOPE = {
   /** Changed tables and the tables directly linked to them by foreign keys. */
   RELATED: 'related',

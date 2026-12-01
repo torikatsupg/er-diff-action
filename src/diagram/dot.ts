@@ -83,13 +83,9 @@ export const buildDot = ({
   return `${lines.join('\n')}\n`
 }
 
-/**
- * Escapes text for a double-quoted DOT string.
- */
 const escapeDotString = (text: string) =>
   text.replace(DOT_SPECIAL_CHAR, (char) => DOT_ESCAPE.get(char) ?? char).replace(CONTROL_CHARS, ' ')
 
-/** The selected tables of both versions, sorted by name, as nodes keyed by nameKey(). */
 const buildNodes = (
   before: Schema,
   after: Schema,
@@ -188,7 +184,6 @@ const mergeColumns = (
   ).rows
 }
 
-/** Large tables show only changed and key columns, unless that would hide a single column. */
 const listVisibleRows = (
   rows: readonly Row[],
   labelsBefore: KeyLabels | null,
@@ -214,7 +209,6 @@ const listVisibleRows = (
   return rows.length - keep.size >= MIN_COLLAPSED ? keep : all
 }
 
-/** The lines of a child table: those removed (as of before) and those it has now. */
 const planEdges = (child: TableNode, before: Schema, after: Schema): EdgePlan[] => [
   ...(child.before ? planRemovedEdges(child, child.before, before) : []),
   ...(child.after ? planCurrentEdges(child, child.after, after) : []),
@@ -292,7 +286,6 @@ const drawEdge = (
   ].join('\n')
 }
 
-/** The port of the row that holds the column, when that row is drawn. */
 const drawPort = (node: TableNode, column: string | undefined, side: PortSide) => {
   const index = node.rows.findIndex((row) => isSameName(row.name, column ?? ''))
 
@@ -339,7 +332,6 @@ const drawTable = (node: TableNode) => {
   const { table, diff, rows, visible } = node
   const tableStatus =
     diff?.status === STATUS.ADDED || diff?.status === STATUS.REMOVED ? diff.status : undefined
-  // A renamed table has a yellow header that shows the old and the new name.
   const headStatus = tableStatus ?? (diff?.renamedFrom ? STATUS.CHANGED : undefined)
   const header = headStatus ? COLORS[headStatus].fill : diff ? HEADER : MUTED.header
   const border = tableStatus ? COLORS[tableStatus].line : diff ? BORDER : MUTED.border
@@ -393,10 +385,6 @@ const drawRow = ({ labelsBefore, labelsAfter }: TableNode, row: Row, i: number) 
   )
 }
 
-/**
- * Rows under the columns: referential actions of foreign keys, indexes that
- * were added or removed, and the changes of relationships.
- */
 const drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }: TableNode) => {
   const tableStatus = diff?.status
   // One row per foreign key whose relationship changed, or that has
@@ -447,7 +435,6 @@ const drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }: TableNod
   return [...removedForeignKeys, ...currentForeignKeys, ...removedIndexes, ...currentIndexes]
 }
 
-/** The label of an item, found by its place in the table's list. */
 const pickLabel = <T>(
   labels: readonly string[] | undefined,
   items: readonly T[] | undefined,
@@ -464,10 +451,6 @@ const drawFooterRow = (text: string, status: Status | undefined) => {
 const describeKeys = (index: Index) =>
   `(${index.keys})${index.where ? ` WHERE ${index.where}` : ''}`
 
-/**
- * Type with "?" when NULL is allowed, and the default; for a changed column,
- * each part that differs is written as "old → new".
- */
 const describeAttributes = ({ diff, before, after, current }: Row) => {
   if (diff?.status !== STATUS.CHANGED || !before || !after) {
     return [...describeType(current), ...describeDefault(current)].join(' ')

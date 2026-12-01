@@ -13,7 +13,6 @@ export const useDialect = (dialect: Dialect) => {
   isCaseSensitive = dialect === DIALECT.POSTGRES
 }
 
-/** The form of a name used to compare it and as a map key. */
 export const nameKey = (name: string) => (isCaseSensitive ? name : name.toLowerCase())
 
 export const isSameName = (a: string, b: string) => nameKey(a) === nameKey(b)

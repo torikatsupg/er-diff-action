@@ -6,7 +6,6 @@ import { DIALECT } from '../schema/const.ts'
 import { BOOLEAN_INPUT, INPUT_DEFAULT } from './const.ts'
 import type { Inputs } from './type.ts'
 
-/** Reads and checks the inputs; throws with a message that names the input. */
 export const readInputs = (): Inputs => {
   const include = readList('migrations')
   if (include.length === 0) {
@@ -35,7 +34,6 @@ export const readInputs = (): Inputs => {
   }
 }
 
-/** The value of an input that must be one of the values of a const object. */
 const readChoice = <T extends string>(name: string, choices: Record<string, T>, fallback: T) => {
   const value = core.getInput(name) || fallback
   const choice = Object.values(choices).find((candidate) => candidate === value)
@@ -56,7 +54,6 @@ const readPositive = (name: string, fallback: string) => {
   return number
 }
 
-/** One item per line or separated by commas. */
 const readList = (name: string) =>
   core
     .getMultilineInput(name)

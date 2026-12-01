@@ -37,11 +37,6 @@ import type {
   RawTable,
 } from './type.ts'
 
-/**
- * Applies migrations, in order, to an empty PostgreSQL database running in
- * this process (PGlite) and reads the schema from information_schema and
- * pg_catalog.
- */
 export const loadPostgres = async (files: readonly MigrationFile[]) => {
   // Loaded on demand so a SQLite run does not pay for starting PGlite.
   const { PGlite } = await import('@electric-sql/pglite')
@@ -277,8 +272,6 @@ const readTable = (catalog: PgCatalog, oid: number, relation: PgRelation) => {
           definition: idx.def,
           keys: parts.keys,
           where: parts.where,
-          // pg_get_indexdef without the index and table names: the method, key
-          // order, collation, INCLUDE and WHERE all count; the names do not.
           signature: idx.def.replace(PG_INDEX_NAMES, 'CREATE $1INDEX ON '),
         }
       }),
@@ -322,7 +315,6 @@ const readTable = (catalog: PgCatalog, oid: number, relation: PgRelation) => {
 const isForeignKey = (constraint: PgConstraintRow) =>
   constraint.type === PG_CONSTRAINT_TYPE.FOREIGN_KEY
 
-/** attgenerated is an empty string for an ordinary column. */
 const isGenerated = (attribute: PgAttributeRow) => Boolean(attribute.generated)
 
 /** Tables outside the public schema are shown with their schema. */
@@ -359,10 +351,6 @@ const toNumbers = (value: unknown) => {
     .map(Number)
 }
 
-/**
- * The key list (inside the parentheses after USING method) and the WHERE
- * clause of an index definition from pg_get_indexdef.
- */
 const parseIndexParts = (def: string): IndexParts => {
   const using = def.search(PG_INDEX_USING)
   const open = def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using)

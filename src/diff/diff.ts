@@ -92,7 +92,6 @@ export const describeIndex = (index: Index) => {
   return `${index.partial ? 'partial ' : ''}${kind} (${index.keys})${where}`
 }
 
-/** Undefined when the table is the same on both sides. */
 const diffTable = (
   before: Table | undefined,
   after: Table | undefined,
@@ -295,7 +294,6 @@ const describeLine = (table: Table, fk: ForeignKey) => {
 
 const joinColumns = (fk: ForeignKey) => fk.columns.map(nameKey).join(',')
 
-/** What changed in a relationship that still connects the same two tables, each as "old → new". */
 const describeRelationChanges = (before: Table, old: ForeignKey, after: Table, now: ForeignKey) => {
   const list = (names: readonly string[]) => names.join(', ')
   const areColumnsChanged = nameKey(list(old.columns)) !== nameKey(list(now.columns))
@@ -323,7 +321,6 @@ const describeRelationChanges = (before: Table, old: ForeignKey, after: Table, n
   ]
 }
 
-/** An index is the same on both sides when what it does is the same, whatever its name. */
 const diffIndexes = (before: Table, after: Table) => {
   const beforeSignatures = new Set(before.indexes.map((i) => i.signature))
   const afterSignatures = new Set(after.indexes.map((i) => i.signature))

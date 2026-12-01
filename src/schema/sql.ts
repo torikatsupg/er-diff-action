@@ -21,10 +21,6 @@ import type { Dialect, Statement } from './type.ts'
  */
 export const splitStatements = (sql: string, dialect: Dialect) => [...scanStatements(sql, dialect)]
 
-/**
- * Finds the expressions of CHECK constraints in a CREATE TABLE statement,
- * skipping string literals, quoted identifiers and comments.
- */
 export const findChecks = (sql: string) => [...scanChecks(sql)]
 
 /** The index of the ")" that closes the "(" at `open`, or the text length when it never closes. */
@@ -54,7 +50,6 @@ export const matchParen = (sql: string, open: number) => {
   return sql.length
 }
 
-/** Turns every run of whitespace into one space and trims the ends. */
 export const collapseWhitespace = (text: string) => text.replace(WHITESPACE_RUN, ' ').trim()
 
 function* scanStatements(sql: string, dialect: Dialect): Generator<Statement> {
@@ -131,7 +126,6 @@ function* scanChecks(sql: string) {
 const isCommentStart = (sql: string, i: number) =>
   sql.startsWith(SQL_TOKEN.LINE_COMMENT, i) || sql.startsWith(SQL_TOKEN.BLOCK_COMMENT_START, i)
 
-/** The index after the comment that starts at `start`. */
 const skipComment = (sql: string, start: number) => {
   if (sql.startsWith(SQL_TOKEN.LINE_COMMENT, start)) {
     const end = sql.indexOf('\n', start)
@@ -158,7 +152,6 @@ const skipQuoted = (sql: string, start: number, quote: string) => {
   return sql.length
 }
 
-/** The index after the "[name]" identifier that starts at `start`. */
 const skipBracketed = (sql: string, start: number) => {
   const end = sql.indexOf(SQL_CHAR.CLOSE_BRACKET, start + 1)
   return end < 0 ? sql.length : end + 1
@@ -166,7 +159,7 @@ const skipBracketed = (sql: string, start: number) => {
 
 const findDollarTag = (sql: string, i: number) => DOLLAR_TAG.exec(sql.slice(i))?.[0]
 
-/** The index after the closing tag; the whole rest when it is never closed. */
+/** A body that is never closed runs to the end of the text. */
 const skipDollarQuoted = (sql: string, start: number, tag: string) => {
   const end = sql.indexOf(tag, start + tag.length)
   return end < 0 ? sql.length : end + tag.length

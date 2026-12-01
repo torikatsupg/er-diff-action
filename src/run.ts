@@ -28,7 +28,6 @@ import { loadSchema } from './schema/load.ts'
 import { MigrationError } from './schema/migrationError.ts'
 import { filterEffectiveRenames, findRenames } from './schema/renames.ts'
 
-/** The whole run of the action for one pull request event. */
 export const run = async (assets: RendererAssets) => {
   const pullRequestEvent = 'pull_request'
   const { context } = github
@@ -228,7 +227,6 @@ export const run = async (assets: RendererAssets) => {
   await writeComment(octokit, where, existing, body)
 }
 
-/** The result when the diagram is left out; the comment says why. */
 const omit = (omittedReason: string) => ({
   imageUrl: null,
   omittedReason,

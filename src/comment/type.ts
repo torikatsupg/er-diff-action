@@ -10,7 +10,6 @@ export type Side = ValueOf<typeof SIDE>
 export type Marker = {
   id: string
   format: number
-  /** Fingerprint of the inputs the comment was made from. */
   key: string | null
   state: State
   /** When the linked image expires (ISO 8601, UTC). */
@@ -32,7 +31,6 @@ export type ChangesBodyInput = {
   risks: readonly Risk[]
   /** Null when the diagram was left out. */
   imageUrl: string | null
-  /** Why the diagram was left out. */
   omittedReason: string | null
   /** When the image expires (ISO 8601). */
   expires: string | null

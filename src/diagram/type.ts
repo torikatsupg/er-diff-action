@@ -20,9 +20,7 @@ export type DotOptions = {
   title: string
   edgeStyle: EdgeStyle
   direction: Direction
-  /** Hide unchanged non-key columns of large tables. */
   collapse: boolean
-  /** Name changed lines on the line itself (kept for experiments; off in the action). */
   lineLabels?: boolean
 }
 
@@ -37,9 +35,8 @@ export type PngSize = {
 }
 
 export type Renderer = {
-  /** DOT to SVG with Graphviz; throws on Graphviz errors. The SVG never leaves the process. */
+  /** DOT to SVG with Graphviz; throws on Graphviz errors. */
   renderSvg: (dot: string) => string
-  /** Size of the PNG renderPng would produce. */
   measurePng: (svg: string) => PngSize
   renderPng: (svg: string) => Uint8Array
 }

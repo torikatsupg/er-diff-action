@@ -1,7 +1,6 @@
 import { DefaultArtifactClient } from '@actions/artifact'
 import type { UploadOptions } from './type.ts'
 
-/** Uploads one file as a non-zipped artifact and returns its URL. */
 export const uploadImage = async ({
   path,
   retentionDays,

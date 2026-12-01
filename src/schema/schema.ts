@@ -51,7 +51,6 @@ export const normalizeAction = (value: unknown): Action => {
 const sortKeyOfIndex = (idx: Index) =>
   `${idx.unique ? 0 : 1}|${idx.columns ? nameKey(idx.columns.join(',')) : `~${idx.definition}`}`
 
-/** The primary key and non-partial unique indexes or constraints, used to derive cardinality. */
 const listUniqueColumnSets = (table: RawTable, indexes: readonly Index[]) => {
   const pk = table.columns
     .filter((c) => c.pk > 0)

@@ -7,7 +7,7 @@ import { orderFiles } from './order.ts'
 import { getBaseName } from './path.ts'
 import type { FileEntry, SelectOptions } from './type.ts'
 
-/** Lists every regular file of a commit with its blob SHA. Symbolic links are skipped. */
+/** Symbolic links are skipped. */
 export const listFiles = async (cwd: string, commit: string) => {
   const out = await runGit(cwd, ['ls-tree', '-r', '-z', '--full-tree', assertObjectId(commit)])
 
@@ -24,7 +24,6 @@ export const listFiles = async (cwd: string, commit: string) => {
     .map(({ path, sha }): FileEntry => ({ path, sha }))
 }
 
-/** Picks the migration files among the files of a commit and puts them in apply order. */
 export const selectFiles = (all: readonly FileEntry[], options: SelectOptions) => {
   const includes = options.include.map(globToRegExp)
   const excludes = options.exclude.map((pattern) => ({

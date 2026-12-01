@@ -38,10 +38,6 @@ import type {
 
 type Row = Record<string, SQLOutputValue>
 
-/**
- * Applies migrations, in order, to an empty in-memory SQLite database and
- * reads the schema.
- */
 export const loadSqlite = async (files: readonly MigrationFile[]) => {
   const db = new DatabaseSync(':memory:', {
     // Match the defaults of the sqlite3 command line shell, which migrations
@@ -231,14 +227,10 @@ const readIndexes = (queries: SqliteQueries, tableName: string) =>
         definition: sql ?? `UNIQUE (${keyColumns.join(', ')})`,
         keys: parts.keys,
         where: parts.where,
-        // What the index does, without its name: an index renamed, or a
-        // UNIQUE constraint replaced by a unique index on the same columns,
-        // is the same index.
         signature: `${isUnique ? 'unique' : 'index'} (${toSqlKey(parts.keys)})${parts.where ? ` where ${toSqlKey(parts.where)}` : ''}`,
       }
     })
 
-/** The key list and WHERE clause of a CREATE INDEX statement. */
 const parseIndexParts = (sql: string): IndexParts => {
   const open = sql.indexOf('(')
   if (open < 0) {
@@ -297,10 +289,6 @@ const readForeignKeys = (queries: SqliteQueries, tableName: string) => {
     })
 }
 
-/**
- * Resolves referenced table names (identifiers are case-insensitive) and
- * implicit references to the parent's primary key.
- */
 const resolveForeignKeys = (tables: readonly SqliteTable[]) =>
   tables.map((table) => ({
     ...table,

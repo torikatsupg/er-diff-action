@@ -78,7 +78,6 @@ const shrinkText = (svg: string) =>
     (_, size: string) => `font-size="${(Number(size) * TEXT_SHRINK).toFixed(2)}"`,
   )
 
-/** Size of the PNG the SVG would become. */
 const measureSvg = (svg: string): PngSize => {
   const match = svg.match(SVG_SIZE)
   if (!match) {
