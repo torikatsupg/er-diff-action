@@ -2,16 +2,25 @@
   "name": "er-diff-action",
   "version": "0.1.0",
   "private": true,
-  "description": "Comment colored before/after ER diagrams of migration changes on pull requests",
+  "description": "Comment a colored ER diagram of migration changes on pull requests",
   "license": "MIT",
   "type": "module",
+  "packageManager": "pnpm@10.32.1",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.18"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "tsc": "tsc --noEmit",
     "test": "node --test --disable-warning=ExperimentalWarning \"test/**/*.test.js\"",
-    "render-local": "node --disable-warning=ExperimentalWarning scripts/render-local.mjs"
+    "lint": "biome check --error-on-warnings . && pnpm run lint:deps && pnpm run lint:unused && pnpm run lint:textlint",
+    "lint:deps": "depcruise src scripts --config .dependency-cruiser.cjs --ts-config tsconfig.json",
+    "lint:unused": "knip --no-config-hints && knip --production --treat-config-hints-as-errors",
+    "lint:textlint": "textlint --config .textlintrc.json \"docs/**/*.md\"",
+    "format": "biome check --write .",
+    "check": "pnpm run lint && pnpm run tsc && pnpm run test && pnpm run build",
+    "render-local": "node scripts/renderLocal.ts",
+    "test:ts": "vitest run"
   },
   "dependencies": {
     "@actions/artifact": "6.3.1",
@@ -22,6 +31,23 @@
     "@viz-js/viz": "3.31.0"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "@biomejs/biome": "2.5.15",
+    "@textlint-ja/textlint-rule-preset-ai-writing": "1.7.0",
+    "@types/node": "24.19.4",
+    "dependency-cruiser": "18.6.0",
+    "esbuild": "0.28.2",
+    "knip": "6.41.0",
+    "textlint": "15.8.0",
+    "textlint-filter-rule-comments": "1.3.0",
+    "textlint-filter-rule-node-types": "1.1.0",
+    "textlint-rule-preset-ja-technical-writing": "12.0.2",
+    "typescript": "6.0.3",
+    "vitest": "5.0.5"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@biomejs/biome",
+      "esbuild"
+    ]
   }
 }

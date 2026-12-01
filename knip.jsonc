@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/knip/schema-jsonc.json",
+  // 使われていないファイル・export・依存と、package.json に無い依存を落とす（docs/coding-standards.md）。
+  // 通常のモードと --production の 2 回走らせる。--production はテストを読まないので、テストだけが使う export も報告する。
+  // エントリの末尾の ! は --production でもエントリにする印。
+  "entry": ["src/index.ts!", "scripts/build.ts!", "scripts/renderLocal.ts"],
+  "project": ["src/**/*.ts!", "scripts/**/*.ts!"],
+  // dist/ に置くファイル（WebAssembly・データ・フォント）は scripts/build.ts が node_modules から写すだけで、import しない。
+  "ignoreDependencies": ["@resvg/resvg-wasm"]
+}
