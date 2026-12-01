@@ -181,6 +181,38 @@ describe('buildDot', () => {
     expect(e).toContain('INT? → TEXT?')
   })
 
+  it('shows only the new markers on a column whose keys changed, and the old ones on a removed column', async () => {
+    const old = await loadSqlite(`
+      CREATE TABLE u (id INTEGER PRIMARY KEY);
+      CREATE TABLE c (id INTEGER PRIMARY KEY, d INT REFERENCES u, e INT REFERENCES u, f INT REFERENCES u);
+      CREATE INDEX c_d ON c (d);
+      CREATE INDEX c_e ON c (e);`)
+    const next = await loadSqlite(`
+      CREATE TABLE u (id INTEGER PRIMARY KEY);
+      CREATE TABLE c (id INTEGER PRIMARY KEY, d INT, e INT REFERENCES u);
+      CREATE UNIQUE INDEX c_e ON c (e);`)
+    const text = buildDot({
+      before: old,
+      after: next,
+      diff: diffSchemas(old, next),
+      selected: new Set(['c']),
+      title: 'T',
+      collapse: true,
+    })
+    const d = findRow(text, 'c', 'd')
+    const e = findRow(text, 'c', 'e')
+    const f = findRow(text, 'c', 'f')
+
+    expect(findKeyCell(e)).toBe('FK UQ')
+    expect(e).not.toContain('→')
+    expect(e).toContain(COLORS.changed.fill)
+    expect(e).toContain(`>${COLORS.changed.mark}<`)
+    expect(findKeyCell(d)).toBe('')
+    expect(d).toContain(COLORS.changed.fill)
+    expect(findKeyCell(f)).toBe('FK3')
+    expect(f).toContain(COLORS.removed.fill)
+  })
+
   it('colours a column whose foreign key points at another table', () => {
     const pubId = findRow(dot, 'books', 'pub_id')
 

@@ -54,7 +54,10 @@ The diagram uses crow's foot notation and has no legend.
 - **Red**: removed tables, columns and indexes. **Green**: added ones. A removed
   or added table has its header in the same color.
 - **Yellow**: columns whose type, NULL, default or keys (PK, FK, UQ) changed.
-  The row shows each change as `old → new`, e.g. `INTEGER → TEXT` or `— → FK`.
+  The row shows a type, NULL or default change as `old → new`, e.g.
+  `INTEGER → TEXT`. The key cell shows only the new markers (`FK1 IX1`), because
+  the numbers are per table and per version; what changed in the keys is written
+  under the columns (see below). A removed column keeps its old markers.
   A foreign key is compared by its columns and the table it points at, so a
   column whose foreign key now points at another table is yellow even when its
   marker stays the same (`FK2`).

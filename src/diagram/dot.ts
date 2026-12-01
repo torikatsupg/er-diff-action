@@ -328,16 +328,10 @@ const drawRow = (
   const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : ''
   const joinLabels = (labels: KeyLabels | null) =>
     (labels?.columns.get(names.toKey(row.name)) ?? []).join(' ')
-  const keysBefore = row.before ? joinLabels(labelsBefore) : ''
-  const keysAfter = row.after ? joinLabels(labelsAfter) : ''
-  // The markers can stay the same while the key changed (FK1 grew from one to two
-  // columns); then the yellow row alone shows it.
-  const keys =
-    row.diff?.changed.keys && keysBefore !== keysAfter
-      ? `${keysBefore || EMPTY_MARK} → ${keysAfter || EMPTY_MARK}`
-      : row.after
-        ? keysAfter
-        : keysBefore
+  // A changed column shows only its new markers: the numbers are per table and per
+  // version, so an old → new pair is hard to read. The yellow row and the footer rows
+  // say what changed; a removed column has no new markers and keeps its old ones.
+  const keys = joinLabels(row.after ? labelsAfter : labelsBefore)
   const name = row.current.pk > 0 ? `<B>${escapeLabel(row.name)}</B>` : escapeLabel(row.name)
 
   return (
