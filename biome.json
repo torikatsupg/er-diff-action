@@ -64,6 +64,13 @@
   },
   "overrides": [
     {
+      "includes": ["src/**", "scripts/**", "!src/utils/**"],
+      "plugins": [
+        "./tooling/biome/no-identity-arrow.grit",
+        "./tooling/biome/no-constant-arrow.grit"
+      ]
+    },
+    {
       "includes": ["src/**", "scripts/**", "!**/*.test.ts"],
       "plugins": ["./tooling/biome/no-literal-comparison.grit"]
     }

@@ -1,0 +1,11 @@
+language js
+
+or {
+  `($x) => $x`,
+  `$x => $x`,
+  JsArrowFunctionExpression(parameters=JsParameters(items=[
+    JsFormalParameter(binding=$binding, type_annotation=TsTypeAnnotation())
+  ]), body=$body) as $typed where { $binding <: $body }
+} as $arrow where {
+  register_diagnostic(span=$arrow, message="引数をそのまま返すだけの関数を書かない。src/utils/function.ts の identity を使う（docs/coding-standards.md）")
+}
