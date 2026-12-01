@@ -1,6 +1,6 @@
 import type * as github from '@actions/github'
 import type { ImageFailureReason } from '../comment/type.ts'
-import type { Direction, EdgeStyle, Scope } from '../diagram/type.ts'
+import type { Scope } from '../diagram/type.ts'
 import type { Dialect } from '../schema/type.ts'
 
 export type Octokit = ReturnType<typeof github.getOctokit>
@@ -11,10 +11,7 @@ export type Inputs = {
   exclude: string[]
   scope: Scope
   maxTables: number
-  maxPixels: number
   retentionDays: number
-  edgeStyle: EdgeStyle
-  direction: Direction
   collapse: boolean
   id: string
   token: string

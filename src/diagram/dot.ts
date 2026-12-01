@@ -5,30 +5,24 @@ import type { KeyLabels, Status, TableDiff } from '../diff/type.ts'
 import { ACTION } from '../schema/const.ts'
 import { compareNames, findTable, isSameName, nameKey, useDialect } from '../schema/name.ts'
 import type { Column, ForeignKey, Index, Schema, Table } from '../schema/type.ts'
+import { escapeHtml } from '../utils/escapeHtml.ts'
 import {
   BORDER,
   COLLAPSE_ABOVE,
   COLORS,
   CONTROL_CHARS,
-  DIRECTION,
   DOT_ESCAPE,
   DOT_SPECIAL_CHAR,
-  EDGE_STYLE,
   ELLIPSIS,
   FONT,
   HEADER,
-  HTML_ESCAPE,
-  HTML_SPECIAL_CHAR,
   MAX_TEXT_LENGTH,
   MIN_COLLAPSED,
   MUTED,
   NON_ASCII,
-  PORT_SIDE,
-  RANKDIR,
-  SPLINES,
   TEXT,
 } from './const.ts'
-import type { DotOptions, EdgeOptions, EdgePlan, PortSide, Row, TableNode } from './type.ts'
+import type { DotOptions, EdgePlan, Row, TableNode } from './type.ts'
 
 /**
  * Builds the DOT source of one diagram that overlays the schema before and
@@ -36,36 +30,20 @@ import type { DotOptions, EdgeOptions, EdgePlan, PortSide, Row, TableNode } from
  * the cardinality; the PK / FK / UQ / IX markers in the boxes show which
  * columns take part.
  *
- * Tables point up (vertical) or left (horizontal) to the tables they reference.
- * Without lineLabels, a change to a relationship is only written under the child
- * table's columns, not on the line.
+ * Tables point up to the tables they reference. A change to a relationship is only written under the child table's columns,
+ * not on the line.
  */
-export const buildDot = ({
-  before,
-  after,
-  diff,
-  selected,
-  title,
-  edgeStyle,
-  direction,
-  collapse,
-  lineLabels = false,
-}: DotOptions) => {
+export const buildDot = ({ before, after, diff, selected, title, collapse }: DotOptions) => {
   useDialect(after.dialect)
   const nodes = buildNodes(before, after, diff.tables, selected, collapse)
   const nodeList = [...nodes.values()]
-  const options = {
-    isOrtho: edgeStyle === EDGE_STYLE.ORTHO,
-    isVertical: direction === DIRECTION.VERTICAL,
-    hasLineLabels: lineLabels,
-  }
   const plans = nodeList.flatMap((node) => planEdges(node, before, after))
   // Unchanged relationships first; with outputorder=edgesfirst all lines go behind the boxes.
   const unchanged = plans.filter((plan) => plan.status === undefined)
   const changed = plans.filter((plan) => plan.status !== undefined)
   const lines = [
     'digraph er {',
-    `  graph [rankdir=${RANKDIR[direction]}, splines=${SPLINES[edgeStyle]}, outputorder=edgesfirst, forcelabels=true, ` +
+    `  graph [rankdir=TB, splines=ortho, outputorder=edgesfirst, forcelabels=true, ` +
       `nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, ` +
       `label="${escapeDotString(title)}"];`,
     `  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`,
@@ -76,7 +54,7 @@ export const buildDot = ({
           `  empty [shape=box, style="rounded,dashed", color="${MUTED.border}", label="(no tables)"];`,
         ]
       : []),
-    ...[...unchanged, ...changed].flatMap((plan) => drawEdge(plan, nodes, options) ?? []),
+    ...[...unchanged, ...changed].flatMap((plan) => drawEdge(plan, nodes) ?? []),
     '}',
   ]
 
@@ -127,7 +105,6 @@ const buildNodes = (
             labelsBefore,
             labelsAfter,
             id: `t${i}`,
-            lineLabelCount: 0,
           },
         ],
       ]
@@ -222,7 +199,6 @@ const planRemovedEdges = (child: TableNode, table: Table, schema: Schema) =>
       table,
       fk,
       status: STATUS.REMOVED,
-      what: [],
     }),
   )
 
@@ -236,7 +212,6 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
         table,
         fk,
         status: STATUS.CHANGED,
-        what: change.what,
       }
     }
     const isAdded = child.diff?.relations.added.includes(fk)
@@ -247,20 +222,17 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
       table,
       fk,
       status: isAdded ? STATUS.ADDED : undefined,
-      what: [],
     }
   })
 
 /**
  * One line, or null when the table it points at is not drawn. A relationship that
- * changed is drawn through a small node that holds its name when lineLabels is on;
- * otherwise it is a coloured line: dashed red (old) and green (new) when it points at
+ * changed is a coloured line: dashed red (old) and green (new) when it points at
  * another table, one yellow line when it still connects the same two tables.
  */
 const drawEdge = (
-  { child, schema, table, fk, status, what }: EdgePlan,
+  { child, schema, table, fk, status }: EdgePlan,
   nodes: Map<string, TableNode>,
-  { isOrtho, isVertical, hasLineLabels }: EdgeOptions,
 ) => {
   const parentTable = findTable(schema.tables, fk.refTable)
   const parent = parentTable && nodes.get(nameKey(parentTable.name))
@@ -268,60 +240,18 @@ const drawEdge = (
     return null
   }
   const ends = deriveRelationEnds(table, fk)
-  // Horizontal curved lines start at the referencing row and end at the
-  // referenced row: the child is usually left of its parent, so leave on the
-  // right and enter on the left. Vertically, lines from row sides would loop
-  // around the boxes, so they connect the boxes like ortho lines do.
-  const isRowToRow = !isOrtho && !isVertical
-  const from = isRowToRow
-    ? `${child.id}${drawPort(child, fk.columns[0], PORT_SIDE.EAST)}`
-    : child.id
-  const to = isRowToRow
-    ? `${parent.id}${drawPort(parent, fk.refColumns[0], PORT_SIDE.WEST)}`
-    : parent.id
   const tail = `arrowtail=${SYMBOL[ends.child]}`
   const head = `arrowhead=${SYMBOL[ends.parent]}`
   if (!status) {
-    return `  ${from} -> ${to} [${tail}, ${head}];`
+    return `  ${child.id} -> ${parent.id} [${tail}, ${head}];`
   }
-  const color = COLORS[status].line
   const style = [
-    `color="${color}"`,
+    `color="${COLORS[status].line}"`,
     'penwidth=2.2',
     ...(status === STATUS.REMOVED ? ['style=dashed'] : []),
   ].join(', ')
-  if (!hasLineLabels) {
-    return `  ${from} -> ${to} [${tail}, ${head}, ${style}];`
-  }
-  // Graphviz places nodes so they never overlap, whereas edge labels (and
-  // xlabels) can end up under a box with ortho lines and rankdir=LR. The line
-  // passes behind the name's white background.
-  const label = `${child.id}_${status.charAt(0)}${child.lineLabelCount}`
-  child.lineLabelCount += 1
-  const details = status === STATUS.CHANGED ? what : listActions(fk)
 
-  return [
-    `  ${label} [shape=plain, label=<${drawEdgeLabel(fk, color, details)}>];`,
-    `  ${from} -> ${label} [${tail}, arrowhead=none, ${style}];`,
-    `  ${label} -> ${to} [arrowtail=none, ${head}, ${style}];`,
-  ].join('\n')
-}
-
-const drawPort = (node: TableNode, column: string | undefined, side: PortSide) => {
-  const index = node.rows.findIndex((row) => isSameName(row.name, column ?? ''))
-
-  return index >= 0 && node.visible.has(index) ? `:"c${index}${side}":${side}` : ''
-}
-
-const drawEdgeLabel = (fk: ForeignKey, color: string, details: readonly string[]) => {
-  const text = [`${fk.columns.join(', ')} → ${fk.refTable}`, ...details]
-    .map((line) => escapeHtml(truncate(line)))
-    .join('<BR/>')
-
-  return (
-    '<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2" BGCOLOR="white">' +
-    `<TR><TD><FONT POINT-SIZE="9" COLOR="${color}">${text}</FONT></TD></TR></TABLE>`
-  )
+  return `  ${child.id} -> ${parent.id} [${tail}, ${head}, ${style}];`
 }
 
 /**
@@ -329,14 +259,10 @@ const drawEdgeLabel = (fk: ForeignKey, color: string, details: readonly string[]
  * characters outside ASCII and counts each as a space, so a space is added
  * for each of them to keep the cell wide enough.
  */
-const escapeHtml = (text: string) => {
+const escapeLabel = (text: string) => {
   const wide = (text.match(NON_ASCII) ?? []).length
 
-  return (
-    text
-      .replace(HTML_SPECIAL_CHAR, (char) => HTML_ESCAPE.get(char) ?? char)
-      .replace(CONTROL_CHARS, ' ') + ' '.repeat(wide)
-  )
+  return escapeHtml(text).replace(CONTROL_CHARS, ' ') + ' '.repeat(wide)
 }
 
 const truncate = (text: string) =>
@@ -361,7 +287,7 @@ const drawTable = (node: TableNode) => {
   const hidden = rows.length - visible.size
 
   const lines = [
-    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeHtml(mark + title)}</B>`, diff ? TEXT : undefined)}</TD></TR>`,
+    `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeLabel(mark + title)}</B>`, diff ? TEXT : undefined)}</TD></TR>`,
     ...rows.flatMap((row, i) => (visible.has(i) ? [drawRow(node, row, i)] : [])),
     ...(hidden > 0
       ? [
@@ -394,12 +320,12 @@ const drawRow = ({ labelsBefore, labelsAfter }: TableNode, row: Row, i: number) 
       : row.after
         ? keysAfter
         : keysBefore
-  const name = row.current.pk > 0 ? `<B>${escapeHtml(row.name)}</B>` : escapeHtml(row.name)
+  const name = row.current.pk > 0 ? `<B>${escapeLabel(row.name)}</B>` : escapeLabel(row.name)
 
   return (
     '<TR>' +
-    `<TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i}w">${drawFont(escapeHtml(status ? COLORS[status].mark : ''), color)}</TD>` +
-    `<TD${background} ALIGN="LEFT">${drawFont(escapeHtml(keys), color)}</TD>` +
+    `<TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i}w">${drawFont(escapeLabel(status ? COLORS[status].mark : ''), color)}</TD>` +
+    `<TD${background} ALIGN="LEFT">${drawFont(escapeLabel(keys), color)}</TD>` +
     `<TD${background} ALIGN="LEFT">${drawFont(name, color)}</TD>` +
     `<TD${background} ALIGN="LEFT" PORT="c${i}e">${drawFont(describeAttributes(row), color)}</TD>` +
     '</TR>'
@@ -479,7 +405,7 @@ const describeAttributes = ({ diff, before, after, current }: Row) => {
   const { changed } = diff
   const typePart =
     changed.type || changed.notNull
-      ? [escapeHtml(`${toTypeText(before) || EMPTY_MARK} → ${toTypeText(after) || EMPTY_MARK}`)]
+      ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} → ${toTypeText(after) || EMPTY_MARK}`)]
       : describeType(after)
   const defaultPart = changed.default
     ? [drawSmall(`DEFAULT ${before.default ?? EMPTY_MARK} → ${after.default ?? EMPTY_MARK}`)]
@@ -491,12 +417,12 @@ const describeAttributes = ({ diff, before, after, current }: Row) => {
 const toTypeText = (column: Column) => `${column.type}${column.notNull ? '' : '?'}`
 
 const describeType = (column: Column) =>
-  toTypeText(column) ? [escapeHtml(toTypeText(column))] : []
+  toTypeText(column) ? [escapeLabel(toTypeText(column))] : []
 
 const describeDefault = (column: Column) =>
   column.default === null ? [] : [drawSmall(`DEFAULT ${column.default}`)]
 
-const drawSmall = (text: string) => `<FONT POINT-SIZE="9">${escapeHtml(truncate(text))}</FONT>`
+const drawSmall = (text: string) => `<FONT POINT-SIZE="9">${escapeLabel(truncate(text))}</FONT>`
 
 /**
  * Wraps content in a FONT element. Graphviz rejects empty elements, so empty

@@ -69,11 +69,6 @@ export const SHORT_SHA_LENGTH = 7
 export const MAX_ERROR_DETAIL = 4000
 
 export const MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g
-export const AMPERSAND = /&/g
-export const LESS_THAN = /</g
-export const GREATER_THAN = />/g
-export const DOUBLE_QUOTE = /"/g
-export const AT_SIGN = /@/g
 export const BACKTICK = /`/g
 export const LINE_BREAKS = /[\r\n]+/g
 

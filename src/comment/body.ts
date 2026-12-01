@@ -1,16 +1,12 @@
 import { STATUS } from '../diff/const.ts'
 import type { OtherObject } from '../schema/type.ts'
+import { escapeHtml } from '../utils/escapeHtml.ts'
 import {
-  AMPERSAND,
-  AT_SIGN,
   BACKTICK,
   BODY_SLACK,
-  DOUBLE_QUOTE,
-  GREATER_THAN,
   HEADING,
   IMAGE_BOX,
   IMAGE_FAILURE,
-  LESS_THAN,
   LINE_BREAKS,
   MARKDOWN_SPECIAL_CHAR,
   MAX_BODY,
@@ -131,7 +127,7 @@ const describeImage = (
 
 const embedImage = ({ url, width, height }: DiagramImage) => {
   const scale = Math.min(1, IMAGE_BOX.WIDTH / width, IMAGE_BOX.HEIGHT / height)
-  const src = escapeAttribute(url)
+  const src = escapeHtml(url)
 
   return `<a href="${src}"><img src="${src}" alt="ER diagram" width="${Math.max(1, Math.round(width * scale))}" height="${Math.max(1, Math.round(height * scale))}"></a>`
 }
@@ -174,23 +170,7 @@ const fitList = (items: readonly string[], budget: number): FittedList => {
 
 /** Escapes text for safe use in the comment: HTML, Markdown emphasis, links, code and @-mentions. */
 const escapeMarkdown = (text: string) =>
-  text
-    .replace(MARKDOWN_SPECIAL_CHAR, '\\$1')
-    .replace(AMPERSAND, '&amp;')
-    .replace(LESS_THAN, '&lt;')
-    .replace(GREATER_THAN, '&gt;')
-    .replace(DOUBLE_QUOTE, '&quot;')
-    .replace(AT_SIGN, '&#64;')
-    .replace(LINE_BREAKS, ' ')
-
-const escapeHtml = (text: string) =>
-  text
-    .replace(AMPERSAND, '&amp;')
-    .replace(LESS_THAN, '&lt;')
-    .replace(GREATER_THAN, '&gt;')
-    .replace(AT_SIGN, '&#64;')
-
-const escapeAttribute = (text: string) => escapeHtml(text).replace(DOUBLE_QUOTE, '&quot;')
+  escapeHtml(text.replace(MARKDOWN_SPECIAL_CHAR, '\\$1')).replace(LINE_BREAKS, ' ')
 
 /** A path goes inside backticks, which it cannot close. */
 const escapeCode = (text: string) => text.replace(BACKTICK, "'").replace(LINE_BREAKS, ' ')

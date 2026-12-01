@@ -13,7 +13,8 @@ const setInputs = (inputs: Record<string, string>) => {
 
 describe('readInputs', () => {
   beforeEach(() => {
-    setInputs({ migrations: 'db/*.sql', 'github-token': 'token' })
+    // action.yml supplies the default of collapse-columns; getBooleanInput refuses an empty value.
+    setInputs({ migrations: 'db/*.sql', 'github-token': 'token', 'collapse-columns': 'true' })
   })
 
   afterEach(() => {
@@ -29,10 +30,7 @@ describe('readInputs', () => {
       exclude: [],
       scope: 'related',
       maxTables: 40,
-      maxPixels: 40000000,
       retentionDays: 7,
-      edgeStyle: 'ortho',
-      direction: 'vertical',
       collapse: true,
       id: 'default',
       token: 'token',
@@ -50,8 +48,6 @@ describe('readInputs', () => {
     setInputs({
       dialect: 'postgres',
       scope: 'all',
-      'edge-style': 'curved',
-      direction: 'horizontal',
       'collapse-columns': 'false',
       'max-tables': '5',
     })
@@ -59,11 +55,15 @@ describe('readInputs', () => {
     expect(readInputs()).toMatchObject({
       dialect: DIALECT.POSTGRES,
       scope: 'all',
-      edgeStyle: 'curved',
-      direction: 'horizontal',
       collapse: false,
       maxTables: 5,
     })
+  })
+
+  it('refuses a collapse-columns that is not true or false', () => {
+    setInputs({ 'collapse-columns': 'yes' })
+
+    expect(() => readInputs()).toThrow('collapse-columns')
   })
 
   it('names the input and the allowed values when a choice is wrong', () => {

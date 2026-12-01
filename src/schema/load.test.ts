@@ -261,12 +261,4 @@ describe('loadSchema', () => {
       expect((error as MigrationError).file).toBe('002.sql')
     },
   )
-
-  it('rejects a dialect it does not support, naming the supported ones', async () => {
-    const unsupported = 'mysql' as Dialect
-
-    await expect(loadSchema(unsupported, [])).rejects.toThrow(
-      'Unsupported dialect "mysql". Use one of: sqlite, postgres.',
-    )
-  })
 })

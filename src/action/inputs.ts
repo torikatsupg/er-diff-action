@@ -1,8 +1,8 @@
 import * as core from '@actions/core'
 import { MARKER_ID } from '../comment/const.ts'
-import { DIRECTION, EDGE_STYLE, SCOPE } from '../diagram/const.ts'
+import { SCOPE } from '../diagram/const.ts'
 import { DIALECT } from '../schema/const.ts'
-import { BOOLEAN_INPUT, INPUT_DEFAULT } from './const.ts'
+import { INPUT_DEFAULT } from './const.ts'
 import type { Inputs } from './type.ts'
 
 export const readInputs = (): Inputs => {
@@ -23,19 +23,22 @@ export const readInputs = (): Inputs => {
     exclude: readList('exclude'),
     scope: readChoice('scope', SCOPE, SCOPE.RELATED),
     maxTables: readPositive('max-tables', INPUT_DEFAULT.MAX_TABLES),
-    maxPixels: readPositive('max-pixels', INPUT_DEFAULT.MAX_PIXELS),
     retentionDays: readPositive('retention-days', INPUT_DEFAULT.RETENTION_DAYS),
-    edgeStyle: readChoice('edge-style', EDGE_STYLE, EDGE_STYLE.ORTHO),
-    direction: readChoice('direction', DIRECTION, DIRECTION.VERTICAL),
-    collapse:
-      readChoice('collapse-columns', BOOLEAN_INPUT, BOOLEAN_INPUT.TRUE) === BOOLEAN_INPUT.TRUE,
+    collapse: core.getBooleanInput('collapse-columns'),
     id,
     token: core.getInput('github-token', { required: true }),
   }
 }
 
-const readChoice = <T extends string>(name: string, choices: Record<string, T>, fallback: T) => {
-  const value = core.getInput(name) || fallback
+const readChoice = <T extends string>(name: string, choices: Record<string, T>, fallback: T) =>
+  pickChoice(name, choices, core.getInput(name) || fallback)
+
+/** The value of a const object that `value` names; an unknown value fails with the choices. */
+export const pickChoice = <T extends string>(
+  name: string,
+  choices: Record<string, T>,
+  value: string,
+) => {
   const choice = Object.values(choices).find((candidate) => candidate === value)
   if (choice === undefined) {
     throw new Error(`${name} must be one of ${Object.values(choices).join(', ')} (got "${value}").`)
