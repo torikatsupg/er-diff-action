@@ -38238,7 +38238,11 @@ var diffIndexes = (before, after, names) => {
   const changed = pairIndexes(removed, added, names);
   const isPaired = (index) => changed.some((c4) => c4.before === index || c4.after === index);
   return {
-    diff: { removed, added, changed },
+    diff: {
+      removed,
+      added,
+      changed
+    },
     notes: [
       ...changed.map((c4) => `${describeIndex(c4.before)} \u2192 ${describeIndexKeys(c4.after)}`),
       ...removed.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2)} removed`),
