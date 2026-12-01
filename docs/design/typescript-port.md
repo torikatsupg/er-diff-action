@@ -45,24 +45,30 @@ pair_reason: 外から見える振る舞いは危ない変更の一覧の見直�
 
 ### 3.3 src/diagram（作業 C）
 
+`const.ts`（`SCOPE`・`EDGE_STYLE`・`DIRECTION`）と `type.ts` は、D の入力の読み取りも使うので契約として先に置いた。
+
 - `select.ts`: `selectTables(before, after, diff, scope): Set<string>`（`nameKey` の名前）。
 - `dot.ts`: `buildDot(options): string`。options は `before`・`after`・`diff`・`selected`・`title`・`edgeStyle`・`direction`・`collapse` と、内部用の `lineLabels`。
 - `render.ts`: `createRenderer(assets): Promise<Renderer>`。`Renderer` は `renderSvg(dot)`・`measurePng(svg)`・`renderPng(svg)` を持つ。
-- `const.ts`: `SCOPE`・`EDGE_STYLE`・`DIRECTION`・色。
+- 色などの描画の定数は `const.ts` に足す。
 
-### 3.4 src/git・src/comment・src/action・入口（作業 D）
+### 3.4 src/git・src/comment・src/action（作業 D）と入口（作業 C）
 
 - `git/git.ts`: `runGit(cwd, args)`・`listParents(cwd, commit)`。
 - `git/files.ts`: `listFiles`・`selectFiles`・`readFiles`・`buildFingerprint`・`isSameFileList`。glob と並べ方は別のモジュールに置く。
 - `comment/marker.ts`: `formatMarker`・`parseMarker`・`isUpToDate`・`buildExpiry`。
 - `comment/body.ts`: `buildChangesBody`・`buildNoChangesBody`・`buildConflictBody`・`buildErrorBody`。
 - `action/inputs.ts`: `readInputs()`。`action/comment.ts`: `findComment`・`writeComment`。`action/artifact.ts`: `uploadImage`。
-- `run.ts`: `run(assets)`。`index.ts`: dist の入口。
-- `scripts/build.ts`・`scripts/renderLocal.ts`。
+- 作業 C が書く入口: `run.ts` の `run(assets)`、dist の入口の `index.ts`、`scripts/build.ts`・`scripts/renderLocal.ts`。
 
 ## 4. 進め方
 
-作業 B・C・D のテストは、SQL からスキーマを作るので作業 A に依存する。作業 A を先に終え、B・C・D を並列に進める。各作業は自分の Boundary（Issue #5）の外を編集しない。統合（古い JS の削除・`package.json` の scripts・dist・CI）はメインのセッションが行う。
+作業の間の依存に合わせて、次の順に進める。各作業は自分の Boundary の外を編集しない。
+
+1. 作業 A（`src/schema`）。B・C・D のテストは、SQL からスキーマを作るので A に依存する。
+2. 作業 B（`src/diff`）と作業 D（`src/git`・`src/comment`・`src/action`）を並列に進める。D のテストは、差分の値を手で組み立てて B に依存しない。
+3. 作業 C（`src/diagram` と `src/run.ts`・`src/index.ts`・`scripts/`）。図の組み立ては B の関数を使い、`run.ts` は全部をつなぐ。
+4. 統合はメインのセッションが行う。古い JS の削除・`package.json` の scripts・dist・CI である。
 
 ## 5. 危ない変更の一覧の見直し
 
@@ -83,8 +89,9 @@ pair_reason: 外から見える振る舞いは危ない変更の一覧の見直�
 | `src/diff/{cardinality,keys,diff,risk}.ts` とテスト | 新規 | B |
 | `src/diagram/*.ts` とテスト | 新規 | C |
 | `src/git/*.ts`・`src/comment/*.ts`・`src/action/*.ts` とテスト | 新規 | D |
-| `src/run.ts`・`src/index.ts`・`src/testing.ts` | 新規 | D |
-| `scripts/build.ts`・`scripts/renderLocal.ts` | 新規 | D |
+| `src/diagram/{const,type}.ts`・`src/testing.ts` | 新規（済み） | 契約 |
+| `src/run.ts`・`src/index.ts` | 新規 | C |
+| `scripts/build.ts`・`scripts/renderLocal.ts` | 新規 | C |
 | `src/*.js`・`src/dialects/*.js`・`test/*.js`・`scripts/*.mjs` | 削除 | 統合 |
 | `package.json`・`.github/workflows/*`・`dist/`・`README.md` | 更新 | 統合 |
 
