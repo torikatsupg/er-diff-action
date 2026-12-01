@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0 # the checks below need main and all tags
           persist-credentials: true # the push below needs the token
       - name: Move the major tag
         env:
@@ -26,5 +27,17 @@ jobs:
             exit 1
           fi
           MAJOR="${TAG%%.*}"
+          git fetch --force --tags origin
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$TAG^{commit}" origin/main; then
+            echo "::notice::$TAG is not on main, so $MAJOR was not moved"
+            exit 0
+          fi
+          HIGHEST="$(git tag --list "$MAJOR.*" --sort=-v:refname \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+          if [ "$HIGHEST" != "$TAG" ]; then
+            echo "::notice::$TAG is not the newest stable release of $MAJOR ($HIGHEST is), so $MAJOR was not moved"
+            exit 0
+          fi
           git tag --force "$MAJOR" "$TAG^{commit}"
           git push --force origin "refs/tags/$MAJOR"

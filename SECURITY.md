@@ -24,6 +24,9 @@ affected version, what an attacker can do, and steps to reproduce.
   which cannot reach files, the network or environment variables.
 - Pull request content is never passed to a shell, and names are escaped before
   they are put into the diagram or the comment.
+- The release workflow (`.github/workflows/release.yml`) is the only other
+  writer. It runs when a maintainer publishes a release and moves only the
+  `v<major>` tag, and only for the newest stable release on `main`.
 
 Details are in the [README](README.md#permissions) and the design documents in
 [`docs/design/`](docs/design/), including the
