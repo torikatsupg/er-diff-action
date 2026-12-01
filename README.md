@@ -18,6 +18,24 @@ Node: SQLite through `node:sqlite`, PostgreSQL through
 [PGlite](https://github.com/electric-sql/pglite), and Graphviz through
 WebAssembly. No database server, Graphviz or fonts are needed on the runner.
 
+## Example
+
+The diagram below is the SQLite demo schema (a fictional lending library) after
+[`003_branches_and_copies.sql`](https://github.com/torikatsupg/er-diff-action/pull/4)
+is added, drawn with `edge-style: ortho`. Red is removed, green is added, and
+yellow is changed. Click the image to see it at full size.
+
+<a href="docs/images/demo-sqlite.png"><img src="docs/images/demo-sqlite.png" alt="ER diagram of the demo library schema with the changes of migration 003: removed tables, columns and indexes in red, added ones in green, changed columns and relationships in yellow" width="640"></a>
+
+The comment on [demo pull request #4](https://github.com/torikatsupg/er-diff-action/pull/4)
+lists 16 changes to review. A few of them:
+
+- Drops table reservations
+- Drops column loans.book_id
+- Adds NOT NULL column loans.branch_id without a default
+- Changes ON DELETE of loans(member_id) → members to CASCADE (was NO ACTION)
+- Changes the type of fines.amount: INTEGER → NUMERIC(10, 2)
+
 ## The diagram
 
 The diagram uses crow's foot notation and has no legend.
@@ -272,6 +290,17 @@ user input to those packages.
 [`demo/postgres/migrations`](demo/postgres/migrations) hold the schema of a
 fictional lending library, and [`.github/workflows/demo.yml`](.github/workflows/demo.yml)
 runs the action on both for pull requests to this repository.
+
+[Pull request #4](https://github.com/torikatsupg/er-diff-action/pull/4) is kept
+open and never merged, so its comment stays as a live example. It adds
+`003_branches_and_copies.sql` on the branch `claude/er-diff-action-demo`.
+
+To redraw the image in this README, check out that branch, copy the migrations
+without and with `003` into two directories, and run:
+
+```sh
+pnpm run render-local sqlite <before dir> <after dir> <output dir>
+```
 
 ## License
 
