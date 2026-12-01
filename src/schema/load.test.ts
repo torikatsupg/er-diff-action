@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { identity } from '../utils/function.ts'
 import { DIALECT } from './const.ts'
 import { loadSchema } from './load.ts'
 import { MigrationError } from './migrationError.ts'
@@ -234,7 +235,7 @@ describe('loadSchema', () => {
     "SELECT $a$; ATTACH '/tmp/er-diff-attach.db' AS x; SELECT $a$;",
     "VACUUM INTO '/tmp/er-diff-vacuum.db';",
   ])('sqlite: refuses a migration that writes a file: %s', async (sql) => {
-    const error = await loadSqlite(sql).catch((err: unknown) => err)
+    const error = await loadSqlite(sql).catch(identity)
 
     expect(error).toBeInstanceOf(MigrationError)
     expect((error as MigrationError).message).toContain('ATTACH and VACUUM INTO are not allowed')
@@ -255,7 +256,7 @@ describe('loadSchema', () => {
       const error = await loadSchema(dialect, [
         { name: '001.sql', sql: 'CREATE TABLE a (id INT);' },
         { name: '002.sql', sql: 'ALTER TABLE nope ADD COLUMN c INT;' },
-      ]).catch((err: unknown) => err)
+      ]).catch(identity)
 
       expect(error).toBeInstanceOf(MigrationError)
       expect((error as MigrationError).file).toBe('002.sql')
