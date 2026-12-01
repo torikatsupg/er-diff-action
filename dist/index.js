@@ -32904,6 +32904,7 @@ var MULTIPLICITY = {
 var RISK_KIND = {
   TABLE_REMOVED: "table removed",
   TABLE_RENAMED: "table renamed",
+  COLUMN_RENAMED: "column renamed",
   COLUMN_REMOVED: "column removed",
   NOT_NULL: "not null",
   TYPE_CHANGED: "type changed",
@@ -33042,9 +33043,10 @@ var SQL_CHAR = {
   OPEN_PAREN: "(",
   CLOSE_PAREN: ")"
 };
-var IDENTIFIER_START = /[A-Za-z_]/;
-var IDENTIFIER_PART = /[A-Za-z0-9_$]/;
+var IDENTIFIER_START = /[A-Za-z_\u0080-\uffff]/;
+var IDENTIFIER_PART = /[A-Za-z0-9_$\u0080-\uffff]/;
 var WHITESPACE = /\s/;
+var DIGIT = /[0-9]/;
 var SQL_TOKEN = {
   LINE_COMMENT: "--",
   BLOCK_COMMENT_START: "/*",
@@ -33063,6 +33065,24 @@ var WHITESPACE_RUN = /\s+/g;
 var QUALIFIED_SEPARATOR = ".";
 var SQLITE_INDEX_WHERE = /\bWHERE\b([\s\S]*)$/i;
 var TRAILING_SEMICOLON = /;$/;
+var SQL_PIECE = {
+  /** An identifier written without quotes. */
+  WORD: "word",
+  /** A quoted identifier. */
+  QUOTED: "quoted",
+  SPACE: "space",
+  /** A string literal, a comment or a punctuation character. */
+  OTHER: "other"
+};
+var NOT_COLUMN_BEFORE = /* @__PURE__ */ new Set([".", ":"]);
+var NOT_COLUMN_AFTER = /* @__PURE__ */ new Set(["(", "."]);
+var COLLATE_KEYWORD = "COLLATE";
+var SQLITE_PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_$]*$/;
+var PG_PLAIN_IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
+var RENAME_KIND = {
+  TABLE: "table",
+  COLUMN: "column"
+};
 var SQL_QUOTED = /('(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])/;
 var PAREN_PADDING = /\s*([(),])\s*/g;
 var QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g;
@@ -33123,8 +33143,10 @@ var PG_OUTSIDE_TRANSACTION = [
 ];
 var PG_CONCURRENT_FLAG = "concurrent";
 var PG_OBJECT_TYPE = {
-  TABLE: "OBJECT_TABLE"
+  TABLE: "OBJECT_TABLE",
+  COLUMN: "OBJECT_COLUMN"
 };
+var PG_QUOTED_PARTS = /('(?:[^']|'')*'|"(?:[^"]|"")*")/;
 var PG_INDEX_USING = / USING \w+ \(/;
 var PG_INDEX_WHERE = / WHERE \(?([\s\S]*?)\)?$/;
 
@@ -33395,7 +33417,9 @@ var drawRow = ({ labelsBefore, labelsAfter }, row, i2, names) => {
   const keysBefore = row.before ? joinLabels(labelsBefore) : "";
   const keysAfter = row.after ? joinLabels(labelsAfter) : "";
   const keys = row.diff?.changed.keys && keysBefore !== keysAfter ? `${keysBefore || EMPTY_MARK} \u2192 ${keysAfter || EMPTY_MARK}` : row.after ? keysAfter : keysBefore;
-  const name2 = row.current.pk > 0 ? `<B>${escapeLabel(row.name)}</B>` : escapeLabel(row.name);
+  const renamedFrom = row.diff?.changed.name ? row.diff.before?.renamedFrom : void 0;
+  const label = renamedFrom ? `${renamedFrom} \u2192 ${row.name}` : row.name;
+  const name2 = row.current.pk > 0 ? `<B>${escapeLabel(label)}</B>` : escapeLabel(label);
   return `<TR><TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${drawFont(escapeLabel(status ? COLORS[status].mark : ""), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(escapeLabel(keys), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(name2, color)}</TD><TD${background} ALIGN="LEFT" PORT="c${i2}e">${drawFont(describeAttributes(row), color)}</TD></TR>`;
 };
 var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
@@ -37262,6 +37286,13 @@ var matchParen = (sql, open2) => {
   return sql.length;
 };
 var collapseWhitespace = (text) => text.replace(WHITESPACE_RUN, " ").trim();
+var renameColumnInSql = (sql, rename2, names, plain) => {
+  const pieces = [...scanPieces(sql)];
+  return pieces.map(
+    (piece, i2) => isColumnName(pieces, i2, rename2.from, names) ? quoteIdentifier(rename2.to, plain) : piece.text
+  ).join("");
+};
+var quoteIdentifier = (name2, plain) => plain.test(name2) ? name2 : `${SQL_CHAR.DOUBLE_QUOTE}${name2.replaceAll(SQL_CHAR.DOUBLE_QUOTE, '""')}${SQL_CHAR.DOUBLE_QUOTE}`;
 function* scanChecks(sql) {
   let i2 = 0;
   while (i2 < sql.length) {
@@ -37288,6 +37319,57 @@ function* scanChecks(sql) {
     }
   }
 }
+function* scanPieces(sql) {
+  let i2 = 0;
+  while (i2 < sql.length) {
+    const piece = readPiece(sql, i2);
+    yield piece;
+    i2 += piece.text.length;
+  }
+}
+var readPiece = (sql, start2) => {
+  const ch = sql.charAt(start2);
+  const toPiece = (kind, end, name2 = "") => ({
+    kind,
+    text: sql.slice(start2, end),
+    name: name2
+  });
+  if (ch === SQL_CHAR.SINGLE_QUOTE || isCommentStart(sql, start2)) {
+    return toPiece(
+      SQL_PIECE.OTHER,
+      ch === SQL_CHAR.SINGLE_QUOTE ? skipQuoted(sql, start2, ch) : skipComment(sql, start2)
+    );
+  }
+  if (QUOTE_CHARS.has(ch) || ch === SQL_CHAR.OPEN_BRACKET) {
+    const end = ch === SQL_CHAR.OPEN_BRACKET ? skipBracketed(sql, start2) : skipQuoted(sql, start2, ch);
+    const inner = sql.slice(start2 + 1, end - 1);
+    return toPiece(
+      SQL_PIECE.QUOTED,
+      end,
+      ch === SQL_CHAR.OPEN_BRACKET ? inner : inner.replaceAll(ch + ch, ch)
+    );
+  }
+  if (WHITESPACE.test(ch)) {
+    return toPiece(SQL_PIECE.SPACE, skipWhitespace(sql, start2));
+  }
+  if (IDENTIFIER_START.test(ch)) {
+    const end = skipWord(sql, start2);
+    return toPiece(SQL_PIECE.WORD, end, sql.slice(start2, end));
+  }
+  return toPiece(SQL_PIECE.OTHER, DIGIT.test(ch) ? skipWord(sql, start2) : start2 + 1);
+};
+var isColumnName = (pieces, i2, column, names) => {
+  const piece = pieces[i2];
+  if (!piece || !isName(piece) || !names.isSame(piece.name, column)) {
+    return false;
+  }
+  const before = pieces.slice(0, i2).findLast(isSolid);
+  const after = pieces.slice(i2 + 1).find(isSolid);
+  const isCollation = before?.kind === SQL_PIECE.WORD && before.text.toUpperCase() === COLLATE_KEYWORD;
+  return !NOT_COLUMN_BEFORE.has(before?.text ?? "") && !NOT_COLUMN_AFTER.has(after?.text ?? "") && !isCollation;
+};
+var isName = (piece) => piece.kind === SQL_PIECE.WORD || piece.kind === SQL_PIECE.QUOTED;
+var isSolid = (piece) => piece.kind !== SQL_PIECE.SPACE;
 var isCommentStart = (sql, i2) => sql.startsWith(SQL_TOKEN.LINE_COMMENT, i2) || sql.startsWith(SQL_TOKEN.BLOCK_COMMENT_START, i2);
 var skipComment = (sql, start2) => {
   if (sql.startsWith(SQL_TOKEN.LINE_COMMENT, start2)) {
@@ -37354,6 +37436,16 @@ var findPostgresRenames = async (files, touched) => {
     files.filter((file) => touched.has(file.name)).map(async (file) => await parseStatements(file.sql) ?? [])
   );
   return statements.flat().flatMap(({ stmt }) => readRename(stmt));
+};
+var renamePostgresIndexColumn = (index, rename2) => {
+  const names = createNameRules(DIALECT.POSTGRES);
+  const open2 = findKeysParen(index.definition);
+  const definition = open2 < 0 ? index.definition : index.definition.slice(0, open2) + renameColumnInSql(index.definition.slice(open2), rename2, names, PG_PLAIN_IDENTIFIER);
+  return {
+    ...index,
+    columns: index.columns?.map((c4) => names.isSame(c4, rename2.from) ? rename2.to : c4) ?? null,
+    ...parseIndexDefinition(definition)
+  };
 };
 var splitBatches = async (sql) => {
   const statements = await parseStatements(sql);
@@ -37527,16 +37619,12 @@ var readTable = (catalog, oid, relation) => {
     }),
     indexes: catalog.indexes.filter((idx) => idx.oid === oid).map((idx) => {
       const key = toNumbers(idx.key).slice(0, idx.keyCount);
-      const parts = parseIndexParts(idx.def);
       return {
         name: idx.name,
         columns: key.includes(PG_EXPRESSION_ATTNUM) ? null : toAttributeList(key, relation.attnames),
         unique: idx.uniq,
         partial: idx.partial,
-        definition: idx.def,
-        keys: parts.keys,
-        where: parts.where,
-        signature: idx.def.replace(PG_INDEX_NAMES, "CREATE $1INDEX ON ")
+        ...parseIndexDefinition(idx.def)
       };
     })
   };
@@ -37583,22 +37671,48 @@ var toNumbers = (value) => {
   }
   return String(value).replace(/[{}]/g, "").split(/[,\s]+/).filter(Boolean).map(Number);
 };
+var parseIndexDefinition = (definition) => {
+  const parts = parseIndexParts(definition);
+  return {
+    definition,
+    keys: parts.keys,
+    where: parts.where,
+    signature: toSignature(definition)
+  };
+};
 var parseIndexParts = (def) => {
-  const using = def.search(PG_INDEX_USING);
-  const open2 = def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using);
+  const open2 = findKeysParen(def);
   const close = matchParen(def, open2);
   const where = PG_INDEX_WHERE.exec(def.slice(close + 1))?.[1];
   return { keys: def.slice(open2 + 1, close), where: where ?? null };
 };
+var findKeysParen = (def) => {
+  const using = def.search(PG_INDEX_USING);
+  return def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using);
+};
+var toSignature = (def) => def.replace(PG_INDEX_NAMES, "CREATE $1INDEX ON ").split(PG_QUOTED_PARTS).map(
+  (part, i2) => i2 % 2 && part.startsWith(SQL_CHAR.DOUBLE_QUOTE) ? part.slice(1, -1).replaceAll('""', '"') : part
+).join("");
 var readRename = (stmt) => {
   const rename2 = stmt !== void 0 && "RenameStmt" in stmt ? stmt.RenameStmt : void 0;
-  const from = rename2?.relation?.relname;
+  const table = rename2?.relation?.relname;
   const to = rename2?.newname;
-  if (rename2?.renameType !== PG_OBJECT_TYPE.TABLE || from === void 0 || to === void 0) {
+  if (rename2 === void 0 || table === void 0 || to === void 0) {
     return [];
   }
   const schema = rename2.relation?.schemaname ?? PG_SCHEMA.PUBLIC;
-  return [{ from: toDisplayName({ schema, name: from }), to: toDisplayName({ schema, name: to }) }];
+  if (rename2.renameType === PG_OBJECT_TYPE.TABLE) {
+    return [
+      {
+        kind: RENAME_KIND.TABLE,
+        from: toDisplayName({ schema, name: table }),
+        to: toDisplayName({ schema, name: to })
+      }
+    ];
+  }
+  const from = rename2.subname;
+  const isTableColumn = rename2.renameType === PG_OBJECT_TYPE.COLUMN && rename2.relationType === PG_OBJECT_TYPE.TABLE;
+  return isTableColumn && from !== void 0 ? [{ kind: RENAME_KIND.COLUMN, table: toDisplayName({ schema, name: table }), from, to }] : [];
 };
 
 // src/schema/sqlite.ts
@@ -37634,15 +37748,28 @@ var findSqliteRenames = (files, touched) => {
         applySql(db, file.sql);
         return [];
       }
-      const tables = [
-        listTables(db),
-        ...Array.from(runStatements(db, file.sql), () => listTables(db))
+      const snapshots = [
+        listTableColumns(db),
+        ...Array.from(runStatements(db, file.sql), () => listTableColumns(db))
       ];
-      return tables.slice(1).flatMap((after, i2) => findRename(tables[i2] ?? [], after));
+      return snapshots.slice(1).flatMap((after, i2) => {
+        const before = snapshots[i2] ?? /* @__PURE__ */ new Map();
+        return [...findRename(before, after), ...findColumnRename(before, after)];
+      });
     });
   } finally {
     db.close();
   }
+};
+var renameSqliteIndexColumn = (index, rename2) => {
+  const names = createNameRules(DIALECT.SQLITE);
+  const open2 = index.definition.indexOf(SQL_CHAR.OPEN_PAREN);
+  const definition = open2 < 0 ? index.definition : index.definition.slice(0, open2) + renameColumnInSql(index.definition.slice(open2), rename2, names, SQLITE_PLAIN_IDENTIFIER);
+  return {
+    ...index,
+    columns: index.columns?.map((c4) => names.isSame(c4, rename2.from) ? rename2.to : c4) ?? null,
+    ...parseIndexDefinition2(definition, index.unique)
+  };
 };
 var applySql = (db, sql) => {
   if (!SQLITE_FILE_KEYWORD.test(sql)) {
@@ -37753,20 +37880,28 @@ var readIndexes2 = (queries, tableName) => queries.indexList.all(tableName).filt
   const indexName = String(idx.name);
   const keyColumns = queries.indexInfo.all(indexName).map((r3) => r3.name === null ? null : String(r3.name));
   const columns = keyColumns.flatMap((c4) => c4 === null ? [] : [c4]);
-  const sql = findSql(queries, indexName);
-  const parts = sql === null ? { keys: keyColumns.join(", "), where: null } : parseIndexParts2(sql);
+  const quoted = columns.map((c4) => quoteIdentifier(c4, SQLITE_PLAIN_IDENTIFIER));
   const isUnique = isFlagOn(idx.unique);
   return {
     name: indexName,
     columns: columns.length === keyColumns.length ? columns : null,
     unique: isUnique,
     partial: isFlagOn(idx.partial),
-    definition: sql ?? `UNIQUE (${keyColumns.join(", ")})`,
+    ...parseIndexDefinition2(
+      findSql(queries, indexName) ?? `UNIQUE (${quoted.join(", ")})`,
+      isUnique
+    )
+  };
+});
+var parseIndexDefinition2 = (definition, isUnique) => {
+  const parts = parseIndexParts2(definition);
+  return {
+    definition,
     keys: parts.keys,
     where: parts.where,
     signature: `${isUnique ? "unique" : "index"} (${toSqlKey(parts.keys)})${parts.where ? ` where ${toSqlKey(parts.where)}` : ""}`
   };
-});
+};
 var parseIndexParts2 = (sql) => {
   const open2 = sql.indexOf("(");
   if (open2 < 0) {
@@ -37847,13 +37982,36 @@ var readTriggers2 = (db) => db.prepare("SELECT name, tbl_name, sql FROM sqlite_s
     definition: String(r3.sql ?? "")
   })
 );
-var listTables = (db) => db.prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table'").all().map((r3) => String(r3.name));
+var listTableColumns = (db) => db.prepare(
+  `SELECT t.name AS tbl, c.name AS col FROM pragma_table_list t, pragma_table_xinfo(t.name, t.schema) c
+       WHERE t.schema = 'main' AND t.type = 'table' AND c.hidden = ${SQLITE_HIDDEN.NORMAL} ORDER BY t.name, c.cid`
+).all().reduce((columnsByTable, r3) => {
+  const table = String(r3.tbl);
+  return columnsByTable.set(table, [...columnsByTable.get(table) ?? [], String(r3.col)]);
+}, /* @__PURE__ */ new Map());
 var findRename = (before, after) => {
-  const [from, ...otherGone] = before.filter((name2) => !after.includes(name2));
-  const [to, ...otherNew] = after.filter((name2) => !before.includes(name2));
+  const [from, ...otherGone] = [...before.keys()].filter((name2) => !after.has(name2));
+  const [to, ...otherNew] = [...after.keys()].filter((name2) => !before.has(name2));
   const isRename = from !== void 0 && to !== void 0 && otherGone.length === 0 && otherNew.length === 0;
-  return isRename ? [{ from, to }] : [];
+  return isRename ? [{ kind: RENAME_KIND.TABLE, from, to }] : [];
 };
+var findColumnRename = (before, after) => {
+  const isSameTables = before.size === after.size && [...after.keys()].every((t2) => before.has(t2));
+  const [table, ...otherTables] = [...after].flatMap(
+    ([name2, columns]) => isSameList(before.get(name2) ?? [], columns) ? [] : [name2]
+  );
+  if (!isSameTables || table === void 0 || otherTables.length > 0) {
+    return [];
+  }
+  const old = before.get(table) ?? [];
+  const now = after.get(table) ?? [];
+  const [position, ...otherPositions] = now.flatMap((name2, i2) => name2 === old[i2] ? [] : [i2]);
+  const from = position === void 0 ? void 0 : old[position];
+  const to = position === void 0 ? void 0 : now[position];
+  const isRename = old.length === now.length && from !== void 0 && to !== void 0 && otherPositions.length === 0;
+  return isRename ? [{ kind: RENAME_KIND.COLUMN, table, from, to }] : [];
+};
+var isSameList = (a3, b4) => a3.length === b4.length && a3.every((x8, i2) => x8 === b4[i2]);
 
 // src/schema/load.ts
 var LOADERS = {
@@ -37866,24 +38024,70 @@ var loadSchema = async (dialect, files) => LOADERS[dialect](files);
 var findRenames = async (files, touched, dialect) => {
   const steps = dialect === DIALECT.SQLITE ? findSqliteRenames(files, touched) : await findPostgresRenames(files, touched);
   const names = createNameRules(dialect);
-  const chains = steps.reduce((joined, step) => {
-    const chain = joined.find((c4) => names.isSame(c4.to, step.from));
-    if (!chain) {
-      return joined.concat(step);
-    }
-    return joined.map((c4) => c4 === chain ? { from: c4.from, to: step.to } : c4);
-  }, []);
-  return chains.filter((c4) => !names.isSame(c4.from, c4.to));
+  const chains = steps.reduce((joined, step) => joinStep(joined, step, names), {
+    tables: [],
+    columns: []
+  });
+  return {
+    tables: chains.tables.filter((c4) => !names.isSame(c4.from, c4.to)),
+    columns: chains.columns.filter((c4) => !names.isSame(c4.from, c4.to)).map((c4) => ({ table: c4.table, from: c4.from, to: c4.to }))
+  };
 };
 var filterEffectiveRenames = (renames, before, after) => {
   const names = createNameRules(after.dialect);
-  return renames.flatMap((rename2) => {
+  const tables = renames.tables.flatMap((rename2) => {
     const from = names.findTable(before.tables, rename2.from)?.name;
     const to = names.findTable(after.tables, rename2.to)?.name;
     const isExplained = from !== void 0 && to !== void 0 && !names.findTable(after.tables, rename2.from) && !names.findTable(before.tables, rename2.to);
     return isExplained ? [{ from, to }] : [];
   });
+  const columns = renames.columns.flatMap((rename2) => {
+    const old = names.findTable(before.tables, rename2.table);
+    const now = names.findTable(
+      after.tables,
+      tables.find((t2) => names.isSame(t2.from, rename2.table))?.to ?? rename2.table
+    );
+    const from = findColumn(old, rename2.from, names);
+    const to = findColumn(now, rename2.to, names);
+    const isExplained = old !== void 0 && from !== void 0 && to !== void 0 && !findColumn(old, rename2.to, names) && !findColumn(now, rename2.from, names);
+    return isExplained ? [{ table: old.name, from: from.name, to: to.name }] : [];
+  });
+  return { tables, columns };
 };
+var renameIndexColumn = (index, rename2, dialect) => dialect === DIALECT.SQLITE ? renameSqliteIndexColumn(index, rename2) : renamePostgresIndexColumn(index, rename2);
+var joinStep = (joined, step, names) => {
+  if (step.kind === RENAME_KIND.TABLE) {
+    const chain2 = joined.tables.find((c4) => names.isSame(c4.to, step.from));
+    const tables = chain2 ? joined.tables.map((c4) => c4 === chain2 ? { from: c4.from, to: step.to } : c4) : joined.tables.concat({ from: step.from, to: step.to });
+    return {
+      tables,
+      // Columns renamed earlier follow their table.
+      columns: joined.columns.map(
+        (c4) => names.isSame(c4.current, step.from) ? { ...c4, current: step.to } : c4
+      )
+    };
+  }
+  const chain = joined.columns.find(
+    (c4) => names.isSame(c4.current, step.table) && names.isSame(c4.to, step.from)
+  );
+  if (chain) {
+    return {
+      tables: joined.tables,
+      columns: joined.columns.map((c4) => c4 === chain ? { ...c4, to: step.to } : c4)
+    };
+  }
+  const origin = joined.tables.find((t2) => names.isSame(t2.to, step.table))?.from ?? step.table;
+  return {
+    tables: joined.tables,
+    columns: joined.columns.concat({
+      table: origin,
+      current: step.table,
+      from: step.from,
+      to: step.to
+    })
+  };
+};
+var findColumn = (table, name2, names) => table?.columns.find((c4) => names.isSame(c4.name, name2));
 
 // src/diff/keys.ts
 var buildKeySignature = (table, column, names) => {
@@ -37923,11 +38127,13 @@ var diffSchemas = (before, after) => {
   };
 };
 var applyRenames = (before, renames) => {
-  if (renames.length === 0) {
+  if (renames.tables.length === 0 && renames.columns.length === 0) {
     return before;
   }
   const names = createNameRules(before.dialect);
-  const renameTable = (name2) => renames.find((r3) => names.isSame(r3.from, name2))?.to ?? name2;
+  const renameTable = (name2) => renames.tables.find((r3) => names.isSame(r3.from, name2))?.to ?? name2;
+  const listColumnRenames = (table) => renames.columns.filter((r3) => names.isSame(r3.table, table));
+  const renameColumn = (table, column) => listColumnRenames(table).find((r3) => names.isSame(r3.from, column))?.to ?? column;
   const entries = [...before.tables.values()].map((t2) => {
     const name2 = renameTable(t2.name);
     const { renamedFrom: _earlier, ...rest } = t2;
@@ -37937,7 +38143,23 @@ var applyRenames = (before, renames) => {
         ...rest,
         name: name2,
         ...name2 === t2.name ? {} : { renamedFrom: t2.name },
-        foreignKeys: t2.foreignKeys.map((fk) => ({ ...fk, refTable: renameTable(fk.refTable) }))
+        columns: t2.columns.map((c4) => {
+          const columnName = renameColumn(t2.name, c4.name);
+          return columnName === c4.name ? c4 : { ...c4, name: columnName, renamedFrom: c4.name };
+        }),
+        foreignKeys: t2.foreignKeys.map((fk) => ({
+          ...fk,
+          columns: fk.columns.map((c4) => renameColumn(t2.name, c4)),
+          refTable: renameTable(fk.refTable),
+          refColumns: fk.refColumns.map((c4) => renameColumn(fk.refTable, c4))
+        })),
+        indexes: t2.indexes.map(
+          (index) => listColumnRenames(t2.name).reduce(
+            (renamed, rename2) => renameIndexColumn(renamed, rename2, before.dialect),
+            index
+          )
+        ),
+        uniques: t2.uniques.map((set) => set.map((c4) => renameColumn(t2.name, c4)))
       }
     ];
   });
@@ -38085,6 +38307,7 @@ var diffColumns = (before, after, names) => {
   };
 };
 var compareColumn = (before, bc, after, ac, names) => {
+  const isRenamed = bc.renamedFrom !== void 0;
   const isTypeChanged = bc.type !== ac.type;
   const isNotNullChanged = bc.notNull !== ac.notNull;
   const isDefaultChanged = bc.default !== ac.default;
@@ -38092,6 +38315,7 @@ var compareColumn = (before, bc, after, ac, names) => {
   const afterKeys = buildKeySignature(after, ac, names);
   const areKeysChanged = beforeKeys !== afterKeys;
   const what = [
+    ...bc.renamedFrom === void 0 ? [] : [`renamed from ${bc.renamedFrom}`],
     ...isTypeChanged ? [`type ${bc.type || EMPTY_MARK} \u2192 ${ac.type || EMPTY_MARK}`] : [],
     ...isNotNullChanged ? [ac.notNull ? "NULL \u2192 NOT NULL" : "NOT NULL \u2192 NULL"] : [],
     ...isDefaultChanged ? [`default ${bc.default ?? EMPTY_MARK} \u2192 ${ac.default ?? EMPTY_MARK}`] : [],
@@ -38102,6 +38326,7 @@ var compareColumn = (before, bc, after, ac, names) => {
     before: bc,
     after: ac,
     changed: {
+      ...isRenamed ? { name: true } : {},
       ...isTypeChanged ? { type: true } : {},
       ...isNotNullChanged ? { notNull: true } : {},
       ...isDefaultChanged ? { default: true } : {},
@@ -38306,6 +38531,13 @@ var listColumnRisks = (td) => [...td.columns.values()].flatMap((cd) => {
   if (!after) {
     return [];
   }
+  const renamed = cd.changed.name && before?.renamedFrom ? [
+    {
+      kind: RISK_KIND.COLUMN_RENAMED,
+      table: td.name,
+      text: `Renames column ${td.name}.${before.renamedFrom} to ${after.name}`
+    }
+  ] : [];
   const notNull = describeNotNullRisks(td.name, cd, after).map(
     (text) => ({
       kind: RISK_KIND.NOT_NULL,
@@ -38320,7 +38552,7 @@ var listColumnRisks = (td) => [...td.columns.values()].flatMap((cd) => {
       text: `Changes the type of ${td.name}.${after.name}: ${before.type || EMPTY_MARK} \u2192 ${after.type || EMPTY_MARK}`
     }
   ] : [];
-  return [...notNull, ...typeChanged];
+  return [...renamed, ...notNull, ...typeChanged];
 });
 var describeNotNullRisks = (tableName, cd, col) => {
   const name2 = `${tableName}.${col.name}`;
