@@ -49,6 +49,9 @@ The diagram uses crow's foot notation and has no legend.
   When a table has several keys of a kind, or a composite one, they are numbered
   (`FK1`, `FK2`) so the columns that belong together share a number.
 - `?` after a type means the column allows NULL. Defaults are shown after the type only on added, removed and changed columns, cut to 20 characters with `...` (the notes keep the full text of a changed default).
+- A primary key that was added, dropped or moved to other columns is written
+  under the columns too: `+ PK (store_id, id)`, `- PK (id)`,
+  `~ PK: (id) → (store_id, id)`. An unchanged primary key has no row.
 - Referential actions other than `NO ACTION` are listed under the columns
   (`FK1 → members ON DELETE CASCADE`).
 - **Red**: removed tables, columns and indexes. **Green**: added ones. A removed
