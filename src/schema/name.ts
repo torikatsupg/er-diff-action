@@ -1,31 +1,30 @@
 import { DIALECT } from './const.ts'
-import type { Dialect, Table } from './type.ts'
+import type { Dialect, NameRules, Table } from './type.ts'
 
 /**
- * Whether names compare exactly. SQLite compares identifiers case-insensitively;
+ * How a dialect compares identifiers. SQLite compares them case-insensitively;
  * PostgreSQL keeps quoted identifiers as written ("Users" and users are different
- * tables). Every entry point that compares names calls useDialect with its schema's
- * dialect.
+ * tables).
  */
-let isCaseSensitive = false
+export const createNameRules = (dialect: Dialect) => {
+  const isCaseSensitive = dialect === DIALECT.POSTGRES
+  const toKey = (name: string) => (isCaseSensitive ? name : name.toLowerCase())
+  const isSame = (a: string, b: string) => toKey(a) === toKey(b)
 
-export const useDialect = (dialect: Dialect) => {
-  isCaseSensitive = dialect === DIALECT.POSTGRES
-}
+  return {
+    toKey,
+    isSame,
+    isSameSet: (a: readonly string[], b: readonly string[]) => {
+      if (a.length !== b.length) {
+        return false
+      }
+      const keys = new Set(a.map(toKey))
 
-export const nameKey = (name: string) => (isCaseSensitive ? name : name.toLowerCase())
-
-export const isSameName = (a: string, b: string) => nameKey(a) === nameKey(b)
-
-export const findTable = (tables: Map<string, Table>, name: string) =>
-  tables.get(name) ?? [...tables.values()].find((t) => isSameName(t.name, name))
-
-export const isSameSet = (a: readonly string[], b: readonly string[]) => {
-  if (a.length !== b.length) {
-    return false
-  }
-  const keys = new Set(a.map(nameKey))
-  return b.every((x) => keys.has(nameKey(x)))
+      return b.every((x) => keys.has(toKey(x)))
+    },
+    findTable: (tables: Map<string, Table>, name: string) =>
+      tables.get(name) ?? [...tables.values()].find((t) => isSame(t.name, name)),
+  } satisfies NameRules
 }
 
 /** Compares by code unit, so the order does not depend on the locale. */

@@ -5,6 +5,7 @@ import {
   OTHER_KIND,
   PAREN_PADDING,
   QUOTED_IDENTIFIER,
+  RENAME_KIND,
   SINGLE_COLUMN_KEY,
   SQL_CHAR,
   SQL_QUOTED,
@@ -15,6 +16,7 @@ import {
   SQLITE_INDEX_ORIGIN,
   SQLITE_INDEX_WHERE,
   SQLITE_LEADING_FILLER,
+  SQLITE_PLAIN_NAME,
   SQLITE_RENAME_KEYWORD,
   SQLITE_ROWID_TYPE,
   SQLITE_TABLE_TYPE,
@@ -22,17 +24,19 @@ import {
   WHITESPACE_RUN,
 } from './const.ts'
 import { MigrationError } from './migrationError.ts'
-import { isSameName, useDialect } from './name.ts'
+import { createNameRules } from './name.ts'
 import { buildSchema, normalizeAction, normalizeType } from './schema.ts'
-import { collapseWhitespace, findChecks, matchParen } from './sql.ts'
+import { collapseWhitespace, findChecks, isLastNameQuoted, matchParen } from './sql.ts'
 import type {
   Column,
+  ColumnRename,
   ForeignKey,
   Index,
   IndexParts,
   MigrationFile,
+  NameRules,
   OtherObject,
-  Rename,
+  RenameStep,
   SqliteForeignKey,
   SqliteQueries,
   SqliteTable,
@@ -41,7 +45,14 @@ import type {
 
 type Row = Record<string, SQLOutputValue>
 
-export const loadSqlite = async (files: readonly MigrationFile[]) => {
+/**
+ * `renames` are column renames run after the migrations, so SQLite rewrites the
+ * keys, foreign keys and indexes that use the columns (applyRenames).
+ */
+export const loadSqlite = async (
+  files: readonly MigrationFile[],
+  renames: readonly ColumnRename[] = [],
+) => {
   const db = new DatabaseSync(':memory:', {
     // Match the defaults of the sqlite3 command line shell, which migrations
     // are usually written against.
@@ -57,6 +68,9 @@ export const loadSqlite = async (files: readonly MigrationFile[]) => {
         throw new MigrationError(file.name, err instanceof Error ? err.message : String(err))
       }
     }
+    for (const rename of renames) {
+      renameColumn(db, rename)
+    }
 
     return readSqlite(db)
   } finally {
@@ -65,9 +79,10 @@ export const loadSqlite = async (files: readonly MigrationFile[]) => {
 }
 
 /**
- * Table renames (ALTER TABLE ... RENAME TO) in the migrations named in
- * `touched`, in order. SQLite splits a migration into statements only on the
- * schema the migrations before it built, so all of `files` run again here.
+ * Table and column renames (ALTER TABLE ... RENAME TO / RENAME COLUMN) in the
+ * migrations named in `touched`, in order. SQLite splits a migration into
+ * statements only on the schema the migrations before it built, so all of
+ * `files` run again here.
  */
 export const findSqliteRenames = (
   files: readonly MigrationFile[],
@@ -81,24 +96,60 @@ export const findSqliteRenames = (
 
   try {
     return files.flatMap((file) => {
-      // SQL keywords cannot be escaped, so text that never spells RENAME renames no table.
+      // SQL keywords cannot be escaped, so text that never spells RENAME renames nothing.
       if (!touched.has(file.name) || !SQLITE_RENAME_KEYWORD.test(file.sql)) {
         applySql(db, file.sql)
         return []
       }
 
-      // Array.from reads the tables right after each statement runs.
-      const tables = [
-        listTables(db),
-        ...Array.from(runStatements(db, file.sql), () => listTables(db)),
+      // Array.from reads the columns of every table right after each statement runs.
+      const snapshots = [
+        { statement: '', columns: listTableColumns(db) },
+        ...Array.from(runStatements(db, file.sql), (statement) => ({
+          statement,
+          columns: listTableColumns(db),
+        })),
       ]
 
-      return tables.slice(1).flatMap((after, i) => findRename(tables[i] ?? [], after))
+      return snapshots.slice(1).flatMap((after, i) => {
+        const before = snapshots[i]?.columns ?? new Map<string, string[]>()
+
+        return [
+          ...findRename(before, after.columns),
+          ...findColumnRename(before, after.columns, after.statement),
+        ]
+      })
     })
   } finally {
     db.close()
   }
 }
+
+/**
+ * SQLite writes the new name into the views, triggers and CHECK constraints it
+ * rewrites quoted when the rename or the old name quoted it, and bare
+ * otherwise. So the base gets the name quoted when a rename of the migrations
+ * quoted it (isQuoted). A name goes in bare only when it is all identifier
+ * characters (SQLITE_PLAIN_NAME), and otherwise quoted with its quotes doubled
+ * (quoteName), so no name can end the statement or add another.
+ * A rename that SQLite refuses on the base (a view there that no longer
+ * resolves, for example) is left out: the column stays a removed and an added one.
+ */
+const renameColumn = (db: DatabaseSync, rename: ColumnRename) => {
+  const to =
+    rename.isQuoted || !SQLITE_PLAIN_NAME.test(rename.to) ? quoteName(rename.to) : rename.to
+
+  try {
+    db.prepare(
+      `ALTER TABLE ${quoteName(rename.table)} RENAME COLUMN ${quoteName(rename.from)} TO ${to}`,
+    ).run()
+  } catch {
+    // The base keeps the old name; see above.
+  }
+}
+
+const quoteName = (name: string) =>
+  `${SQL_CHAR.DOUBLE_QUOTE}${name.replaceAll(SQL_CHAR.DOUBLE_QUOTE, SQL_CHAR.DOUBLE_QUOTE.repeat(2))}${SQL_CHAR.DOUBLE_QUOTE}`
 
 const applySql = (db: DatabaseSync, sql: string) => {
   // SQL keywords cannot be escaped, so text that never spells ATTACH or VACUUM runs whole.
@@ -135,7 +186,6 @@ function* runStatements(db: DatabaseSync, sql: string) {
 }
 
 const readSqlite = (db: DatabaseSync) => {
-  useDialect(DIALECT.SQLITE)
   const queries = prepareQueries(db)
   const entries = db
     .prepare(
@@ -341,24 +391,31 @@ const readForeignKeys = (queries: SqliteQueries, tableName: string) => {
     })
 }
 
-const resolveForeignKeys = (tables: readonly SqliteTable[]) =>
-  tables.map((table) => ({
+const resolveForeignKeys = (tables: readonly SqliteTable[]) => {
+  const names = createNameRules(DIALECT.SQLITE)
+
+  return tables.map((table) => ({
     ...table,
     foreignKeys: table.foreignKeys.map((fk): ForeignKey => {
-      const parent = tables.find((t) => isSameName(t.name, fk.refTable))
+      const parent = tables.find((t) => names.isSame(t.name, fk.refTable))
 
       return {
         name: null,
         columns: fk.columns,
         refTable: parent ? parent.name : fk.refTable,
-        refColumns: resolveReferencedColumns(fk, parent),
+        refColumns: resolveReferencedColumns(fk, parent, names),
         onDelete: fk.onDelete,
         onUpdate: fk.onUpdate,
       }
     }),
   }))
+}
 
-const resolveReferencedColumns = (fk: SqliteForeignKey, parent: SqliteTable | undefined) => {
+const resolveReferencedColumns = (
+  fk: SqliteForeignKey,
+  parent: SqliteTable | undefined,
+  names: NameRules,
+) => {
   if (fk.to.every((c) => c === null)) {
     // References the parent's primary key; unknown when the parent does not exist.
     return (parent?.columns ?? [])
@@ -373,7 +430,7 @@ const resolveReferencedColumns = (fk: SqliteForeignKey, parent: SqliteTable | un
       return column
     }
 
-    return parent?.columns.find((c) => isSameName(c.name, to))?.name ?? to
+    return parent?.columns.find((c) => names.isSame(c.name, to))?.name ?? to
   })
 }
 
@@ -403,18 +460,66 @@ const readTriggers = (db: DatabaseSync) =>
       }),
     )
 
-const listTables = (db: DatabaseSync) =>
+/** The columns of each table, in order, by table name. */
+const listTableColumns = (db: DatabaseSync) =>
   db
-    .prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table'")
+    .prepare(
+      `SELECT t.name AS tbl, c.name AS col FROM pragma_table_list t, pragma_table_xinfo(t.name, t.schema) c
+       WHERE t.schema = 'main' AND t.type = 'table' AND c.hidden = ${SQLITE_HIDDEN.NORMAL} ORDER BY t.name, c.cid`,
+    )
     .all()
-    .map((r) => String(r.name))
+    .reduce((columnsByTable, r) => {
+      const table = String(r.tbl)
+
+      return columnsByTable.set(table, [...(columnsByTable.get(table) ?? []), String(r.col)])
+    }, new Map<string, string[]>())
 
 /** Only ALTER TABLE ... RENAME TO makes one table go and another appear in a single statement. */
-const findRename = (before: readonly string[], after: readonly string[]): Rename[] => {
-  const [from, ...otherGone] = before.filter((name) => !after.includes(name))
-  const [to, ...otherNew] = after.filter((name) => !before.includes(name))
+const findRename = (
+  before: ReadonlyMap<string, readonly string[]>,
+  after: ReadonlyMap<string, readonly string[]>,
+): RenameStep[] => {
+  const [from, ...otherGone] = [...before.keys()].filter((name) => !after.has(name))
+  const [to, ...otherNew] = [...after.keys()].filter((name) => !before.has(name))
   const isRename =
     from !== undefined && to !== undefined && otherGone.length === 0 && otherNew.length === 0
 
-  return isRename ? [{ from, to }] : []
+  return isRename ? [{ kind: RENAME_KIND.TABLE, from, to }] : []
 }
+
+/**
+ * Only ALTER TABLE ... RENAME COLUMN puts another name in the place of one column,
+ * and changes nothing else, in a single statement.
+ */
+const findColumnRename = (
+  before: ReadonlyMap<string, readonly string[]>,
+  after: ReadonlyMap<string, readonly string[]>,
+  statement: string,
+): RenameStep[] => {
+  const isSameTables = before.size === after.size && [...after.keys()].every((t) => before.has(t))
+  const [table, ...otherTables] = [...after].flatMap(([name, columns]) =>
+    isSameList(before.get(name) ?? [], columns) ? [] : [name],
+  )
+  if (!isSameTables || table === undefined || otherTables.length > 0) {
+    return []
+  }
+
+  const old = before.get(table) ?? []
+  const now = after.get(table) ?? []
+  const [position, ...otherPositions] = now.flatMap((name, i) => (name === old[i] ? [] : [i]))
+  const from = position === undefined ? undefined : old[position]
+  const to = position === undefined ? undefined : now[position]
+  const isRename =
+    old.length === now.length &&
+    from !== undefined &&
+    to !== undefined &&
+    otherPositions.length === 0
+
+  // The new name is the last name of ALTER TABLE ... RENAME COLUMN ... TO <name>.
+  return isRename
+    ? [{ kind: RENAME_KIND.COLUMN, table, from, to, isQuoted: isLastNameQuoted(statement) }]
+    : []
+}
+
+const isSameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i])

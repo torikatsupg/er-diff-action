@@ -1,11 +1,8 @@
-/** The state a comment was written in; it decides whether a later run may skip drawing. */
-export const STATE = {
-  OK: 'ok',
-  NO_CHANGE: 'nochange',
-  OVERSIZE: 'oversize',
-  NO_IMAGE: 'noimage',
-  ERROR: 'error',
-  CONFLICT: 'conflict',
+/** What the comment shows where the diagram goes. */
+export const STORED_DIAGRAM = {
+  STORED: 'stored',
+  FAILED: 'failed',
+  OMITTED: 'omitted',
 } as const
 
 export const IMAGE_FAILURE = {
@@ -25,20 +22,12 @@ export const IMAGE_BOX = {
   HEIGHT: 360,
 } as const
 
-/** Which side of the pull request a migration failed on. */
-export const SIDE = {
-  BASE: 'base',
-  PULL_REQUEST: 'pull request',
-} as const
-
 /**
- * Version of what the comment shows. Bump it when the diagram or the comment
- * changes, so existing comments are redrawn even if the migrations did not change.
+ * Version of what the comment shows. It is part of the marker's key, so bumping it
+ * when the diagram or the comment changes redraws existing comments even if the
+ * migrations did not change.
  */
-export const FORMAT = 11
-
-/** Markers written before the format field existed count as this format. */
-export const LEGACY_FORMAT = 1
+export const FORMAT = 20
 
 export const MARKER_PREFIX = 'er-diff-action'
 
@@ -56,20 +45,8 @@ export const MAX_BODY = 60000
 
 export const HEADING = '### ER diagram of schema changes'
 
-/** Room kept for the text around the lists that the length of the fixed parts does not count. */
-export const BODY_SLACK = 200
-
-/** The risk list may take this share of what is left, so the full list keeps some room. */
-export const RISK_SHARE = 0.6
-
-/** Room for the heading and spacing of the risk list. */
-export const RISK_OVERHEAD = 30
-
-export const SHORT_SHA_LENGTH = 7
 export const MAX_ERROR_DETAIL = 4000
 
 export const MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g
 export const BACKTICK = /`/g
 export const LINE_BREAKS = /[\r\n]+/g
-
-export const NOT_FOUND = -1

@@ -1,5 +1,4 @@
-import { isSameName, nameKey } from '../schema/name.ts'
-import type { ForeignKey, Table } from '../schema/type.ts'
+import type { ForeignKey, NameRules, Table } from '../schema/type.ts'
 import { CARDINALITY } from './const.ts'
 import type { RelationEnds } from './type.ts'
 
@@ -13,15 +12,19 @@ import type { RelationEnds } from './type.ts'
  *   A foreign key alone can never require a parent to have children, so "one or more"
  *   is not derived.
  */
-export const deriveRelationEnds = (table: Table, fk: ForeignKey): RelationEnds => {
+export const deriveRelationEnds = (
+  table: Table,
+  fk: ForeignKey,
+  names: NameRules,
+): RelationEnds => {
   const isRequired = fk.columns.every((name) => {
-    const column = table.columns.find((c) => isSameName(c.name, name))
+    const column = table.columns.find((c) => names.isSame(c.name, name))
     return column ? column.notNull || column.pk > 0 : false
   })
-  const referencing = new Set(fk.columns.map(nameKey))
+  const referencing = new Set(fk.columns.map(names.toKey))
   // A unique key wider than the foreign key does not make the foreign key unique.
   const isUnique = table.uniques.some(
-    (set) => set.length > 0 && set.every((name) => referencing.has(nameKey(name))),
+    (set) => set.length > 0 && set.every((name) => referencing.has(names.toKey(name))),
   )
 
   return {

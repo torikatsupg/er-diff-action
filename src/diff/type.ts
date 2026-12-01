@@ -1,8 +1,19 @@
-import type { ForeignKey, Index, OtherObject } from '../schema/type.ts'
+import type { MigrationError } from '../schema/migrationError.ts'
+import type {
+  Column,
+  ForeignKey,
+  Index,
+  MigrationFile,
+  OtherObject,
+  Schema,
+  Table,
+} from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { CARDINALITY, RISK_KIND, STATUS } from './const.ts'
+import type { CARDINALITY, COMPARISON, RISK_KIND, SIDE, STATUS } from './const.ts'
 
 export type Status = ValueOf<typeof STATUS>
+
+export type Side = ValueOf<typeof SIDE>
 
 type Cardinality = ValueOf<typeof CARDINALITY>
 
@@ -17,6 +28,8 @@ export type RelationEnds = {
 }
 
 type ColumnChanges = {
+  /** Renamed with ALTER TABLE ... RENAME COLUMN; the base name is before.renamedFrom. */
+  name?: true
   type?: true
   notNull?: true
   default?: true
@@ -25,6 +38,10 @@ type ColumnChanges = {
 
 export type ColumnDiff = {
   status: Status
+  /** Null for an added column. */
+  before: Column | null
+  /** Null for a removed column. */
+  after: Column | null
   /** For "changed": what changed. Empty otherwise. */
   changed: ColumnChanges
 }
@@ -37,19 +54,36 @@ export type RelationChange = {
   what: string[]
 }
 
+/** A removed index and the added one that took its place, with the same kind. */
+export type IndexChange = {
+  before: Index
+  after: Index
+}
+
 export type TableDiff = {
   name: string
   status: Status
-  /** Keyed by nameKey(column name). */
+  /** Null for an added table. */
+  before: Table | null
+  /** Null for a removed table. */
+  after: Table | null
+  /** Keyed by NameRules.toKey(column name). */
   columns: Map<string, ColumnDiff>
   relations: {
     removed: ForeignKey[]
     added: ForeignKey[]
     changed: RelationChange[]
+    /** A foreign key that left its parent for one that leads back to it (drawn as the new line only). */
+    moved: ForeignKeyPair[]
   }
+  /**
+   * `removed` and `added` hold every index missing on the other side, the ones
+   * paired in `changed` included, so the diagram still marks both.
+   */
   indexes: {
     removed: Index[]
     added: Index[]
+    changed: IndexChange[]
   }
   renamedFrom?: string
   notes: string[]
@@ -62,7 +96,7 @@ export type OthersDiff = {
 }
 
 export type SchemaDiff = {
-  /** Keyed by nameKey(table name); only tables that changed. */
+  /** Keyed by NameRules.toKey(table name); only tables that changed. */
   tables: Map<string, TableDiff>
   others: OthersDiff
   hasChanges: boolean
@@ -74,15 +108,7 @@ export type Risk = {
   text: string
 }
 
-/** Key markers of a table as drawn: PK, FK, UQ, IX, numbered when needed (FK1, UQ2*). */
-export type KeyLabels = {
-  /** Markers per nameKey(column name). */
-  columns: Map<string, string[]>
-  foreignKeys: string[]
-  indexes: string[]
-}
-
-/** A foreign key of the base paired with the one of the head that is the same constraint. */
+/** A foreign key of the base paired with the one of the head that is the same constraint, or that it moved to. */
 export type ForeignKeyPair = {
   before: ForeignKey
   after: ForeignKey
@@ -94,4 +120,25 @@ export type ColumnResult = {
   diff: ColumnDiff
   note: string
   isRemoved: boolean
+}
+
+/** The migrations of both sides, in the order they are applied. */
+export type MigrationSides = {
+  base: readonly MigrationFile[]
+  head: readonly MigrationFile[]
+}
+
+export type MigrationFailure = {
+  kind: typeof COMPARISON.FAILED
+  side: Side
+  error: MigrationError
+}
+
+export type Comparison = {
+  kind: typeof COMPARISON.COMPARED
+  /** The base schema with the table and column renames of the pull request applied. */
+  before: Schema
+  after: Schema
+  diff: SchemaDiff
+  risks: Risk[]
 }

@@ -1,4 +1,11 @@
-import { STATUS } from '../diff/const.ts'
+import { CARDINALITY, KEY_KIND, STATUS } from '../diff/const.ts'
+
+/** How far a diagram got: planned as DOT, rendered as PNG, or left out. */
+export const DIAGRAM = {
+  PLANNED: 'planned',
+  RENDERED: 'rendered',
+  OMITTED: 'omitted',
+} as const
 
 export const SCOPE = {
   /** Changed tables and the tables directly linked to them by foreign keys. */
@@ -24,6 +31,20 @@ export const COLORS = {
   },
 } as const
 
+/** Crow's foot ends as Graphviz arrow shapes; the first shape is drawn next to the node. */
+export const SYMBOL = {
+  [CARDINALITY.ONE]: 'teetee',
+  [CARDINALITY.ZERO_OR_ONE]: 'teeodot',
+  [CARDINALITY.ONE_OR_MORE]: 'crowtee',
+  [CARDINALITY.ZERO_OR_MORE]: 'crowodot',
+} as const
+
+/** Key markers in the boxes, in the same words the notes use for key changes. */
+export const KEY_LABEL = {
+  ...KEY_KIND,
+  INDEX: 'IX',
+} as const
+
 /** Unchanged things are drawn in muted colours so the changes stand out. */
 export const MUTED = {
   text: '#8c959f',
@@ -43,10 +64,17 @@ export const FONT = 'Helvetica'
 export const MAX_TEXT_LENGTH = 80
 export const ELLIPSIS = '...'
 
+/**
+ * A default is cut at this length in a row. Real schemas mostly use literals of up to
+ * 17 characters (`CURRENT_TIMESTAMP`); the long ones, such as `unixepoch('subsec') * 1000`
+ * (26), would widen every table.
+ */
+export const MAX_DEFAULT_LENGTH = 20
+
 /** The diagram is left out when its PNG would have more pixels (width × height) than this. */
 export const MAX_PIXELS = 40_000_000
 
-/** Tables with more columns than this show only changed and key columns when collapsing. */
+/** Changed tables with more columns than this show only changed and key columns when collapsing. */
 export const COLLAPSE_ABOVE = 8
 
 /** Collapsing is worth a "+N unchanged columns" row only when it hides at least this many columns. */

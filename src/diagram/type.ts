@@ -1,7 +1,7 @@
-import type { ColumnDiff, KeyLabels, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
-import type { Column, ForeignKey, Schema, Table } from '../schema/type.ts'
+import type { ColumnDiff, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
+import type { Column, Dialect, ForeignKey, Schema, Table } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { SCOPE } from './const.ts'
+import type { DIAGRAM, SCOPE } from './const.ts'
 
 export type Scope = ValueOf<typeof SCOPE>
 
@@ -9,11 +9,45 @@ export type DotOptions = {
   before: Schema
   after: Schema
   diff: SchemaDiff
-  /** nameKey() of the tables to draw. */
+  /** NameRules.toKey() of the tables to draw. */
   selected: ReadonlySet<string>
   title: string
   collapse: boolean
 }
+
+export type PlanOptions = {
+  scope: Scope
+  maxTables: number
+  collapse: boolean
+}
+
+/** What the title of a pull request's diagram names. */
+export type TitleSource = {
+  pullNumber: number
+  mergeSha: string
+  inputs: { dialect: Dialect }
+}
+
+/** Why the diagram is left out of the comment. */
+type Omission = {
+  kind: typeof DIAGRAM.OMITTED
+  reason: string
+}
+
+export type DiagramPlan =
+  | {
+      kind: typeof DIAGRAM.PLANNED
+      dot: string
+    }
+  | Omission
+
+/** The PNG, or why there is none. */
+export type DiagramResult =
+  | (PngSize & {
+      kind: typeof DIAGRAM.RENDERED
+      png: Uint8Array
+    })
+  | Omission
 
 export type RendererAssets = {
   wasmPath: string
@@ -32,6 +66,14 @@ export type Renderer = {
   renderPng: (svg: string) => Uint8Array
 }
 
+/** Key markers of a table as drawn: PK, FK, UQ, IX, numbered when needed (FK1, UQ2*). */
+export type KeyLabels = {
+  /** Markers per NameRules.toKey(column name). */
+  columns: Map<string, string[]>
+  foreignKeys: string[]
+  indexes: string[]
+}
+
 /** A column of a table as drawn: its state before and after, merged into one row. */
 export type Row = {
   name: string
@@ -46,8 +88,8 @@ export type Row = {
 export type TableNode = {
   /** The table after the change, or before for a removed table. */
   table: Table
-  before: Table | undefined
-  after: Table | undefined
+  before: Table | null
+  after: Table | null
   diff: TableDiff | undefined
   rows: Row[]
   /** Indexes of the rows drawn. */

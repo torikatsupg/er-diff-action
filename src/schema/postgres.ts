@@ -18,6 +18,7 @@ import {
   PG_SCHEMA,
   PG_SYSTEM_SCHEMAS,
   QUALIFIED_SEPARATOR,
+  RENAME_KIND,
   SQL_CHAR,
 } from './const.ts'
 import { MigrationError } from './migrationError.ts'
@@ -25,6 +26,7 @@ import { buildSchema, normalizeType } from './schema.ts'
 import { collapseWhitespace, matchParen } from './sql.ts'
 import type {
   Action,
+  ColumnRename,
   IndexParts,
   MigrationFile,
   OtherObject,
@@ -35,13 +37,21 @@ import type {
   PgReferencedRow,
   PgRelation,
   PgRelationRow,
+  PgStatementRow,
   PgTriggerRow,
   PgViewRow,
   RawTable,
-  Rename,
+  RenameStep,
 } from './type.ts'
 
-export const loadPostgres = async (files: readonly MigrationFile[]) => {
+/**
+ * `renames` are column renames run after the migrations, so PostgreSQL rewrites
+ * the keys, foreign keys and indexes that use the columns (applyRenames).
+ */
+export const loadPostgres = async (
+  files: readonly MigrationFile[],
+  renames: readonly ColumnRename[] = [],
+) => {
   // Loaded on demand so a SQLite run does not pay for starting PGlite.
   const { PGlite } = await import('@electric-sql/pglite')
   const db = new PGlite()
@@ -57,6 +67,9 @@ export const loadPostgres = async (files: readonly MigrationFile[]) => {
         throw new MigrationError(file.name, err instanceof Error ? err.message : String(err))
       }
     }
+    for (const rename of renames) {
+      await renameColumn(db, rename)
+    }
 
     return await readPostgres(db)
   } finally {
@@ -64,7 +77,10 @@ export const loadPostgres = async (files: readonly MigrationFile[]) => {
   }
 }
 
-/** Table renames (ALTER TABLE ... RENAME TO) in the migrations named in `touched`, in order. */
+/**
+ * Table and column renames (ALTER TABLE ... RENAME TO / RENAME COLUMN) in the
+ * migrations named in `touched`, in order.
+ */
 export const findPostgresRenames = async (
   files: readonly MigrationFile[],
   touched: ReadonlySet<string>,
@@ -76,6 +92,34 @@ export const findPostgresRenames = async (
   )
 
   return statements.flat().flatMap(({ stmt }) => readRename(stmt))
+}
+
+/**
+ * The table is found by its display name, and format() quotes every name, so
+ * no name reaches the SQL text unquoted. A rename that PostgreSQL refuses on
+ * the base (an inherited column, for example) is left out: the column then
+ * stays a removed and an added one.
+ */
+const renameColumn = async (db: PGlite, rename: ColumnRename) => {
+  const [statement] = await queryRows<PgStatementRow>(
+    db,
+    `
+    SELECT format('ALTER TABLE %I.%I RENAME COLUMN %I TO %I', n.nspname, c.relname, $2::text, $3::text) AS sql
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ${PG_SYSTEM_SCHEMAS}
+      AND CASE WHEN n.nspname = '${PG_SCHEMA.PUBLIC}' THEN c.relname ELSE n.nspname || '${QUALIFIED_SEPARATOR}' || c.relname END = $1`,
+    [rename.table, rename.from, rename.to],
+  )
+
+  if (!statement) {
+    return
+  }
+
+  try {
+    await db.exec(statement.sql)
+  } catch {
+    // The base keeps the old name; see above.
+  }
 }
 
 /**
@@ -180,8 +224,11 @@ const readPostgres = async (db: PGlite) => {
   )
 }
 
-const queryRows = async <T extends Record<string, unknown>>(db: PGlite, sql: string) =>
-  (await db.query<T>(sql)).rows
+const queryRows = async <T extends Record<string, unknown>>(
+  db: PGlite,
+  sql: string,
+  params: readonly unknown[] = [],
+) => (await db.query<T>(sql, [...params])).rows
 
 const readViews = async (db: PGlite) => {
   const rows = await queryRows<PgViewRow>(
@@ -417,16 +464,41 @@ const parseIndexParts = (def: string): IndexParts => {
   return { keys: def.slice(open + 1, close), where: where ?? null }
 }
 
-const readRename = (stmt: Node | undefined): Rename[] => {
+const readRename = (stmt: Node | undefined): RenameStep[] => {
   const rename = stmt !== undefined && 'RenameStmt' in stmt ? stmt.RenameStmt : undefined
-  const from = rename?.relation?.relname
+  const table = rename?.relation?.relname
   const to = rename?.newname
-  if (rename?.renameType !== PG_OBJECT_TYPE.TABLE || from === undefined || to === undefined) {
+  if (rename === undefined || table === undefined || to === undefined) {
     return []
   }
 
   // The new name stays in the schema of the old one.
   const schema = rename.relation?.schemaname ?? PG_SCHEMA.PUBLIC
+  if (rename.renameType === PG_OBJECT_TYPE.TABLE) {
+    return [
+      {
+        kind: RENAME_KIND.TABLE,
+        from: toDisplayName({ schema, name: table }),
+        to: toDisplayName({ schema, name: to }),
+      },
+    ]
+  }
 
-  return [{ from: toDisplayName({ schema, name: from }), to: toDisplayName({ schema, name: to }) }]
+  // ALTER VIEW and ALTER MATERIALIZED VIEW rename columns too; only tables are drawn.
+  const from = rename.subname
+  const isTableColumn =
+    rename.renameType === PG_OBJECT_TYPE.COLUMN && rename.relationType === PG_OBJECT_TYPE.TABLE
+
+  return isTableColumn && from !== undefined
+    ? [
+        {
+          kind: RENAME_KIND.COLUMN,
+          table: toDisplayName({ schema, name: table }),
+          from,
+          to,
+          // format('%I') quotes the base rename as PostgreSQL needs (loadPostgres).
+          isQuoted: false,
+        },
+      ]
+    : []
 }

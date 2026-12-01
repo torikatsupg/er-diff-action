@@ -1,11 +1,7 @@
-import type { Risk, SchemaDiff } from '../diff/type.ts'
+import type { Risk, SchemaDiff, Side } from '../diff/type.ts'
 import type { Dialect } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { IMAGE_FAILURE, SIDE, STATE } from './const.ts'
-
-export type State = ValueOf<typeof STATE>
-
-export type Side = ValueOf<typeof SIDE>
+import type { IMAGE_FAILURE, STORED_DIAGRAM } from './const.ts'
 
 export type ImageFailureReason = ValueOf<typeof IMAGE_FAILURE>
 
@@ -16,11 +12,27 @@ export type DiagramImage = {
   height: number
 }
 
+/** The stored image, why storing it failed, or why the diagram was left out. */
+export type StoredDiagram =
+  | {
+      kind: typeof STORED_DIAGRAM.STORED
+      image: DiagramImage
+      /** When the stored image expires (ISO 8601, UTC). */
+      expires: string
+    }
+  | {
+      kind: typeof STORED_DIAGRAM.FAILED
+      failure: ImageFailureReason
+    }
+  | {
+      kind: typeof STORED_DIAGRAM.OMITTED
+      reason: string
+    }
+
 export type Marker = {
-  id: string
-  format: number
+  /** The fingerprint of what the comment shows; null when the next run must draw it again. */
   key: string | null
-  state: State
+  hasChanges: boolean
   /** When the linked image expires (ISO 8601, UTC). */
   expires: string | null
 }
@@ -28,7 +40,7 @@ export type Marker = {
 export type MarkerInput = {
   id: string
   key: string | null
-  state: State
+  hasChanges: boolean
   expires?: string | null
 }
 
@@ -38,10 +50,7 @@ export type ChangesBodyInput = {
   patterns: readonly string[]
   diff: SchemaDiff
   risks: readonly Risk[]
-  /** Null when the diagram was left out or could not be stored. */
-  image: DiagramImage | null
-  imageFailure: ImageFailureReason | null
-  omittedReason: string | null
+  diagram: StoredDiagram
   baseSha: string
   headSha: string
   runUrl: string
@@ -54,10 +63,4 @@ export type ErrorBodyInput = {
   sha: string
   file: string
   error: string
-}
-
-/** The lines of a list that fit the budget, and the characters they use. */
-export type FittedList = {
-  lines: string[]
-  used: number
 }

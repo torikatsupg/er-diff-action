@@ -18,7 +18,7 @@ const listRisks = async (
 ) => {
   const before = await loadFrom(dialect, [beforeSql])
   const after = await loadFrom(dialect, [afterSql])
-  return findRisks(before, after, diffSchemas(before, after)).map((r) => `${r.kind}: ${r.text}`)
+  return findRisks(diffSchemas(before, after), dialect).map((r) => `${r.kind}: ${r.text}`)
 }
 
 const BASE = `
@@ -77,11 +77,63 @@ describe('findRisks', () => {
     ])
   })
 
+  describe('paired indexes', () => {
+    it('lists a unique key whose columns changed once', async () => {
+      expect(
+        await listRisks(
+          'CREATE TABLE t (org_id INT, store_id INT, name TEXT, UNIQUE (org_id, name));',
+          'CREATE TABLE t (org_id INT, store_id INT, name TEXT, UNIQUE (store_id, name));',
+        ),
+      ).toEqual(['unique changed: Changes unique index (org_id, name) on t to (store_id, name)'])
+    })
+
+    it('lists an index whose columns changed once, where the drop was listed', async () => {
+      expect(
+        await listRisks(
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ab ON t (a, b); CREATE INDEX t_c ON t (c);',
+          'CREATE TABLE t (a INT, b INT, c INT, UNIQUE (b)); CREATE INDEX t_a ON t (a);',
+        ),
+      ).toEqual([
+        'unique added: Adds a unique constraint on t (b)',
+        'index removed: Drops index (c) on t',
+        'index changed: Changes index (a, b) on t to (a)',
+      ])
+    })
+
+    it('keeps the drop and the new unique key when the pairing is ambiguous', async () => {
+      expect(
+        await listRisks(
+          'CREATE TABLE t (a INT, b INT, c INT, UNIQUE (a, b));',
+          'CREATE TABLE t (a INT, b INT, c INT, UNIQUE (a, c), UNIQUE (b, c));',
+        ),
+      ).toEqual([
+        'unique added: Adds a unique constraint on t (a, c)',
+        'unique added: Adds a unique constraint on t (b, c)',
+        'index removed: Drops unique index (a, b) on t',
+      ])
+    })
+  })
+
   it('reports ON DELETE changed to CASCADE once, not as a new foreign key', async () => {
     expect(
       await listRisks(BASE, BASE.replace('REFERENCES users', 'REFERENCES users ON DELETE CASCADE')),
     ).toEqual([
       'on delete cascade: Changes ON DELETE of posts(user_id) → users to CASCADE (was NO ACTION)',
+    ])
+  })
+
+  it('lists a foreign key whose columns changed as added, though it is drawn as one line', async () => {
+    const sql = (fk: string) => `
+      CREATE TABLE options (store_id INT, id INT, PRIMARY KEY (store_id, id));
+      CREATE TABLE product_options (id INTEGER PRIMARY KEY, store_id INT, option_id INT, ${fk});`
+
+    expect(
+      await listRisks(
+        sql('FOREIGN KEY (option_id) REFERENCES options (id)'),
+        sql('FOREIGN KEY (store_id, option_id) REFERENCES options (store_id, id)'),
+      ),
+    ).toEqual([
+      'foreign key added: Adds a foreign key product_options(store_id, option_id) → options(store_id, id)',
     ])
   })
 
@@ -179,9 +231,12 @@ describe('findRisks', () => {
   it('lists a table rename', async () => {
     const before = await loadFrom(DIALECT.SQLITE, ['CREATE TABLE staff (id INT);'])
     const after = await loadFrom(DIALECT.SQLITE, ['CREATE TABLE employees (id INT);'])
-    const renamed = applyRenames(before, [{ from: 'staff', to: 'employees' }])
+    const renamed = applyRenames(before, {
+      tables: [{ from: 'staff', to: 'employees' }],
+      columns: [],
+    })
 
-    expect(findRisks(renamed, after, diffSchemas(renamed, after)).map((r) => r.text)).toEqual([
+    expect(findRisks(diffSchemas(renamed, after), DIALECT.SQLITE).map((r) => r.text)).toEqual([
       'Renames table staff to employees',
     ])
   })

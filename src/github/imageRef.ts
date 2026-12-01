@@ -1,5 +1,8 @@
 import * as core from '@actions/core'
-import { IMAGE_FAILURE } from '../comment/const.ts'
+import { IMAGE_FAILURE, STORED_DIAGRAM } from '../comment/const.ts'
+import { buildExpiry } from '../comment/marker.ts'
+import { DIAGRAM } from '../diagram/const.ts'
+import type { DiagramResult } from '../diagram/type.ts'
 import {
   DATE_SEPARATORS,
   GIT_ENTRY,
@@ -8,34 +11,44 @@ import {
   IMAGE_REF_NAME,
   IMAGE_REF_PREFIX,
 } from './const.ts'
-import type { ImageRefName, ImageTarget, ImageToPublish, Octokit, PublishResult } from './type.ts'
+import type { ImageRefName, ImageTarget, Octokit, PullRequest } from './type.ts'
 
 /**
- * When GitHub refuses the write (a read-only token, no contents: write), logs a warning
- * and returns why instead of a URL. See docs/design/image-ref.md.
+ * Stores the rendered PNG under its own image ref. When GitHub refuses the write (a read-only
+ * token, no contents: write), logs a warning and returns why instead of the image.
+ * See docs/design/image-ref.md.
  */
-export const publishImage = async (
-  octokit: Octokit,
-  target: ImageTarget,
-  image: ImageToPublish,
-  now = Date.now(),
-): Promise<PublishResult> => {
-  const name = buildRefName(image)
-  const fileName = `pr${image.pullNumber}-${image.id}.png`
-  const commit = await storeImage(octokit, target, name, fileName, image.png).catch(reportFailure)
+export const storeDiagram = async (pr: PullRequest, rendered: DiagramResult, now = new Date()) => {
+  if (rendered.kind === DIAGRAM.OMITTED) {
+    return {
+      kind: STORED_DIAGRAM.OMITTED,
+      reason: rendered.reason,
+    }
+  }
+
+  const expires = buildExpiry(pr.inputs.retentionDays, now)
+  const name = buildRefName(pr, expires)
+  const fileName = `pr${pr.pullNumber}-${pr.inputs.id}.png`
+  const commit = await storeImage(pr.octokit, pr, name, fileName, rendered.png).catch(reportFailure)
   if (typeof commit !== 'string') {
     return commit
   }
-  await removeOldImages(octokit, target, name, now)
+
+  await removeOldImages(pr.octokit, pr, name, now.getTime())
 
   return {
-    url: `${target.serverUrl}/${target.owner}/${target.repo}/raw/${commit}/${fileName}`,
-    failure: null,
+    kind: STORED_DIAGRAM.STORED,
+    image: {
+      url: `${pr.serverUrl}/${pr.owner}/${pr.repo}/raw/${commit}/${fileName}`,
+      width: rendered.width,
+      height: rendered.height,
+    },
+    expires,
   }
 }
 
-const buildRefName = ({ expires, pullNumber, id, runId, runAttempt }: ImageToPublish) => {
-  const name = `${expires.replace(DATE_SEPARATORS, '')}-pr${pullNumber}-${id}-r${runId}-${runAttempt}`
+const buildRefName = ({ pullNumber, inputs, runId, runAttempt }: PullRequest, expires: string) => {
+  const name = `${expires.replace(DATE_SEPARATORS, '')}-pr${pullNumber}-${inputs.id}-r${runId}-${runAttempt}`
   if (!IMAGE_REF_NAME.test(name)) {
     throw new Error(`Invalid image ref name: ${name}`)
   }
@@ -88,10 +101,11 @@ const storeImage = async (
 /** The only refs the action writes or deletes. */
 const buildImageRef = (name: string) => `${IMAGE_REF_PREFIX}${name}`
 
-const reportFailure = (err: unknown): PublishResult => {
+const reportFailure = (err: unknown) => {
   if (!hasHttpStatus(err)) {
     throw err
   }
+
   const isDenied = err.status === HTTP_STATUS.FORBIDDEN || err.status === HTTP_STATUS.NOT_FOUND
   core.warning(
     `The comment shows no diagram: storing the image failed (${err.status}: ${err.message}).` +
@@ -100,7 +114,10 @@ const reportFailure = (err: unknown): PublishResult => {
         : ''),
   )
 
-  return { url: null, failure: isDenied ? IMAGE_FAILURE.NO_PERMISSION : IMAGE_FAILURE.ERROR }
+  return {
+    kind: STORED_DIAGRAM.FAILED,
+    failure: isDenied ? IMAGE_FAILURE.NO_PERMISSION : IMAGE_FAILURE.ERROR,
+  }
 }
 
 /**

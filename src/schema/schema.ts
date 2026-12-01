@@ -1,6 +1,15 @@
 import { ACTION } from './const.ts'
-import { compareNames, isSameSet, nameKey, useDialect } from './name.ts'
-import type { Action, Dialect, Index, OtherObject, RawTable, Schema, Table } from './type.ts'
+import { compareNames, createNameRules } from './name.ts'
+import type {
+  Action,
+  Dialect,
+  Index,
+  NameRules,
+  OtherObject,
+  RawTable,
+  Schema,
+  Table,
+} from './type.ts'
 
 /**
  * Builds a schema from the tables a dialect read: sorts everything so the result
@@ -12,16 +21,16 @@ export const buildSchema = (
   tables: readonly RawTable[],
   others: readonly OtherObject[],
 ): Schema => {
-  useDialect(dialect)
+  const names = createNameRules(dialect)
   const sorted = [...tables].sort((a, b) => compareNames(a.name, b.name))
   const entries = sorted.map((t): [string, Table] => {
     const indexes = [...t.indexes].sort((a, b) =>
-      compareNames(sortKeyOfIndex(a), sortKeyOfIndex(b)),
+      compareNames(sortKeyOfIndex(a, names), sortKeyOfIndex(b, names)),
     )
     const foreignKeys = [...t.foreignKeys].sort((a, b) =>
       compareNames(
-        nameKey(`${a.columns.join(',')}|${a.refTable}`),
-        nameKey(`${b.columns.join(',')}|${b.refTable}`),
+        names.toKey(`${a.columns.join(',')}|${a.refTable}`),
+        names.toKey(`${b.columns.join(',')}|${b.refTable}`),
       ),
     )
     return [
@@ -30,7 +39,7 @@ export const buildSchema = (
         ...t,
         foreignKeys,
         indexes,
-        uniques: listUniqueColumnSets(t, indexes),
+        uniques: listUniqueColumnSets(t, indexes, names),
       },
     ]
   })
@@ -44,12 +53,6 @@ export const buildSchema = (
   }
 }
 
-export const createEmptySchema = (dialect: Dialect): Schema => ({
-  dialect,
-  tables: new Map(),
-  others: [],
-})
-
 /** The type as the database reports it, trimmed; another spelling is a change. */
 export const normalizeType = (type: unknown) => String(type ?? '').trim()
 
@@ -60,10 +63,10 @@ export const normalizeAction = (value: unknown): Action => {
   return Object.values(ACTION).find((action) => action === upper) ?? ACTION.NO_ACTION
 }
 
-const sortKeyOfIndex = (idx: Index) =>
-  `${idx.unique ? 0 : 1}|${idx.columns ? nameKey(idx.columns.join(',')) : `~${idx.definition}`}`
+const sortKeyOfIndex = (idx: Index, names: NameRules) =>
+  `${idx.unique ? 0 : 1}|${idx.columns ? names.toKey(idx.columns.join(',')) : `~${idx.definition}`}`
 
-const listUniqueColumnSets = (table: RawTable, indexes: readonly Index[]) => {
+const listUniqueColumnSets = (table: RawTable, indexes: readonly Index[], names: NameRules) => {
   const pk = table.columns
     .filter((c) => c.pk > 0)
     .sort((a, b) => a.pk - b.pk)
@@ -72,5 +75,7 @@ const listUniqueColumnSets = (table: RawTable, indexes: readonly Index[]) => {
     ...(pk.length > 0 ? [pk] : []),
     ...indexes.flatMap((idx) => (idx.unique && !idx.partial && idx.columns ? [idx.columns] : [])),
   ]
-  return candidates.filter((set, i) => candidates.findIndex((other) => isSameSet(other, set)) === i)
+  return candidates.filter(
+    (set, i) => candidates.findIndex((other) => names.isSameSet(other, set)) === i,
+  )
 }

@@ -41,6 +41,45 @@ export const matchParen = (sql: string, open: number) => {
 
 export const collapseWhitespace = (text: string) => text.replace(WHITESPACE_RUN, ' ').trim()
 
+/** The items of a comma-separated list, split only at the commas outside parentheses and quotes. */
+export const splitList = (sql: string) => {
+  const commas = [...scanListCommas(sql)]
+  const starts = [0, ...commas.map((comma) => comma + 1)]
+
+  return starts.map((start, i) => sql.slice(start, commas[i] ?? sql.length).trim())
+}
+
+/**
+ * Whether the last name of a statement is quoted ("b", `b`, [b] or 'b'). Spaces,
+ * comments and ";" after it do not count.
+ */
+export const isLastNameQuoted = (sql: string) => {
+  let i = 0
+  let isQuoted = false
+
+  while (i < sql.length) {
+    const ch = sql.charAt(i)
+
+    if (QUOTE_CHARS.has(ch)) {
+      // SQLite takes a string in place of a name too, and writes it quoted.
+      isQuoted = true
+      i = skipQuoted(sql, i, ch)
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      isQuoted = true
+      i = skipBracketed(sql, i)
+    } else if (isCommentStart(sql, i)) {
+      i = skipComment(sql, i)
+    } else if (WHITESPACE.test(ch) || ch === SQL_CHAR.SEMICOLON) {
+      i += 1
+    } else {
+      isQuoted = false
+      i = IDENTIFIER_START.test(ch) ? skipWord(sql, i) : i + 1
+    }
+  }
+
+  return isQuoted
+}
+
 function* scanChecks(sql: string) {
   let i = 0
 
@@ -123,4 +162,26 @@ const skipWhitespace = (sql: string, start: number) => {
   }
 
   return i
+}
+
+function* scanListCommas(sql: string) {
+  let i = 0
+
+  while (i < sql.length) {
+    const ch = sql.charAt(i)
+
+    if (QUOTE_CHARS.has(ch)) {
+      i = skipQuoted(sql, i, ch)
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      i = skipBracketed(sql, i)
+    } else if (ch === SQL_CHAR.OPEN_PAREN) {
+      i = matchParen(sql, i) + 1
+    } else {
+      if (ch === SQL_CHAR.COMMA) {
+        yield i
+      }
+
+      i += 1
+    }
+  }
 }

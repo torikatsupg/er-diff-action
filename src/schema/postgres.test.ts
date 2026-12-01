@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { identity } from '../utils/function.ts'
 import { MigrationError } from './migrationError.ts'
 import { loadPostgres } from './postgres.ts'
 
@@ -19,9 +20,7 @@ describe('loadPostgres', () => {
   })
 
   it('leaves SQL that does not parse to PGlite, which names the error', async () => {
-    const error = await loadFrom('CREATE TABLE a (id int); CREATE TABLE (').catch(
-      (err: unknown) => err,
-    )
+    const error = await loadFrom('CREATE TABLE a (id int); CREATE TABLE (').catch(identity)
 
     expect(error).toBeInstanceOf(MigrationError)
     expect((error as MigrationError).message).toContain('syntax error at or near "("')

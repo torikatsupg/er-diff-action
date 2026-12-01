@@ -29,6 +29,8 @@ export const SQL_CHAR = {
   CLOSE_BRACKET: ']',
   OPEN_PAREN: '(',
   CLOSE_PAREN: ')',
+  COMMA: ',',
+  SEMICOLON: ';',
 } as const
 
 export const IDENTIFIER_START = /[A-Za-z_]/
@@ -61,6 +63,12 @@ export const QUALIFIED_SEPARATOR = '.'
 export const SQLITE_INDEX_WHERE = /\bWHERE\b([\s\S]*)$/i
 export const TRAILING_SEMICOLON = /;$/
 
+/** The kinds of rename a migration can make (findRenames). */
+export const RENAME_KIND = {
+  TABLE: 'table',
+  COLUMN: 'column',
+} as const
+
 export const SQL_QUOTED = /('(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])/
 export const PAREN_PADDING = /\s*([(),])\s*/g
 export const QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g
@@ -68,6 +76,8 @@ export const QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]
 /** The words of the statements that write a file: ATTACH and VACUUM INTO. */
 export const SQLITE_FILE_KEYWORD = /ATTACH|VACUUM/i
 export const SQLITE_RENAME_KEYWORD = /RENAME/i
+/** A name of identifier characters only, which SQLite reads as one name without quotes. */
+export const SQLITE_PLAIN_NAME = /^[A-Za-z_\u0080-\uffff][A-Za-z0-9_$\u0080-\uffff]*$/
 export const SQLITE_FILE_WRITE = /^(?:ATTACH\b|VACUUM\b[\s\S]*\bINTO\b)/i
 export const SQLITE_LEADING_FILLER = /^(?:\s+|;|--[^\n]*(?:\n|$)|\/\*[\s\S]*?(?:\*\/|$))*/
 
@@ -149,6 +159,7 @@ export const PG_CONCURRENT_FLAG = 'concurrent'
 
 export const PG_OBJECT_TYPE = {
   TABLE: 'OBJECT_TABLE',
+  COLUMN: 'OBJECT_COLUMN',
 } as const
 export const PG_INDEX_USING = / USING \w+ \(/
 export const PG_INDEX_WHERE = / WHERE \(?([\s\S]*?)\)?$/

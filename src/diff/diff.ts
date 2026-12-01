@@ -1,20 +1,24 @@
-import { compareNames, findTable, isSameName, nameKey, useDialect } from '../schema/name.ts'
+import { PAREN_PADDING } from '../schema/const.ts'
+import { compareNames, createNameRules } from '../schema/name.ts'
+import { collapseWhitespace, splitList } from '../schema/sql.ts'
 import type {
   Column,
   ForeignKey,
   Index,
+  NameRules,
   OtherObject,
-  Rename,
+  Renames,
   Schema,
   Table,
 } from '../schema/type.ts'
 import { deriveRelationEnds } from './cardinality.ts'
-import { EMPTY_MARK, MULTIPLICITY, STATUS } from './const.ts'
+import { EMPTY_MARK, IDENTIFIER_QUOTE, MULTIPLICITY, STATUS } from './const.ts'
 import { buildKeySignature } from './keys.ts'
 import type {
   ColumnDiff,
   ColumnResult,
   ForeignKeyPair,
+  IndexChange,
   OthersDiff,
   RelationChange,
   SchemaDiff,
@@ -22,23 +26,25 @@ import type {
 } from './type.ts'
 
 export const diffSchemas = (before: Schema, after: Schema): SchemaDiff => {
-  useDialect(after.dialect)
+  const names = createNameRules(after.dialect)
   const displayNameByKey = new Map(
-    [...before.tables.values(), ...after.tables.values()].map((t) => [nameKey(t.name), t.name]),
+    [...before.tables.values(), ...after.tables.values()].map((t) => [names.toKey(t.name), t.name]),
   )
   const tables = new Map(
     [...displayNameByKey.entries()]
       .sort((a, b) => compareNames(a[0], b[0]))
       .flatMap(([key, displayName]) => {
         const diff = diffTable(
-          findTable(before.tables, displayName),
-          findTable(after.tables, displayName),
+          names.findTable(before.tables, displayName),
+          names.findTable(after.tables, displayName),
           displayName,
+          names,
+          after.tables,
         )
         return diff ? [[key, diff] as const] : []
       }),
   )
-  const others = diffOthers(before.others, after.others)
+  const others = diffOthers(before.others, after.others, names)
 
   return {
     tables,
@@ -50,26 +56,39 @@ export const diffSchemas = (before: Schema, after: Schema): SchemaDiff => {
 
 /**
  * Applies table renames to the base schema, so a renamed table is compared with
- * itself and foreign keys that point at it keep pointing at it. `renames` are the
- * ones that took effect (filterEffectiveRenames).
+ * itself and foreign keys that point at it keep pointing at it, and marks the
+ * renamed columns. `before` was loaded with the column renames run on the
+ * database (loadSchema), which rewrote the keys, foreign keys and indexes that
+ * use them; a column whose rename the database refused keeps its old name and
+ * is not marked. `renames` are the ones that took effect (filterEffectiveRenames).
  */
-export const applyRenames = (before: Schema, renames: readonly Rename[]): Schema => {
-  useDialect(before.dialect)
-  if (renames.length === 0) {
+export const applyRenames = (before: Schema, renames: Renames): Schema => {
+  if (renames.tables.length === 0 && renames.columns.length === 0) {
     return before
   }
 
-  const renameTable = (name: string) => renames.find((r) => isSameName(r.from, name))?.to ?? name
+  const names = createNameRules(before.dialect)
+  const renameTable = (name: string) =>
+    renames.tables.find((r) => names.isSame(r.from, name))?.to ?? name
+  // Column renames name the table as it is in the base.
+  const findColumnRename = (table: string, column: string) =>
+    renames.columns.find((r) => names.isSame(r.table, table) && names.isSame(r.to, column))
   const entries = [...before.tables.values()].map((t): [string, Table] => {
     const name = renameTable(t.name)
     // A rename recorded by an earlier step is replaced by the one applied now.
     const { renamedFrom: _earlier, ...rest } = t
+
     return [
       name,
       {
         ...rest,
         name,
         ...(name === t.name ? {} : { renamedFrom: t.name }),
+        columns: t.columns.map((c) => {
+          const rename = findColumnRename(t.name, c.name)
+
+          return rename ? { ...c, renamedFrom: rename.from } : c
+        }),
         foreignKeys: t.foreignKeys.map((fk) => ({ ...fk, refTable: renameTable(fk.refTable) })),
       },
     ]
@@ -87,32 +106,49 @@ export const applyRenames = (before: Schema, renames: readonly Rename[]): Schema
 
 export const describeIndex = (index: Index) => {
   const kind = index.unique ? 'unique index' : 'index'
-  const where = index.where ? ` WHERE ${index.where}` : ''
 
-  return `${index.partial ? 'partial ' : ''}${kind} (${index.keys})${where}`
+  return `${index.partial ? 'partial ' : ''}${kind} ${describeIndexKeys(index)}`
 }
+
+/** The keys of an index and its WHERE clause: "(a, b) WHERE c". */
+export const describeIndexKeys = (index: Index) =>
+  `(${index.keys})${index.where ? ` WHERE ${index.where}` : ''}`
 
 const diffTable = (
   before: Table | undefined,
   after: Table | undefined,
   displayName: string,
+  names: NameRules,
+  afterTables: Map<string, Table>,
 ): TableDiff | undefined => {
   if (before && !after) {
     return {
       name: displayName,
       status: STATUS.REMOVED,
+      before,
+      after: null,
       columns: new Map(
         before.columns.map((c): [string, ColumnDiff] => [
-          nameKey(c.name),
-          { status: STATUS.REMOVED, changed: {} },
+          names.toKey(c.name),
+          {
+            status: STATUS.REMOVED,
+            before: c,
+            after: null,
+            changed: {},
+          },
         ]),
       ),
       relations: {
         removed: [...before.foreignKeys],
         added: [],
         changed: [],
+        moved: [],
       },
-      indexes: { removed: [...before.indexes], added: [] },
+      indexes: {
+        removed: [...before.indexes],
+        added: [],
+        changed: [],
+      },
       notes: ['table removed'],
     }
   }
@@ -120,18 +156,30 @@ const diffTable = (
     return {
       name: after.name,
       status: STATUS.ADDED,
+      before: null,
+      after,
       columns: new Map(
         after.columns.map((c): [string, ColumnDiff] => [
-          nameKey(c.name),
-          { status: STATUS.ADDED, changed: {} },
+          names.toKey(c.name),
+          {
+            status: STATUS.ADDED,
+            before: null,
+            after: c,
+            changed: {},
+          },
         ]),
       ),
       relations: {
         removed: [],
         added: [...after.foreignKeys],
         changed: [],
+        moved: [],
       },
-      indexes: { removed: [], added: [...after.indexes] },
+      indexes: {
+        removed: [],
+        added: [...after.indexes],
+        changed: [],
+      },
       notes: ['table added'],
     }
   }
@@ -140,9 +188,9 @@ const diffTable = (
   }
 
   const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : []
-  const columns = diffColumns(before, after)
-  const relations = diffRelations(before, after)
-  const indexes = diffIndexes(before, after)
+  const columns = diffColumns(before, after, names)
+  const relations = diffRelations(before, after, names, afterTables)
+  const indexes = diffIndexes(before, after, names)
   const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes]
   if (notes.length === 0) {
     return undefined
@@ -151,6 +199,8 @@ const diffTable = (
   return {
     name: after.name,
     status: STATUS.CHANGED,
+    before,
+    after,
     columns: columns.diffs,
     relations: relations.diff,
     indexes: indexes.diff,
@@ -159,12 +209,17 @@ const diffTable = (
   }
 }
 
-const diffColumns = (before: Table, after: Table) => {
+const diffColumns = (before: Table, after: Table, names: NameRules) => {
   const results = before.columns.flatMap((bc): ColumnResult[] => {
-    const key = nameKey(bc.name)
-    const ac = after.columns.find((c) => isSameName(c.name, bc.name))
+    const key = names.toKey(bc.name)
+    const ac = after.columns.find((c) => names.isSame(c.name, bc.name))
     if (!ac) {
-      const diff = { status: STATUS.REMOVED, changed: {} } satisfies ColumnDiff
+      const diff = {
+        status: STATUS.REMOVED,
+        before: bc,
+        after: null,
+        changed: {},
+      } satisfies ColumnDiff
       return [
         {
           key,
@@ -175,7 +230,7 @@ const diffColumns = (before: Table, after: Table) => {
       ]
     }
 
-    const { diff, what } = compareColumn(before, bc, after, ac)
+    const { diff, what } = compareColumn(before, bc, after, ac, names)
     return what.length > 0
       ? [
           {
@@ -188,15 +243,22 @@ const diffColumns = (before: Table, after: Table) => {
       : []
   })
   const added = after.columns.filter(
-    (ac) => !before.columns.some((c) => isSameName(c.name, ac.name)),
+    (ac) => !before.columns.some((c) => names.isSame(c.name, ac.name)),
   )
-  const addedDiff = { status: STATUS.ADDED, changed: {} } satisfies ColumnDiff
 
   // Columns keep the order of the base, then the added ones.
   return {
     diffs: new Map<string, ColumnDiff>([
       ...results.map((r): [string, ColumnDiff] => [r.key, r.diff]),
-      ...added.map((c): [string, ColumnDiff] => [nameKey(c.name), addedDiff]),
+      ...added.map((c): [string, ColumnDiff] => [
+        names.toKey(c.name),
+        {
+          status: STATUS.ADDED,
+          before: null,
+          after: c,
+          changed: {},
+        },
+      ]),
     ]),
     notes: [
       ...results.filter((r) => !r.isRemoved).map((r) => r.note),
@@ -206,14 +268,16 @@ const diffColumns = (before: Table, after: Table) => {
   }
 }
 
-const compareColumn = (before: Table, bc: Column, after: Table, ac: Column) => {
+const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, names: NameRules) => {
+  const isRenamed = bc.renamedFrom !== undefined
   const isTypeChanged = bc.type !== ac.type
   const isNotNullChanged = bc.notNull !== ac.notNull
   const isDefaultChanged = bc.default !== ac.default
-  const beforeKeys = buildKeySignature(before, bc)
-  const afterKeys = buildKeySignature(after, ac)
+  const beforeKeys = buildKeySignature(before, bc, names)
+  const afterKeys = buildKeySignature(after, ac, names)
   const areKeysChanged = beforeKeys !== afterKeys
   const what = [
+    ...(bc.renamedFrom === undefined ? [] : [`renamed from ${bc.renamedFrom}`]),
     ...(isTypeChanged ? [`type ${bc.type || EMPTY_MARK} → ${ac.type || EMPTY_MARK}`] : []),
     ...(isNotNullChanged ? [ac.notNull ? 'NULL → NOT NULL' : 'NOT NULL → NULL'] : []),
     ...(isDefaultChanged
@@ -223,7 +287,10 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column) => {
   ]
   const diff = {
     status: STATUS.CHANGED,
+    before: bc,
+    after: ac,
     changed: {
+      ...(isRenamed ? { name: true as const } : {}),
       ...(isTypeChanged ? { type: true as const } : {}),
       ...(isNotNullChanged ? { notNull: true as const } : {}),
       ...(isDefaultChanged ? { default: true as const } : {}),
@@ -238,17 +305,25 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column) => {
  * Pairs each foreign key of the base with a foreign key of the head. Unchanged first.
  * Then the same constraint changed, as far as the schema says it is the same: a named
  * constraint (PostgreSQL) keeps its name, an unnamed one (SQLite) keeps its columns.
- * Either way it must still point at the same table. Anything else is a constraint
- * removed and one added.
+ * Either way it must still point at the same table. Then, named or not, the only one
+ * left on each side that points at a table. Of the rest, the only one removed and the
+ * only one added may be one moved to another parent (findMove). Anything else is a
+ * constraint removed and one added.
  */
-const diffRelations = (before: Table, after: Table) => {
+const diffRelations = (
+  before: Table,
+  after: Table,
+  names: NameRules,
+  afterTables: Map<string, Table>,
+) => {
   const unchanged = pairForeignKeys(
     before.foreignKeys,
     after.foreignKeys,
-    (o, n) => describeLine(before, o) === describeLine(after, n),
+    (o, n) => describeLine(before, o, names) === describeLine(after, n, names),
   )
+  const joinColumns = (fk: ForeignKey) => fk.columns.map(names.toKey).join(',')
   const same = pairForeignKeys(unchanged.removed, unchanged.added, (o, n) => {
-    if (!isSameName(o.refTable, n.refTable)) {
+    if (!names.isSame(o.refTable, n.refTable)) {
       return false
     }
     if (o.name && n.name) {
@@ -256,31 +331,49 @@ const diffRelations = (before: Table, after: Table) => {
     }
     return !o.name && !n.name && joinColumns(o) === joinColumns(n)
   })
-  const changed = same.pairs.map(
+  // Once its columns changed, a constraint has nothing but its table to tell it by: an
+  // unnamed one has no name, and tools such as drizzle and Prisma derive the name from
+  // the columns. So two of them to the same table cannot be told apart.
+  const isAloneToTable = (fk: ForeignKey, list: readonly ForeignKey[]) =>
+    list.every((other) => other === fk || !names.isSame(other.refTable, fk.refTable))
+  const alone = pairForeignKeys(
+    same.removed,
+    same.added,
+    (o, n) =>
+      names.isSame(o.refTable, n.refTable) &&
+      isAloneToTable(o, same.removed) &&
+      isAloneToTable(n, same.added),
+  )
+  const moved = findMove(after, alone.removed, alone.added, afterTables, names)
+  const removed = alone.removed.filter((old) => !moved.some((m) => m.before === old))
+  const added = alone.added.filter((n) => !moved.some((m) => m.after === n))
+  const changed = [...same.pairs, ...alone.pairs].map(
     (pair): RelationChange => ({
       ...pair,
-      what: describeRelationChanges(before, pair.before, after, pair.after),
+      what: describeRelationChanges(before, pair.before, after, pair.after, names),
     }),
   )
   const describeKey = (fk: ForeignKey) => `(${fk.columns.join(', ')}) → ${fk.refTable}`
   const notes = [
     ...changed.map((c) => `foreign key ${describeKey(c.after)}: ${c.what.join('; ')}`),
-    ...same.removed.flatMap((old) => {
-      const replacement = same.added.find((n) => joinColumns(n) === joinColumns(old))
+    ...moved.map((m) => `foreign key ${describeKey(m.before)} moved to ${describeKey(m.after)}`),
+    ...removed.flatMap((old) => {
+      const replacement = added.find((n) => joinColumns(n) === joinColumns(old))
       return replacement
         ? [`foreign key (${old.columns.join(', ')}): now references ${replacement.refTable}`]
         : [`foreign key ${describeKey(old)} removed`]
     }),
-    ...same.added
-      .filter((fk) => !same.removed.some((o) => joinColumns(o) === joinColumns(fk)))
+    ...added
+      .filter((fk) => !removed.some((o) => joinColumns(o) === joinColumns(fk)))
       .map((fk) => `foreign key ${describeKey(fk)} added`),
   ]
 
   return {
     diff: {
-      removed: same.removed,
-      added: same.added,
+      removed,
+      added,
       changed,
+      moved,
     },
     notes,
   }
@@ -311,27 +404,85 @@ const pairForeignKeys = (
 }
 
 /** Everything that makes a line look different, plus the columns it joins. */
-const describeLine = (table: Table, fk: ForeignKey) => {
-  const ends = deriveRelationEnds(table, fk)
+const describeLine = (table: Table, fk: ForeignKey, names: NameRules) => {
+  const ends = deriveRelationEnds(table, fk, names)
   const line = [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join('|')
 
-  return `${nameKey(line)}#${nameKey(`${fk.columns.join(',')}>${fk.refColumns.join(',')}`)}`
+  return `${names.toKey(line)}#${names.toKey(`${fk.columns.join(',')}>${fk.refColumns.join(',')}`)}`
 }
 
-const joinColumns = (fk: ForeignKey) => fk.columns.map(nameKey).join(',')
+/**
+ * The foreign key moved to another parent: the only one removed and the only one
+ * added, the new key holds all the old key's columns, the columns it adds are NOT
+ * NULL, and the new parent's own foreign key takes the old columns on to the old
+ * parent. Both the new key and the new parent's key keep the old key's ON DELETE and
+ * ON UPDATE. Every row then still reaches the old parent through the new one, the same
+ * way, so the old line tells nothing the new line does not.
+ */
+const findMove = (
+  after: Table,
+  removed: readonly ForeignKey[],
+  added: readonly ForeignKey[],
+  afterTables: Map<string, Table>,
+  names: NameRules,
+): ForeignKeyPair[] => {
+  const [old, ...otherRemoved] = removed
+  const [now, ...otherAdded] = added
+  if (!old || !now || otherRemoved.length > 0 || otherAdded.length > 0) {
+    return []
+  }
 
-const describeRelationChanges = (before: Table, old: ForeignKey, after: Table, now: ForeignKey) => {
-  const list = (names: readonly string[]) => names.join(', ')
-  const areColumnsChanged = nameKey(list(old.columns)) !== nameKey(list(now.columns))
+  const refColumnByColumn = new Map(
+    now.columns.map((column, i) => [names.toKey(column), now.refColumns[i] ?? '']),
+  )
+  const carried = old.columns.flatMap((column) => refColumnByColumn.get(names.toKey(column)) ?? [])
+  const toPairs = (columns: readonly string[], refColumns: readonly string[]) =>
+    columns
+      .map((column, i) => names.toKey(`${column}>${refColumns[i] ?? ''}`))
+      .sort()
+      .join(',')
+  // A move must not hide a change in what a delete or update of the old parent does.
+  const hasSameActions = (fk: ForeignKey) =>
+    fk.onDelete === old.onDelete && fk.onUpdate === old.onUpdate
+  const isCarriedOn = (fk: ForeignKey) =>
+    names.isSame(fk.refTable, old.refTable) &&
+    toPairs(fk.columns, fk.refColumns) === toPairs(carried, old.refColumns) &&
+    hasSameActions(fk)
+  // A NULL in any column of a key skips its check (MATCH SIMPLE), so a nullable
+  // added column would let a row escape the old parent.
+  const areAddedNotNull = now.columns
+    .filter((column) => !old.columns.some((c) => names.isSame(c, column)))
+    .every((column) => after.columns.some((c) => names.isSame(c.name, column) && c.notNull))
+  const isMove =
+    carried.length === old.columns.length &&
+    areAddedNotNull &&
+    hasSameActions(now) &&
+    (names.findTable(afterTables, now.refTable)?.foreignKeys.some(isCarriedOn) ?? false)
+
+  return isMove ? [{ before: old, after: now }] : []
+}
+
+const describeRelationChanges = (
+  before: Table,
+  old: ForeignKey,
+  after: Table,
+  now: ForeignKey,
+  names: NameRules,
+) => {
+  const list = (columns: readonly string[]) => columns.join(', ')
+  const areColumnsChanged = names.toKey(list(old.columns)) !== names.toKey(list(now.columns))
   // When the referencing columns changed, the referenced ones usually changed with them.
   const areRefColumnsChanged =
-    !areColumnsChanged && nameKey(list(old.refColumns)) !== nameKey(list(now.refColumns))
-  const oldEnds = deriveRelationEnds(before, old)
-  const nowEnds = deriveRelationEnds(after, now)
+    !areColumnsChanged && names.toKey(list(old.refColumns)) !== names.toKey(list(now.refColumns))
+  // A name that changed with the columns usually only spells the new columns.
+  const isNameChanged = !areColumnsChanged && old.name !== now.name
+  const oldEnds = deriveRelationEnds(before, old, names)
+  const nowEnds = deriveRelationEnds(after, now, names)
 
   // The multiplicity of each end: how many parent rows per child row ("to <parent>")
   // and how many child rows per parent row ("from <child>").
   return [
+    ...(isNameChanged ? [`name ${old.name ?? EMPTY_MARK} → ${now.name ?? EMPTY_MARK}`] : []),
     ...(areColumnsChanged ? [`(${list(old.columns)}) → (${list(now.columns)})`] : []),
     ...(areRefColumnsChanged
       ? [`${now.refTable}(${list(old.refColumns)}) → ${now.refTable}(${list(now.refColumns)})`]
@@ -347,23 +498,62 @@ const describeRelationChanges = (before: Table, old: ForeignKey, after: Table, n
   ]
 }
 
-const diffIndexes = (before: Table, after: Table) => {
+const diffIndexes = (before: Table, after: Table, names: NameRules) => {
   const beforeSignatures = new Set(before.indexes.map((i) => i.signature))
   const afterSignatures = new Set(after.indexes.map((i) => i.signature))
   const removed = before.indexes.filter((i) => !afterSignatures.has(i.signature))
   const added = after.indexes.filter((i) => !beforeSignatures.has(i.signature))
+  const changed = pairIndexes(removed, added, names)
+  const isPaired = (index: Index) => changed.some((c) => c.before === index || c.after === index)
 
   return {
-    diff: { removed, added },
+    diff: {
+      removed,
+      added,
+      changed,
+    },
     notes: [
-      ...removed.map((i) => `${describeIndex(i)} removed`),
-      ...added.map((i) => `${describeIndex(i)} added`),
+      ...changed.map((c) => `${describeIndex(c.before)} → ${describeIndexKeys(c.after)}`),
+      ...removed.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i)} removed`),
+      ...added.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i)} added`),
     ],
   }
 }
 
-const diffOthers = (before: readonly OtherObject[], after: readonly OtherObject[]): OthersDiff => {
-  const toKey = (o: OtherObject) => nameKey(`${o.kind}|${o.table ?? ''}|${o.name}`)
+/**
+ * Pairs a removed index with an added one only when neither has another candidate.
+ * A candidate has the same kind (unique or not, partial or not) and shares a key
+ * column or expression; an index with nothing in common is another index.
+ */
+const pairIndexes = (removed: readonly Index[], added: readonly Index[], names: NameRules) => {
+  const listKeyParts = (index: Index) =>
+    splitList(index.keys).map((part) =>
+      names.toKey(
+        collapseWhitespace(part.replace(IDENTIFIER_QUOTE, '').replace(PAREN_PADDING, '$1')),
+      ),
+    )
+  const isCandidate = (old: Index, now: Index) =>
+    old.unique === now.unique &&
+    old.partial === now.partial &&
+    listKeyParts(old).some((part) => listKeyParts(now).includes(part))
+
+  return removed.flatMap((old): IndexChange[] => {
+    const [now, ...otherNews] = added.filter((n) => isCandidate(old, n))
+    if (!now || otherNews.length > 0) {
+      return []
+    }
+
+    const [, ...otherOlds] = removed.filter((o) => isCandidate(o, now))
+    return otherOlds.length === 0 ? [{ before: old, after: now }] : []
+  })
+}
+
+const diffOthers = (
+  before: readonly OtherObject[],
+  after: readonly OtherObject[],
+  names: NameRules,
+): OthersDiff => {
+  const toKey = (o: OtherObject) => names.toKey(`${o.kind}|${o.table ?? ''}|${o.name}`)
   const beforeByKey = new Map(before.map((o) => [toKey(o), o]))
   const afterKeys = new Set(after.map(toKey))
 

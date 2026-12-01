@@ -1,26 +1,38 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { IMAGE_FAILURE } from '../comment/const.ts'
-import { publishImage } from './imageRef.ts'
-import type { Octokit } from './type.ts'
+import { IMAGE_FAILURE, STORED_DIAGRAM } from '../comment/const.ts'
+import { DIAGRAM } from '../diagram/const.ts'
+import { always } from '../utils/function.ts'
+import { storeDiagram } from './imageRef.ts'
+import type { Octokit, PullRequest } from './type.ts'
 
-const TARGET = {
-  owner: 'o',
-  repo: 'r',
-  serverUrl: 'https://github.com',
-}
-const NOW = Date.parse('2026-12-05T00:00:00Z')
+const NOW = new Date('2026-12-05T00:00:00Z')
 const PREFIX = 'refs/er-diff-action/'
+
+const RENDERED = {
+  kind: DIAGRAM.RENDERED,
+  png: new Uint8Array([1, 2, 3]),
+  width: 10,
+  height: 20,
+}
 
 const httpError = (status: number, message: string) => Object.assign(new Error(message), { status })
 
-const image = (runId: number, runAttempt = 1) => ({
-  png: new Uint8Array([1, 2, 3]),
-  pullNumber: 3,
-  id: 'sqlite',
-  runId,
-  runAttempt,
-  expires: '2026-12-12T00:00:00Z',
-})
+/** Stores RENDERED for pull request 3 with id "sqlite", kept for 7 days, as run `runId`. */
+const store = (octokit: Octokit, runId = 100, runAttempt = 1, id = 'sqlite') =>
+  storeDiagram(
+    {
+      owner: 'o',
+      repo: 'r',
+      serverUrl: 'https://github.com',
+      pullNumber: 3,
+      runId,
+      runAttempt,
+      inputs: { id, retentionDays: 7 },
+      octokit,
+    } as unknown as PullRequest,
+    RENDERED,
+    NOW,
+  )
 
 /** An in-memory stand-in for the Git Data API: refs by full name, commits by SHA. */
 const createFakeRepo = (refNames: readonly string[] = []) => {
@@ -68,10 +80,10 @@ const createFakeRepo = (refNames: readonly string[] = []) => {
   }
 }
 
-describe('publishImage', () => {
+describe('storeDiagram', () => {
   beforeEach(() => {
     // core.warning prints a workflow command to stdout.
-    vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    vi.spyOn(process.stdout, 'write').mockImplementation(always(true))
   })
 
   afterEach(() => {
@@ -81,7 +93,7 @@ describe('publishImage', () => {
   it('image-ref/AC-4 stores the PNG as a parentless commit under its own ref', async () => {
     const repo = createFakeRepo()
 
-    await publishImage(repo.octokit, TARGET, image(100), NOW)
+    await store(repo.octokit)
 
     expect(repo.names()).toEqual(['20261212T000000Z-pr3-sqlite-r100-1'])
     const commit = repo.refs.get(`${PREFIX}20261212T000000Z-pr3-sqlite-r100-1`) ?? ''
@@ -91,12 +103,17 @@ describe('publishImage', () => {
   it('image-ref/AC-5 links the image by the SHA of its commit', async () => {
     const repo = createFakeRepo()
 
-    const result = await publishImage(repo.octokit, TARGET, image(100), NOW)
+    const result = await store(repo.octokit)
 
     const commit = repo.refs.get(`${PREFIX}20261212T000000Z-pr3-sqlite-r100-1`) ?? ''
     expect(result).toEqual({
-      url: `https://github.com/o/r/raw/${commit}/pr3-sqlite.png`,
-      failure: null,
+      kind: STORED_DIAGRAM.STORED,
+      image: {
+        url: `https://github.com/o/r/raw/${commit}/pr3-sqlite.png`,
+        width: 10,
+        height: 20,
+      },
+      expires: '2026-12-12T00:00:00Z',
     })
   })
 
@@ -106,7 +123,7 @@ describe('publishImage', () => {
       '20261210T000000Z-pr9-sqlite-r50-1',
     ])
 
-    await publishImage(repo.octokit, TARGET, image(100), NOW)
+    await store(repo.octokit)
 
     expect(repo.names()).toEqual([
       '20261210T000000Z-pr9-sqlite-r50-1',
@@ -120,7 +137,7 @@ describe('publishImage', () => {
       '20261210T000000Z-pr3-sqlite-r100-1',
     ])
 
-    await publishImage(repo.octokit, TARGET, image(100, 2), NOW)
+    await store(repo.octokit, 100, 2)
 
     expect(repo.names()).toEqual(['20261212T000000Z-pr3-sqlite-r100-2'])
   })
@@ -128,7 +145,7 @@ describe('publishImage', () => {
   it('image-ref/AC-9 keeps images of later runs of the same pull request and id', async () => {
     const repo = createFakeRepo(['20261210T000000Z-pr3-sqlite-r101-1'])
 
-    await publishImage(repo.octokit, TARGET, image(100), NOW)
+    await store(repo.octokit)
 
     expect(repo.names()).toEqual([
       '20261210T000000Z-pr3-sqlite-r101-1',
@@ -143,7 +160,7 @@ describe('publishImage', () => {
       'not-an-image',
     ])
 
-    await publishImage(repo.octokit, TARGET, image(100), NOW)
+    await store(repo.octokit)
 
     expect(repo.names()).toEqual([
       '20261210T000000Z-pr3-postgres-r99-1',
@@ -167,9 +184,9 @@ describe('publishImage', () => {
       return deleteRef(params)
     }
 
-    const result = await publishImage(repo.octokit, TARGET, image(100), NOW)
+    const result = await store(repo.octokit)
 
-    expect(result.failure).toBeNull()
+    expect(result.kind).toBe(STORED_DIAGRAM.STORED)
     expect(repo.names()).toEqual([
       '20261204T000000Z-pr9-sqlite-r50-1',
       '20261212T000000Z-pr3-sqlite-r100-1',
@@ -182,9 +199,9 @@ describe('publishImage', () => {
       throw httpError(500, 'Server Error')
     }
 
-    const result = await publishImage(repo.octokit, TARGET, image(100), NOW)
+    const result = await store(repo.octokit)
 
-    expect(result.url).not.toBeNull()
+    expect(result.kind).toBe(STORED_DIAGRAM.STORED)
   })
 
   it('image-ref/AC-12 still returns the image when an old image cannot be removed', async () => {
@@ -193,9 +210,9 @@ describe('publishImage', () => {
       throw httpError(500, 'Server Error')
     }
 
-    const result = await publishImage(repo.octokit, TARGET, image(100), NOW)
+    const result = await store(repo.octokit)
 
-    expect(result.url).not.toBeNull()
+    expect(result.kind).toBe(STORED_DIAGRAM.STORED)
   })
 
   it.each([403, 404])(
@@ -206,8 +223,8 @@ describe('publishImage', () => {
         throw httpError(status, 'Resource not accessible by integration')
       }
 
-      expect(await publishImage(repo.octokit, TARGET, image(100), NOW)).toEqual({
-        url: null,
+      expect(await store(repo.octokit)).toEqual({
+        kind: STORED_DIAGRAM.FAILED,
         failure: IMAGE_FAILURE.NO_PERMISSION,
       })
       expect(repo.names()).toEqual([])
@@ -220,8 +237,8 @@ describe('publishImage', () => {
       throw httpError(500, 'Server Error')
     }
 
-    expect(await publishImage(repo.octokit, TARGET, image(100), NOW)).toEqual({
-      url: null,
+    expect(await store(repo.octokit)).toEqual({
+      kind: STORED_DIAGRAM.FAILED,
       failure: IMAGE_FAILURE.ERROR,
     })
     expect(repo.names()).toEqual([])
@@ -233,7 +250,7 @@ describe('publishImage', () => {
       throw httpError(403, 'Resource not accessible by integration')
     }
 
-    await expect(publishImage(repo.octokit, TARGET, image(100), NOW)).resolves.toBeDefined()
+    await expect(store(repo.octokit)).resolves.toBeDefined()
 
     const output = vi.mocked(process.stdout.write).mock.calls.flat().join('')
     expect(output).toContain('::warning::The comment shows no diagram')
@@ -246,15 +263,13 @@ describe('publishImage', () => {
       throw new TypeError('bug')
     }
 
-    await expect(publishImage(repo.octokit, TARGET, image(100), NOW)).rejects.toThrow('bug')
+    await expect(store(repo.octokit)).rejects.toThrow('bug')
   })
 
   it('image-ref/AC-18 refuses an id with "..", which a git ref name cannot contain', async () => {
     const repo = createFakeRepo()
 
-    await expect(
-      publishImage(repo.octokit, TARGET, { ...image(100), id: 'a..b' }, NOW),
-    ).rejects.toThrow('Invalid image ref name')
+    await expect(store(repo.octokit, 100, 1, 'a..b')).rejects.toThrow('Invalid image ref name')
     expect(repo.names()).toEqual([])
   })
 })

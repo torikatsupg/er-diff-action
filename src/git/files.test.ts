@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { buildFingerprint, isSameFileList, listFiles, readFiles, selectFiles } from './files.ts'
+import { buildFingerprint, listFiles, readMigrations, selectFiles } from './files.ts'
 import { listParents, runGit } from './git.ts'
 
 describe('selectFiles', () => {
@@ -72,14 +72,8 @@ describe('selectFiles patterns', () => {
   })
 })
 
-describe('isSameFileList and buildFingerprint', () => {
+describe('buildFingerprint', () => {
   const files = [{ path: 'a.sql', sha: '1' }]
-
-  it('tells lists apart by path and blob SHA', () => {
-    expect(isSameFileList(files, [{ path: 'a.sql', sha: '1' }])).toBe(true)
-    expect(isSameFileList(files, [{ path: 'a.sql', sha: '2' }])).toBe(false)
-    expect(isSameFileList(files, [])).toBe(false)
-  })
 
   it('gives the same key to the same parts and another key to other parts', () => {
     expect(buildFingerprint({ files })).toMatch(/^[0-9a-f]{64}$/)
@@ -141,10 +135,13 @@ describe('a git repository with a merge commit', () => {
   it('reads the contents of the files of the merge commit', async () => {
     const files = selectFiles(await listFiles(dir, merge), options)
 
-    expect(await readFiles(dir, files)).toEqual([
-      { name: 'db/1_a.sql', sql: 'A' },
-      { name: 'db/2_b.sql', sql: 'B' },
-    ])
+    expect(await readMigrations(dir, { base: [], head: files })).toEqual({
+      base: [],
+      head: [
+        { name: 'db/1_a.sql', sql: 'A' },
+        { name: 'db/2_b.sql', sql: 'B' },
+      ],
+    })
   })
 
   it('refuses a commit that is not a full object ID, so an argument cannot be injected', async () => {

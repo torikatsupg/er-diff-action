@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { RISK_KIND, STATUS } from '../diff/const.ts'
+import { RISK_KIND, SIDE, STATUS } from '../diff/const.ts'
 import type { Risk, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
 import { DIALECT, OTHER_KIND } from '../schema/const.ts'
-import { buildChangesBody, buildConflictBody, buildErrorBody, buildNoChangesBody } from './body.ts'
-import { IMAGE_FAILURE, SIDE, STATE } from './const.ts'
+import { buildChangesBody, buildErrorBody, buildNoChangesBody } from './body.ts'
+import { IMAGE_FAILURE, STORED_DIAGRAM } from './const.ts'
 import { formatMarker, parseMarker } from './marker.ts'
 
 const KEY = 'a'.repeat(64)
 const marker = formatMarker({
   id: 'default',
   key: KEY,
-  state: STATE.OK,
+  hasChanges: true,
   expires: '2026-12-08T10:00:00Z',
 })
 const SHAS = {
@@ -27,13 +27,20 @@ const tableDiff = (name: string, status: Status, notes: string[]) =>
     {
       name,
       status,
+      before: null,
+      after: null,
       columns: new Map(),
       relations: {
         removed: [],
         added: [],
         changed: [],
+        moved: [],
       },
-      indexes: { removed: [], added: [] },
+      indexes: {
+        removed: [],
+        added: [],
+        changed: [],
+      },
       notes,
     },
   ] as const satisfies readonly [string, TableDiff]
@@ -73,13 +80,15 @@ const input = {
   patterns: ['db/*.sql'],
   diff,
   risks,
-  image: {
-    url: IMAGE_URL,
-    width: 1600,
-    height: 1200,
+  diagram: {
+    kind: STORED_DIAGRAM.STORED,
+    image: {
+      url: IMAGE_URL,
+      width: 1600,
+      height: 1200,
+    },
+    expires: '2026-12-12T00:00:00Z',
   },
-  imageFailure: null,
-  omittedReason: null,
   ...SHAS,
 }
 
@@ -119,8 +128,10 @@ describe('buildChangesBody', () => {
   it('image-ref/AC-13 says in one line that the workflow needs contents: write', () => {
     const body = buildChangesBody({
       ...input,
-      image: null,
-      imageFailure: IMAGE_FAILURE.NO_PERMISSION,
+      diagram: {
+        kind: STORED_DIAGRAM.FAILED,
+        failure: IMAGE_FAILURE.NO_PERMISSION,
+      },
     })
 
     expect(body.split('\n')).toContain(
@@ -133,8 +144,10 @@ describe('buildChangesBody', () => {
   it('image-ref/AC-14 says in one line to re-run the workflow', () => {
     const body = buildChangesBody({
       ...input,
-      image: null,
-      imageFailure: IMAGE_FAILURE.ERROR,
+      diagram: {
+        kind: STORED_DIAGRAM.FAILED,
+        failure: IMAGE_FAILURE.ERROR,
+      },
     })
 
     expect(body.split('\n')).toContain(
@@ -154,10 +167,13 @@ describe('buildChangesBody', () => {
     (_, width, height, w, h) => {
       const body = buildChangesBody({
         ...input,
-        image: {
-          url: IMAGE_URL,
-          width,
-          height,
+        diagram: {
+          ...input.diagram,
+          image: {
+            url: IMAGE_URL,
+            width,
+            height,
+          },
         },
       })
 
@@ -170,10 +186,13 @@ describe('buildChangesBody', () => {
   it('image-ref/AC-21 escapes the image URL inside the HTML attributes', () => {
     const body = buildChangesBody({
       ...input,
-      image: {
-        url: 'https://x/"><script>&',
-        width: 10,
-        height: 10,
+      diagram: {
+        ...input.diagram,
+        image: {
+          url: 'https://x/"><script>&',
+          width: 10,
+          height: 10,
+        },
       },
     })
 
@@ -228,8 +247,10 @@ describe('buildChangesBody', () => {
     const body = buildChangesBody({
       ...input,
       risks: [],
-      image: null,
-      omittedReason: 'it would have 52 tables (max-tables: 40).',
+      diagram: {
+        kind: STORED_DIAGRAM.OMITTED,
+        reason: 'it would have 52 tables (max-tables: 40).',
+      },
     })
 
     expect(body).not.toContain('Changes to review')
@@ -253,6 +274,23 @@ describe('buildChangesBody', () => {
     expect(body).toMatch(/- and \d+ more/)
   })
 
+  it('cuts the full list before the risks', () => {
+    const body = buildChangesBody({
+      ...input,
+      diff: buildDiff(
+        ...Array.from({ length: 500 }, (_, i) =>
+          tableDiff(`table_${i}`, STATUS.CHANGED, ['Drops column x']),
+        ),
+      ),
+      maxLength: 5000,
+    })
+
+    expect(body.length).toBeLessThanOrEqual(5000)
+    expect(body).toContain('- Drops column a.x\n- Drops table gone\n\n')
+    expect(body.match(/- and \d+ more/g)).toHaveLength(1)
+    expect(body).toMatch(/- and \d+ more\n\n<\/details>/)
+  })
+
   it('shows every item when they fit', () => {
     const body = buildChangesBody(input)
 
@@ -263,10 +301,6 @@ describe('buildChangesBody', () => {
 describe('the other bodies', () => {
   it('says there are no schema changes', () => {
     expect(buildNoChangesBody(marker)).toMatch(/No schema changes\./)
-  })
-
-  it('asks to resolve conflicts', () => {
-    expect(buildConflictBody(marker)).toMatch(/Resolve conflicts to see the schema diff\./)
   })
 
   it('names the side and file of a failed migration and escapes the error', () => {

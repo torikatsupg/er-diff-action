@@ -6,7 +6,7 @@ When a pull request changes SQL migrations, this action applies the migrations
 of the base and of the pull request to two empty databases, compares the
 schemas, and keeps one pull request comment with:
 
-1. a list of **changes to review** (drops, table renames, NOT NULL without a default, type
+1. a list of **changes to review** (drops, table and column renames, NOT NULL without a default, type
    changes, new unique constraints and foreign keys, ON DELETE CASCADE, dropped
    indexes, and added or removed views, triggers and other objects),
 2. **one ER diagram (PNG)**, shown in the comment, that overlays the schema
@@ -48,15 +48,33 @@ The diagram uses crow's foot notation and has no legend.
   expression indexes are also listed under the columns with their definition.
   When a table has several keys of a kind, or a composite one, they are numbered
   (`FK1`, `FK2`) so the columns that belong together share a number.
-- `?` after a type means the column allows NULL. Defaults are shown after the type.
+- `?` after a type means the column allows NULL. Defaults are shown after the type only on added, removed and changed columns, cut to 20 characters with `...` (the notes keep the full text of a changed default).
+- A primary key that was added, dropped or moved to other columns is written
+  under the columns too: `+ PK (store_id, id)`, `- PK (id)`,
+  `~ PK: (id) → (store_id, id)`. An unchanged primary key has no row.
 - Referential actions other than `NO ACTION` are listed under the columns
   (`FK1 → members ON DELETE CASCADE`).
 - **Red**: removed tables, columns and indexes. **Green**: added ones. A removed
   or added table has its header in the same color.
 - **Yellow**: columns whose type, NULL, default or keys (PK, FK, UQ) changed.
-  The row shows each change as `old → new`, e.g. `INTEGER → TEXT` or `— → FK`.
+  The row shows a type, NULL or default change as `old → new`, e.g.
+  `INTEGER → TEXT`. The key cell shows only the new markers (`FK1 IX1`), because
+  the numbers are per table and per version; what changed in the keys is written
+  under the columns (see below). A removed column keeps its old markers.
+  A foreign key is compared by its columns and the table it points at, so a
+  column whose foreign key now points at another table is yellow even when its
+  marker stays the same (`FK2`).
 - A relationship that now points at **another table** is drawn twice: the old
   line dashed red and the new line green.
+- A foreign key that **moved** to a parent that leads back to the old one is
+  **one yellow line** to the new parent, with the old parent named under the
+  columns: `~ FK1 → stores: moved from organizations`. It moved when it is the
+  only foreign key the table lost and the only one it gained, the new key holds
+  all the old key's columns, every column the new key adds is NOT NULL, the new
+  parent's own foreign key takes the old columns on to the old parent (so every
+  row still reaches the old parent), and both the new key and that key of the
+  new parent keep the old key's ON DELETE and ON UPDATE. Otherwise it is drawn
+  twice, red and green.
 - A relationship that still connects **the same two tables** but changed in any
   way (its columns, the referenced columns, ON DELETE / ON UPDATE, or the
   cardinality at either end) is **one yellow line**. Column type changes do not
@@ -65,11 +83,13 @@ The diagram uses crow's foot notation and has no legend.
   written under the columns of the referencing table, in the line's color:
   `- FK2 → publishers`, `+ FK2 → imprints`,
   `~ FK1 → authors: authors(id) → authors(code)`,
+  `~ FK1 → stores: moved from organizations`,
   `~ FK3 → publishers: to publishers 0..1 → 1` (multiplicities `1`, `0..1`,
   `0..*`), `~ FK2 → members: ON DELETE NO ACTION → CASCADE`.
 - Everything that did not change is drawn in muted gray.
-- Tables with many columns show only changed and key columns, with a count of
-  the rest (`+12 unchanged columns`), unless `collapse-columns: false`.
+- Tables without changes show only their key columns, and changed tables with
+  many columns show only changed and key columns. The rest is a count
+  (`+12 unchanged columns`), unless `collapse-columns: false`.
 
 ## Usage
 
@@ -128,7 +148,7 @@ shown.
 | `scope` | `related` | `related`: changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
 | `retention-days` | `7` | Days to keep the PNG. The first run after that removes it. |
-| `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
+| `collapse-columns` | `true` | Show only key columns of tables without changes, and only changed and key columns of changed tables with more than 8 columns. |
 | `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and image. |
 | `github-token` | `${{ github.token }}` | Token used to write the comment and to store the image. |
 
@@ -159,16 +179,20 @@ pasted by a person cannot take over or suppress the comment.
   replaced with "No schema changes". If there is no comment yet, none is created.
 - **A migration fails**: the comment names the file and shows the database's
   error, and the job fails.
-- **Conflicts**: when the pull request has conflicts there is no merge commit;
-  the comment says "Resolve conflicts to see the schema diff".
+- **Conflicts**: GitHub does not run `pull_request` workflows while the pull
+  request has conflicts, so the comment keeps the last result until they are
+  resolved.
 - **Too large**: when the diagram would have more than `max-tables` tables or
   more than 40 million pixels, it is left out and the comment keeps the lists.
 
 The marker records a fingerprint of the migration files compared (paths and
-contents on both sides) and of the inputs, and when the image expires. When a
-run finds the same fingerprint and the image has not expired, it ends without
-doing anything. Together with `on.pull_request.paths` and `concurrency` (see
-the example above), this avoids needless work.
+contents on both sides) and of the inputs, whether the schema changed, and
+when the image expires. When a run finds the same fingerprint and the image
+has not expired, it ends without doing anything and reads the `changed`
+output from the marker. A comment that reports a failed migration or an image
+that could not be stored has no fingerprint, so the next run draws it again.
+Together with `on.pull_request.paths` and `concurrency` (see the example
+above), this avoids needless work.
 
 ## Where the image is stored
 
@@ -245,7 +269,11 @@ put into the diagram or the comment.
   changes is shown as one table with a yellow header `old → new`, and listed for
   review. Any other way of renaming (for example SQLite's create, copy, drop and
   rename of a new table) is what it is in the database: a removed table and an
-  added table. Renamed columns appear as a removed and an added column.
+  added table. In the same way, a column renamed with
+  `ALTER TABLE t RENAME COLUMN old TO new` is shown as one yellow row
+  `old → new`, its keys, foreign keys, indexes, views and CHECK constraints
+  follow it, and it is listed for review. A column that a rebuilt table copies
+  under another name is a removed and an added column.
 - Views, materialized views, triggers, CHECK constraints, generated columns and
   virtual tables are not drawn in this version. Their additions and removals
   are listed in the changes to review.
@@ -263,9 +291,16 @@ put into the diagram or the comment.
   NULL in SQLite and are shown with `?`.
 - A foreign key is the same constraint on both sides when it has the same name
   (PostgreSQL) or, unnamed (SQLite), the same columns, and points at the same
-  table; then a change is one yellow line. Otherwise it is a constraint removed
-  and one added. Indexes are compared by what they do (method, keys, order,
-  collation, INCLUDE, WHERE), not by name.
+  table; then a change is one yellow line. Of the rest, a foreign key that is
+  the only one on each side pointing at its table is also one yellow line, so a
+  key that gained or lost columns stays one line even when the name changed
+  with them. Then the only key lost and the only key gained are one yellow
+  line (moved) when the new key holds the old key's columns, the columns it
+  adds are NOT NULL, the new parent's own foreign key takes the old columns on
+  to the old parent, and the new key and that key both keep the old key's ON
+  DELETE and ON UPDATE. Otherwise it is a constraint removed and one added. Indexes are
+  compared by what they do (method, keys, order, collation, INCLUDE, WHERE),
+  not by name.
 - PostgreSQL: migrations run in PGlite (PostgreSQL compiled to WebAssembly) with
   no extensions loaded, so `CREATE EXTENSION` fails. Tables in the `public`
   schema are shown without the schema name; others as `schema.table`.
@@ -276,7 +311,8 @@ put into the diagram or the comment.
 ## How it works
 
 1. Find the merge commit's parents with git (the checkout needs
-   `fetch-depth: 2`) and pick the migration files of both commits with
+   `fetch-depth: 2`, and the job fails when the checked-out commit is not a
+   merge commit) and pick the migration files of both commits with
    `migrations` and `exclude`.
 2. If the existing comment's marker has the same fingerprint, stop.
 3. Apply each side's files to an empty database and read the schema
@@ -323,7 +359,7 @@ To redraw the image in this README, check out that branch, copy the migrations
 without and with `003` into two directories, and run:
 
 ```sh
-pnpm run render-local sqlite <before dir> <after dir> <output dir>
+pnpm run render-local [--dialect sqlite|postgres] <before dir> <after dir> <output dir>
 ```
 
 ## Contributing
@@ -338,4 +374,8 @@ security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 MIT. The bundled Liberation Sans font is under the SIL Open Font License 1.1
 ([`fonts/OFL.txt`](fonts/OFL.txt)). The bundled npm packages keep their own
 licenses (MIT, Apache-2.0 and similar); the license comments esbuild extracted
-are in [`dist/index.js.LEGAL.txt`](dist/index.js.LEGAL.txt).
+are in [`dist/index.js.LEGAL.txt`](dist/index.js.LEGAL.txt). The licenses of the
+WebAssembly and font files (PGlite and PostgreSQL, libpg-query and pg_query,
+resvg, Liberation Sans) are in
+[`dist/THIRD_PARTY_NOTICES.txt`](dist/THIRD_PARTY_NOTICES.txt); the texts that
+the npm packages lack are stored in [`licenses/`](licenses/).

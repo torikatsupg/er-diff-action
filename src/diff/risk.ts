@@ -1,18 +1,18 @@
 import { ACTION } from '../schema/const.ts'
-import { findTable, isSameName, isSameSet, nameKey, useDialect } from '../schema/name.ts'
-import type { Column, ForeignKey, Schema, Table } from '../schema/type.ts'
+import { createNameRules } from '../schema/name.ts'
+import type { Column, Dialect, ForeignKey, NameRules, Table } from '../schema/type.ts'
 import { EMPTY_MARK, RISK_KIND, STATUS } from './const.ts'
-import { describeIndex } from './diff.ts'
-import type { ColumnDiff, Risk, SchemaDiff, TableDiff } from './type.ts'
+import { describeIndex, describeIndexKeys } from './diff.ts'
+import type { ColumnDiff, IndexChange, Risk, SchemaDiff, TableDiff } from './type.ts'
 
 /**
  * Changes that can fail on existing data, lose data or lock tables, for the reviewer
  * to look at first. New tables hold no data yet, so only changes to tables that exist
  * on both sides count (besides dropping a table).
  */
-export const findRisks = (before: Schema, after: Schema, diff: SchemaDiff): Risk[] => {
-  useDialect(after.dialect)
-  const tableRisks = [...diff.tables.values()].flatMap((td) => listTableRisks(before, after, td))
+export const findRisks = (diff: SchemaDiff, dialect: Dialect): Risk[] => {
+  const names = createNameRules(dialect)
+  const tableRisks = [...diff.tables.values()].flatMap((td) => listTableRisks(td, names))
   const removed = diff.others.removed.map(
     (o): Risk => ({
       kind: RISK_KIND.OTHER_REMOVED,
@@ -39,7 +39,7 @@ export const findRisks = (before: Schema, after: Schema, diff: SchemaDiff): Risk
   return [...tableRisks, ...removed, ...added, ...changed]
 }
 
-const listTableRisks = (before: Schema, after: Schema, td: TableDiff): Risk[] => {
+const listTableRisks = (td: TableDiff, names: NameRules): Risk[] => {
   if (td.status === STATUS.REMOVED) {
     return [
       {
@@ -59,37 +59,57 @@ const listTableRisks = (before: Schema, after: Schema, td: TableDiff): Risk[] =>
         },
       ]
     : []
-  const b = findTable(before.tables, td.name)
-  const a = findTable(after.tables, td.name)
-  if (td.status === STATUS.ADDED || !b || !a) {
+  const { before, after } = td
+  if (!before || !after) {
     return renamed
   }
 
+  const { changed } = td.indexes
+  const describeChange = (c: IndexChange) =>
+    `Changes ${describeIndex(c.before)} on ${td.name} to ${describeIndexKeys(c.after)}`
+
+  // A paired index is one line: a new unique key can still fail on existing rows.
   return [
     ...renamed,
-    ...listPrimaryKeyRisks(td, b, a),
-    ...listColumnRisks(td, b, a),
+    ...listPrimaryKeyRisks(td, before, after, names),
+    ...listColumnRisks(td),
     ...td.indexes.added
-      .filter((idx) => idx.unique)
+      .filter((idx) => idx.unique && !changed.some((c) => c.after === idx))
       .map((idx) => ({
         kind: RISK_KIND.UNIQUE_ADDED,
         table: td.name,
-        text: `Adds a unique constraint on ${td.name} (${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ''}`,
+        text: `Adds a unique constraint on ${td.name} ${describeIndexKeys(idx)}`,
       })),
-    ...listForeignKeyRisks(td, b, a),
-    ...td.indexes.removed.map((idx) => ({
-      kind: RISK_KIND.INDEX_REMOVED,
-      table: td.name,
-      text: `Drops ${describeIndex(idx)} on ${td.name}`,
-    })),
+    ...changed
+      .filter((c) => c.after.unique)
+      .map((c) => ({
+        kind: RISK_KIND.UNIQUE_CHANGED,
+        table: td.name,
+        text: describeChange(c),
+      })),
+    ...listForeignKeyRisks(td, before, after, names),
+    ...td.indexes.removed
+      .filter((idx) => !changed.some((c) => c.before === idx))
+      .map((idx) => ({
+        kind: RISK_KIND.INDEX_REMOVED,
+        table: td.name,
+        text: `Drops ${describeIndex(idx)} on ${td.name}`,
+      })),
+    ...changed
+      .filter((c) => !c.after.unique)
+      .map((c) => ({
+        kind: RISK_KIND.INDEX_CHANGED,
+        table: td.name,
+        text: describeChange(c),
+      })),
   ]
 }
 
 /** A new key rejects rows that were valid, and an old key's lookups stop being unique. */
-const listPrimaryKeyRisks = (td: TableDiff, b: Table, a: Table) => {
-  const old = listPrimaryKey(b)
-  const now = listPrimaryKey(a)
-  if (isSameSet(old, now)) {
+const listPrimaryKeyRisks = (td: TableDiff, before: Table, after: Table, names: NameRules) => {
+  const old = listPrimaryKey(before)
+  const now = listPrimaryKey(after)
+  if (names.isSameSet(old, now)) {
     return []
   }
 
@@ -102,26 +122,36 @@ const listPrimaryKeyRisks = (td: TableDiff, b: Table, a: Table) => {
   ]
 }
 
-const listColumnRisks = (td: TableDiff, b: Table, a: Table) =>
-  [...td.columns.entries()].flatMap(([key, cd]): Risk[] => {
-    const old = b.columns.find((c) => nameKey(c.name) === key)
-    const col = a.columns.find((c) => nameKey(c.name) === key)
+const listColumnRisks = (td: TableDiff) =>
+  [...td.columns.values()].flatMap((cd): Risk[] => {
+    const { before, after } = cd
     if (cd.status === STATUS.REMOVED) {
-      return old
+      return before
         ? [
             {
               kind: RISK_KIND.COLUMN_REMOVED,
               table: td.name,
-              text: `Drops column ${td.name}.${old.name}`,
+              text: `Drops column ${td.name}.${before.name}`,
             },
           ]
         : []
     }
-    if (!col) {
+    if (!after) {
       return []
     }
 
-    const notNull = describeNotNullRisks(td.name, cd, col).map(
+    // Code that still uses the old name breaks, as with a renamed table.
+    const renamed =
+      cd.changed.name && before?.renamedFrom
+        ? [
+            {
+              kind: RISK_KIND.COLUMN_RENAMED,
+              table: td.name,
+              text: `Renames column ${td.name}.${before.renamedFrom} to ${after.name}`,
+            },
+          ]
+        : []
+    const notNull = describeNotNullRisks(td.name, cd, after).map(
       (text): Risk => ({
         kind: RISK_KIND.NOT_NULL,
         table: td.name,
@@ -129,17 +159,17 @@ const listColumnRisks = (td: TableDiff, b: Table, a: Table) =>
       }),
     )
     const typeChanged =
-      cd.status === STATUS.CHANGED && cd.changed.type && old
+      cd.status === STATUS.CHANGED && cd.changed.type && before
         ? [
             {
               kind: RISK_KIND.TYPE_CHANGED,
               table: td.name,
-              text: `Changes the type of ${td.name}.${col.name}: ${old.type || EMPTY_MARK} → ${col.type || EMPTY_MARK}`,
+              text: `Changes the type of ${td.name}.${after.name}: ${before.type || EMPTY_MARK} → ${after.type || EMPTY_MARK}`,
             },
           ]
         : []
 
-    return [...notNull, ...typeChanged]
+    return [...renamed, ...notNull, ...typeChanged]
   })
 
 const describeNotNullRisks = (tableName: string, cd: ColumnDiff, col: Column) => {
@@ -161,22 +191,29 @@ const describeNotNullRisks = (tableName: string, cd: ColumnDiff, col: Column) =>
     : [`Makes column NOT NULL ${name}; its default does not fill existing NULLs`]
 }
 
-const listForeignKeyRisks = (td: TableDiff, b: Table, a: Table): Risk[] => {
+const listForeignKeyRisks = (
+  td: TableDiff,
+  before: Table,
+  after: Table,
+  names: NameRules,
+): Risk[] => {
   // Any foreign key whose columns and target did not exist before, including one
   // drawn as the same line with other columns. A key that only changed its
   // ON DELETE / ON UPDATE is not new.
-  const added = a.foreignKeys
+  const added = after.foreignKeys
     .filter(
       (fk) =>
-        !b.foreignKeys.some((o) => hasSameColumns(o, fk) && isSameName(o.refTable, fk.refTable)),
+        !before.foreignKeys.some(
+          (o) => hasSameColumns(o, fk, names) && names.isSame(o.refTable, fk.refTable),
+        ),
     )
     .map((fk) => ({
       kind: RISK_KIND.FOREIGN_KEY_ADDED,
       table: td.name,
       text: `Adds a foreign key ${td.name}(${fk.columns.join(', ')}) → ${fk.refTable}(${fk.refColumns.join(', ')})`,
     }))
-  const cascading = a.foreignKeys.flatMap((fk) => {
-    const old = b.foreignKeys.find((o) => hasSameColumns(o, fk))
+  const cascading = after.foreignKeys.flatMap((fk) => {
+    const old = before.foreignKeys.find((o) => hasSameColumns(o, fk, names))
     return fk.onDelete === ACTION.CASCADE && old && old.onDelete !== ACTION.CASCADE
       ? [
           {
@@ -200,6 +237,6 @@ const listPrimaryKey = (table: Table) =>
 const formatKey = (columns: readonly string[]) =>
   columns.length === 0 ? EMPTY_MARK : `(${columns.join(', ')})`
 
-const hasSameColumns = (x: ForeignKey, y: ForeignKey) =>
+const hasSameColumns = (x: ForeignKey, y: ForeignKey, names: NameRules) =>
   x.columns.length === y.columns.length &&
-  x.columns.every((c, i) => isSameName(c, y.columns[i] ?? ''))
+  x.columns.every((c, i) => names.isSame(c, y.columns[i] ?? ''))

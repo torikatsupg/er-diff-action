@@ -1,6 +1,6 @@
 import type { StatementSync } from 'node:sqlite'
 import type { ValueOf } from '../utils/types.ts'
-import type { ACTION, DIALECT, OTHER_KIND } from './const.ts'
+import type { ACTION, DIALECT, OTHER_KIND, RENAME_KIND } from './const.ts'
 
 /*
  * The common shape every dialect reads its schema into. The diff, the diagram
@@ -20,6 +20,8 @@ export type Column = {
   /** 1-based position in the primary key, 0 when not part of it. */
   pk: number
   default: string | null
+  /** The base name, when a migration renamed the column with ALTER TABLE ... RENAME COLUMN. */
+  renamedFrom?: string
 }
 
 export type ForeignKey = {
@@ -73,6 +75,17 @@ export type Schema = {
   others: OtherObject[]
 }
 
+/** How the names of one dialect compare (createNameRules). */
+export type NameRules = {
+  /** The name as compared: two names are the same when their keys are equal. */
+  toKey: (name: string) => string
+  isSame: (a: string, b: string) => boolean
+  /** Whether two lists hold the same names, in any order. */
+  isSameSet: (a: readonly string[], b: readonly string[]) => boolean
+  /** The table by its exact name, or else by a name that is the same. */
+  findTable: (tables: Map<string, Table>, name: string) => Table | undefined
+}
+
 export type MigrationFile = {
   name: string
   sql: string
@@ -81,6 +94,36 @@ export type MigrationFile = {
 export type Rename = {
   from: string
   to: string
+}
+
+/** A renamed column; `table` names the table as it is in the base, before any table rename. */
+export type ColumnRename = {
+  table: string
+  from: string
+  to: string
+  /** Whether a rename of the chain quoted the new name; only SQLite reads it (loadSqlite). */
+  isQuoted: boolean
+}
+
+/** The renames a pull request makes, in base names (`from`) and head names (`to`). */
+export type Renames = {
+  tables: Rename[]
+  columns: ColumnRename[]
+}
+
+/** One rename statement; `table` of a column rename names the table at that statement. */
+export type RenameStep =
+  | ({ kind: typeof RENAME_KIND.TABLE } & Rename)
+  | ({ kind: typeof RENAME_KIND.COLUMN } & ColumnRename)
+
+/** A column renamed so far: `table` where the chain started, `current` the table's name now. */
+type ColumnRenameChain = ColumnRename & {
+  current: string
+}
+
+export type RenameChains = {
+  tables: Rename[]
+  columns: ColumnRenameChain[]
 }
 
 /** A foreign key as SQLite lists it; `to` is null for each column of an implicit reference. */
@@ -173,6 +216,11 @@ export type PgIndexRow = {
   uniq: boolean
   partial: boolean
   def: string
+}
+
+/** A statement PostgreSQL built with format(), its names quoted. */
+export type PgStatementRow = {
+  sql: string
 }
 
 export type PgTriggerRow = {
