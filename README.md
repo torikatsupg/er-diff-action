@@ -122,10 +122,9 @@ shown.
 
 | Name | Default | Description |
 | --- | --- | --- |
-| `migrations` | (required) | File patterns, one per line or comma-separated, relative to the repository root. `*`, `**`, `?`, `[...]` and `{a,b}` are supported. |
-| `exclude` | | Patterns to leave out, e.g. `*.down.sql`. A pattern without `/` also matches the file name alone. |
+| `migrations` | (required) | File patterns, one per line or comma-separated, relative to the repository root. `*`, `**`, `?`, `[...]` and `{a,b}` are supported, as in Node's `path.matchesGlob`: `*` does not match names that start with `.`, and an unclosed `{` matches nothing. |
+| `exclude` | | Patterns to leave out, e.g. `*.down.sql`. A pattern without `/` also matches the file name alone. `*` does not match names that start with `.`, so `*.down.sql` does not leave out `.x.down.sql`; write `.*` to match such names. |
 | `dialect` | `sqlite` | `sqlite` or `postgres`. |
-| `order` | `numeric` | Order to apply files in, by file name: `numeric` compares numbers as numbers (`2_x.sql` before `10_x.sql`); `lexical` compares characters. Ties are broken by the full path. |
 | `scope` | `related` | `related`: changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
 | `max-pixels` | `40000000` | Leave the diagram out when the PNG would have more pixels (width × height). |
@@ -135,6 +134,8 @@ shown.
 | `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
 | `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and image. |
 | `github-token` | `${{ github.token }}` | Token used to write the comment and to store the image. |
+
+Patterns use `/` as the separator, and `\` is an escape character. Files are applied in file name order, with numbers compared as numbers (`2_x.sql` before `10_x.sql`); ties are broken by the full path.
 
 ## Outputs
 
@@ -279,7 +280,7 @@ put into the diagram or the comment.
 
 1. Find the merge commit's parents with git (the checkout needs
    `fetch-depth: 2`) and pick the migration files of both commits with
-   `migrations`, `exclude` and `order`.
+   `migrations` and `exclude`.
 2. If the existing comment's marker has the same fingerprint, stop.
 3. Apply each side's files to an empty database and read the schema
    (`PRAGMA` functions for SQLite; `information_schema` and `pg_catalog` for

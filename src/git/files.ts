@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto'
+import { posix } from 'node:path'
 import type { MigrationFile } from '../schema/type.ts'
-import { GIT_FILE_MODE, GIT_OBJECT_TYPE, PATH_SEPARATOR } from './const.ts'
+import { GIT_FILE_MODE, GIT_OBJECT_TYPE, LEADING_DOT_SLASH_OR_SLASH } from './const.ts'
 import { assertObjectId, runGit } from './git.ts'
-import { globToRegExp } from './glob.ts'
 import { orderFiles } from './order.ts'
-import { getBaseName } from './path.ts'
 import type { FileEntry, SelectOptions } from './type.ts'
 
 /** A symbolic link's blob is its target path, not SQL, so links are skipped. */
@@ -30,23 +29,24 @@ export const listFiles = async (cwd: string, commit: string) => {
 }
 
 export const selectFiles = (all: readonly FileEntry[], options: SelectOptions) => {
-  const includes = options.include.map(globToRegExp)
+  const includes = options.include.map((pattern) => pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ''))
   const excludes = options.exclude.map((pattern) => ({
-    matcher: globToRegExp(pattern),
-    // An exclude pattern without "/" also matches the file name alone, so "*.down.sql" works anywhere.
-    isMatchedByName: !pattern.includes(PATH_SEPARATOR),
+    glob: pattern.replace(LEADING_DOT_SLASH_OR_SLASH, ''),
+    // Decided on the pattern as written, so "./x.down.sql" is anchored to the root like "db/x.down.sql".
+    isMatchedByName: !pattern.includes(posix.sep),
   }))
   const isExcluded = (path: string) =>
     excludes.some(
-      ({ matcher, isMatchedByName }) =>
-        matcher.test(path) || (isMatchedByName && matcher.test(getBaseName(path))),
+      ({ glob, isMatchedByName }) =>
+        posix.matchesGlob(path, glob) ||
+        (isMatchedByName && posix.matchesGlob(posix.basename(path), glob)),
     )
 
   return orderFiles(
     all.filter(
-      (file) => includes.some((matcher) => matcher.test(file.path)) && !isExcluded(file.path),
+      (file) =>
+        includes.some((glob) => posix.matchesGlob(file.path, glob)) && !isExcluded(file.path),
     ),
-    options.order,
   )
 }
 

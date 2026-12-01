@@ -1,7 +1,6 @@
 import * as core from '@actions/core'
 import { MARKER_ID } from '../comment/const.ts'
 import { DIRECTION, EDGE_STYLE, SCOPE } from '../diagram/const.ts'
-import { ORDER } from '../git/const.ts'
 import { DIALECT } from '../schema/const.ts'
 import { BOOLEAN_INPUT, INPUT_DEFAULT } from './const.ts'
 import type { Inputs } from './type.ts'
@@ -22,7 +21,6 @@ export const readInputs = (): Inputs => {
     dialect: readChoice('dialect', DIALECT, DIALECT.SQLITE),
     include,
     exclude: readList('exclude'),
-    order: readChoice('order', ORDER, ORDER.NUMERIC),
     scope: readChoice('scope', SCOPE, SCOPE.RELATED),
     maxTables: readPositive('max-tables', INPUT_DEFAULT.MAX_TABLES),
     maxPixels: readPositive('max-pixels', INPUT_DEFAULT.MAX_PIXELS),
