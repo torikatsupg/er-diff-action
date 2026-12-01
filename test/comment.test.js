@@ -2,20 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildChangesBody, buildNoChangesBody, escapeMarkdown, findComment } from '../src/comment.js';
 import { diffSchemas } from '../src/diff.js';
-import { formatMarker, parseMarker } from '../src/marker.js';
+import { FORMAT, formatMarker, parseMarker } from '../src/marker.js';
 import { schema } from './helpers.js';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
 const marker = formatMarker({ id: 'default', baseTree: A, headTree: B });
 
-test('changes body links both images and keeps the marker first', () => {
+test('changes body links the image and keeps the marker first', () => {
   const diff = diffSchemas(schema('CREATE TABLE a (id INT);'), schema('CREATE TABLE "<img src=x>" (id INT);'));
   const body = buildChangesBody({
     marker,
     dir: 'db/migrations',
-    beforeUrl: 'https://github.com/o/r/actions/runs/1/artifacts/10',
-    afterUrl: 'https://github.com/o/r/actions/runs/1/artifacts/11',
+    imageUrl: 'https://github.com/o/r/actions/runs/1/artifacts/10',
     diff,
     selection: { total: 2, omitted: 0, scope: 'related' },
     retentionDays: 7,
@@ -24,9 +23,8 @@ test('changes body links both images and keeps the marker first', () => {
     runUrl: 'https://github.com/o/r/actions/runs/1',
   });
   assert.ok(body.startsWith(marker));
-  assert.deepEqual(parseMarker(body, 'default'), { baseTree: A, headTree: B, expires: null });
-  assert.match(body, /\[Before\]\(https:\/\/github.com\/o\/r\/actions\/runs\/1\/artifacts\/10\)/);
-  assert.match(body, /\[After\]\(https:\/\/github.com\/o\/r\/actions\/runs\/1\/artifacts\/11\)/);
+  assert.deepEqual(parseMarker(body, 'default'), { baseTree: A, headTree: B, expires: null, format: FORMAT });
+  assert.match(body, /\[ER diagram\]\(https:\/\/github.com\/o\/r\/actions\/runs\/1\/artifacts\/10\)/);
   assert.match(body, /1 table\(s\) added, 1 removed, 0 changed/);
   assert.match(body, /7 day\(s\)/);
   assert.ok(!body.includes('<img'));

@@ -1,4 +1,4 @@
-import { relationEnds } from './cardinality.js';
+import { relationEnds, SYMBOL_LABELS } from './cardinality.js';
 import { compareNames, eqName, findTable } from './schema.js';
 
 /**
@@ -6,9 +6,12 @@ import { compareNames, eqName, findTable } from './schema.js';
  *
  * @typedef {object} TableDiff
  * @property {string} name
- * @property {Status|'unchanged'} status
+ * @property {'added'|'removed'|'changed'} status
  * @property {Map<string, Status>} columns  Keyed by lower-cased column name.
- * @property {Map<string, Status>} relations Keyed by {@link relationKey}.
+ *   "changed" means the type, NOT NULL, default or keys (PK / FK / UK) differ.
+ * @property {{removed: import('./schema.js').ForeignKey[], added: import('./schema.js').ForeignKey[]}} relations
+ *   Foreign keys of this table that exist on one side only. A foreign key whose
+ *   columns, target or cardinality changed is both removed (old) and added (new).
  * @property {string[]} notes  Human readable descriptions of what changed.
  *
  * @typedef {object} SchemaDiff
@@ -17,35 +20,40 @@ import { compareNames, eqName, findTable } from './schema.js';
  */
 
 /**
- * Identifies a foreign key within its table by the referencing columns.
- * @param {import('./schema.js').ForeignKey} fk
- */
-export function relationKey(fk) {
-  return fk.columns.map((c) => c.toLowerCase()).join(',');
-}
-
-/**
- * Compact description of a column's keys, used to detect key changes.
+ * The key markers shown for a column, e.g. "PK FK".
  * @param {import('./schema.js').Table} table
  * @param {import('./schema.js').Column} col
  */
 export function columnKeys(table, col) {
   const pk = col.pk > 0;
+  const fk = table.foreignKeys.some((f) => f.columns.some((c) => eqName(c, col.name)));
   const uk = table.uniques.some(
     (u) => u.some((c) => eqName(c, col.name)) && !(pk && u.every((c) => isPk(table, c))),
   );
-  const refs = table.foreignKeys
-    .filter((fk) => fk.columns.some((c) => eqName(c, col.name)))
-    .map((fk) => {
-      const i = fk.columns.findIndex((c) => eqName(c, col.name));
-      return `${fk.refTable}.${fk.refColumns[i] ?? '?'}`;
-    })
-    .sort(compareNames);
-  return { pk, uk, refs };
+  return [pk ? 'PK' : '', fk ? 'FK' : '', uk ? 'UK' : ''].filter(Boolean).join(' ');
 }
 
 function isPk(table, name) {
   return table.columns.some((c) => c.pk > 0 && eqName(c.name, name));
+}
+
+/**
+ * Everything that defines how a relationship is drawn: the referencing
+ * columns, the target and the cardinality of both ends.
+ * @param {import('./schema.js').Table} table
+ * @param {import('./schema.js').ForeignKey} fk
+ */
+export function relationSignature(table, fk) {
+  const ends = relationEnds(table, fk);
+  return [
+    fk.columns.join(','),
+    fk.refTable,
+    fk.refColumns.join(','),
+    ends.parent,
+    ends.child,
+  ]
+    .join('|')
+    .toLowerCase();
 }
 
 /**
@@ -64,25 +72,31 @@ export function diffSchemas(before, after) {
     const b = findTable(before.tables, displayName);
     const a = findTable(after.tables, displayName);
     /** @type {TableDiff} */
-    const td = { name: displayName, status: 'unchanged', columns: new Map(), relations: new Map(), notes: [] };
+    const td = {
+      name: a?.name ?? displayName,
+      status: 'changed',
+      columns: new Map(),
+      relations: { removed: [], added: [] },
+      notes: [],
+    };
 
     if (b && !a) {
       td.status = 'removed';
       for (const c of b.columns) td.columns.set(c.name.toLowerCase(), 'removed');
-      for (const fk of b.foreignKeys) td.relations.set(relationKey(fk), 'removed');
+      td.relations.removed.push(...b.foreignKeys);
       td.notes.push('table removed');
     } else if (a && !b) {
       td.status = 'added';
       for (const c of a.columns) td.columns.set(c.name.toLowerCase(), 'added');
-      for (const fk of a.foreignKeys) td.relations.set(relationKey(fk), 'added');
+      td.relations.added.push(...a.foreignKeys);
       td.notes.push('table added');
     } else if (a && b) {
       diffColumns(b, a, td);
       diffRelations(b, a, td);
       diffUniques(b, a, td);
-      if (td.columns.size > 0 || td.relations.size > 0 || td.notes.length > 0) td.status = 'changed';
+      if (td.notes.length === 0) continue;
     }
-    if (td.status !== 'unchanged') tables.set(key, td);
+    tables.set(key, td);
   }
   return { tables, hasChanges: tables.size > 0 };
 }
@@ -102,15 +116,11 @@ function diffColumns(b, a, td) {
     }
     const what = [];
     if (bc.type !== ac.type) what.push(`type ${bc.type || '(none)'} → ${ac.type || '(none)'}`);
-    if (bc.notNull !== ac.notNull) what.push(ac.notNull ? 'now NOT NULL' : 'now nullable');
+    if (bc.notNull !== ac.notNull) what.push(ac.notNull ? 'NULL → NOT NULL' : 'NOT NULL → NULL');
     if (bc.default !== ac.default) what.push(`default ${bc.default ?? '(none)'} → ${ac.default ?? '(none)'}`);
     const bk = columnKeys(b, bc);
     const ak = columnKeys(a, ac);
-    if (bk.pk !== ak.pk) what.push(ak.pk ? 'now primary key' : 'no longer primary key');
-    if (bk.uk !== ak.uk) what.push(ak.uk ? 'now unique' : 'no longer unique');
-    if (bk.refs.join('|').toLowerCase() !== ak.refs.join('|').toLowerCase()) {
-      what.push(`references ${bk.refs.join(', ') || '(none)'} → ${ak.refs.join(', ') || '(none)'}`);
-    }
+    if (bk !== ak) what.push(`keys ${bk || '(none)'} → ${ak || '(none)'}`);
     if (what.length > 0) {
       td.columns.set(bc.name.toLowerCase(), 'changed');
       td.notes.push(`column ${ac.name}: ${what.join('; ')}`);
@@ -130,43 +140,33 @@ function diffColumns(b, a, td) {
  * @param {TableDiff} td
  */
 function diffRelations(b, a, td) {
-  const bm = new Map(b.foreignKeys.map((fk) => [relationKey(fk), fk]));
-  const am = new Map(a.foreignKeys.map((fk) => [relationKey(fk), fk]));
-  for (const [key, bfk] of bm) {
-    const afk = am.get(key);
-    if (!afk) {
-      td.relations.set(key, 'removed');
-      td.notes.push(`foreign key (${bfk.columns.join(', ')}) → ${bfk.refTable} removed`);
-      continue;
-    }
-    const target = (fk) => `${fk.refTable}(${fk.refColumns.join(', ')})`.toLowerCase();
-    const be = relationEnds(b, bfk);
-    const ae = relationEnds(a, afk);
-    if (target(bfk) !== target(afk) || be.parent !== ae.parent || be.child !== ae.child) {
-      td.relations.set(key, 'changed');
-      // Every column of a re-pointed foreign key is shown as changed.
-      for (const c of afk.columns) {
-        if (!td.columns.has(c.toLowerCase())) td.columns.set(c.toLowerCase(), 'changed');
-      }
-      if (target(bfk) !== target(afk)) {
-        td.notes.push(
-          `foreign key (${afk.columns.join(', ')}) now references ${afk.refTable}(${afk.refColumns.join(', ')})`,
-        );
-      } else {
-        td.notes.push(`foreign key (${afk.columns.join(', ')}) → ${afk.refTable}: cardinality changed`);
-      }
+  const bs = new Set(b.foreignKeys.map((fk) => relationSignature(b, fk)));
+  const as = new Set(a.foreignKeys.map((fk) => relationSignature(a, fk)));
+  td.relations.removed = b.foreignKeys.filter((fk) => !as.has(relationSignature(b, fk)));
+  td.relations.added = a.foreignKeys.filter((fk) => !bs.has(relationSignature(a, fk)));
+
+  const cols = (fk) => fk.columns.map((c) => c.toLowerCase()).join(',');
+  const desc = (fk) => `(${fk.columns.join(', ')}) → ${fk.refTable}(${fk.refColumns.join(', ')})`;
+  for (const old of td.relations.removed) {
+    const repl = td.relations.added.find((n) => cols(n) === cols(old));
+    if (!repl) {
+      td.notes.push(`foreign key ${desc(old)} removed`);
+    } else if (desc(repl).toLowerCase() !== desc(old).toLowerCase()) {
+      td.notes.push(`foreign key (${old.columns.join(', ')}) now references ${repl.refTable}(${repl.refColumns.join(', ')})`);
+    } else {
+      const be = relationEnds(b, old);
+      const ae = relationEnds(a, repl);
+      const card = (e) => `${SYMBOL_LABELS[e.child]} to ${SYMBOL_LABELS[e.parent]}`;
+      td.notes.push(`foreign key ${desc(repl)}: ${card(be)} → ${card(ae)}`);
     }
   }
-  for (const [key, afk] of am) {
-    if (!bm.has(key)) {
-      td.relations.set(key, 'added');
-      td.notes.push(`foreign key (${afk.columns.join(', ')}) → ${afk.refTable} added`);
-    }
+  for (const fk of td.relations.added) {
+    if (!td.relations.removed.some((o) => cols(o) === cols(fk))) td.notes.push(`foreign key ${desc(fk)} added`);
   }
 }
 
 /**
- * Composite unique keys can change without any single column's flags changing.
+ * Composite unique keys are listed in the notes; they have no row of their own.
  * @param {import('./schema.js').Table} b
  * @param {import('./schema.js').Table} a
  * @param {TableDiff} td
@@ -175,23 +175,10 @@ function diffUniques(b, a, td) {
   const fmt = (u) => u.map((c) => c.toLowerCase()).join(',');
   const bs = new Set(b.uniques.map(fmt));
   const as = new Set(a.uniques.map(fmt));
-  const mark = (u) => {
-    for (const c of u) {
-      const key = c.toLowerCase();
-      const onBoth = b.columns.some((x) => eqName(x.name, c)) && a.columns.some((x) => eqName(x.name, c));
-      if (onBoth && !td.columns.has(key)) td.columns.set(key, 'changed');
-    }
-  };
   for (const u of a.uniques) {
-    if (u.length > 1 && !bs.has(fmt(u))) {
-      td.notes.push(`unique (${u.join(', ')}) added`);
-      mark(u);
-    }
+    if (u.length > 1 && !bs.has(fmt(u))) td.notes.push(`unique (${u.join(', ')}) added`);
   }
   for (const u of b.uniques) {
-    if (u.length > 1 && !as.has(fmt(u))) {
-      td.notes.push(`unique (${u.join(', ')}) removed`);
-      mark(u);
-    }
+    if (u.length > 1 && !as.has(fmt(u))) td.notes.push(`unique (${u.join(', ')}) removed`);
   }
 }

@@ -29,9 +29,7 @@ const renderer = await createRenderer({
   fontPaths: [path.join(root, 'fonts/LiberationSans-Regular.ttf'), path.join(root, 'fonts/LiberationSans-Bold.ttf')],
 });
 await mkdir(outDir, { recursive: true });
-for (const [side, schema] of [['before', before], ['after', after]]) {
-  const dot = buildDot({ schema, diff, selected: sel.tables, side, title: side, omitted: sel.omitted });
-  await writeFile(path.join(outDir, `${side}.dot`), dot);
-  await writeFile(path.join(outDir, `${side}.png`), renderer.dotToPng(dot));
-}
+const dot = buildDot({ before, after, diff, selected: sel.tables, title: `${beforeDir} → ${afterDir}`, omitted: sel.omitted });
+await writeFile(path.join(outDir, 'er-diff.dot'), dot);
+await writeFile(path.join(outDir, 'er-diff.png'), renderer.dotToPng(dot));
 for (const t of diff.tables.values()) console.log(t.name, t.status, t.notes.join(' | '));

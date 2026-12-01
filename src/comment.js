@@ -18,8 +18,7 @@ export function escapeMarkdown(text) {
  * @param {object} a
  * @param {string} a.marker
  * @param {string} a.dir
- * @param {string} a.beforeUrl
- * @param {string} a.afterUrl
+ * @param {string} a.imageUrl
  * @param {import('./diff.js').SchemaDiff} a.diff
  * @param {{total: number, omitted: number, scope: string}} a.selection
  * @param {number} a.retentionDays
@@ -27,7 +26,7 @@ export function escapeMarkdown(text) {
  * @param {string} a.headSha
  * @param {string} a.runUrl
  */
-export function buildChangesBody({ marker, dir, beforeUrl, afterUrl, diff, selection, retentionDays, baseSha, headSha, runUrl }) {
+export function buildChangesBody({ marker, dir, imageUrl, diff, selection, retentionDays, baseSha, headSha, runUrl }) {
   const counts = { added: 0, removed: 0, changed: 0 };
   for (const t of diff.tables.values()) counts[t.status] += 1;
   const lines = [];
@@ -36,12 +35,15 @@ export function buildChangesBody({ marker, dir, beforeUrl, afterUrl, diff, selec
   lines.push('');
   lines.push(`Migrations in \`${escapeCode(dir || '.')}\`: ${counts.added} table(s) added, ${counts.removed} removed, ${counts.changed} changed.`);
   lines.push('');
-  lines.push(`- **[Before](${beforeUrl})** (base \`${baseSha.slice(0, 7)}\`): removed in red, changed in yellow`);
-  lines.push(`- **[After](${afterUrl})** (merge \`${headSha.slice(0, 7)}\`): added in green, changed in yellow`);
+  lines.push(
+    `**[ER diagram](${imageUrl})** of base \`${baseSha.slice(0, 7)}\` → merge \`${headSha.slice(0, 7)}\`: ` +
+      'removed in red, added in green, changed columns in yellow. ' +
+      'A changed relationship is drawn twice: the old one dashed red, the new one green.',
+  );
   lines.push('');
   const scope =
     selection.scope === 'all' ? 'all tables' : 'changed tables and the tables directly linked to them by foreign keys';
-  let shown = `Diagrams show ${scope}`;
+  let shown = `The diagram shows ${scope}`;
   if (selection.omitted > 0) shown += `; ${selection.omitted} of ${selection.total} tables were left out by \`max-tables\``;
   lines.push(`${shown}.`);
   lines.push('');
@@ -59,7 +61,7 @@ export function buildChangesBody({ marker, dir, beforeUrl, afterUrl, diff, selec
   lines.push('</details>');
   lines.push('');
   lines.push(
-    `<sub>Images are [workflow run](${runUrl}) artifacts, kept for ${retentionDays} day(s) and visible to people who can read this repository.</sub>`,
+    `<sub>The image is a [workflow run](${runUrl}) artifact, kept for ${retentionDays} day(s) and visible to people who can read this repository.</sub>`,
   );
   return lines.join('\n') + '\n';
 }
