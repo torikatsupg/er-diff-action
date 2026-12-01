@@ -1,3 +1,4 @@
+import type { StatementSync } from 'node:sqlite'
 import type { ValueOf } from '../utils/types.ts'
 import type { ACTION, DIALECT, OTHER_KIND } from './const.ts'
 
@@ -84,4 +85,119 @@ export type MigrationFile = {
 export type Rename = {
   from: string
   to: string
+}
+
+/** A foreign key as SQLite lists it; `to` is null for each column of an implicit reference. */
+export type SqliteForeignKey = {
+  columns: string[]
+  refTable: string
+  to: (string | null)[]
+  onDelete: Action
+  onUpdate: Action
+}
+
+/** A table as SQLite reports it, before foreign keys are resolved against the other tables. */
+export type SqliteTable = {
+  name: string
+  columns: Column[]
+  indexes: Index[]
+  foreignKeys: SqliteForeignKey[]
+}
+
+export type SqliteQueries = {
+  sqlOf: StatementSync
+  tableInfo: StatementSync
+  foreignKeyList: StatementSync
+  indexList: StatementSync
+  indexInfo: StatementSync
+}
+
+export type SqliteTableEntry = {
+  name: string
+  type: string
+  isWithoutRowid: boolean
+}
+
+/** The key list and WHERE clause of an index. */
+export type IndexParts = {
+  keys: string
+  where: string | null
+}
+
+export type PgRelationRow = {
+  schema: string
+  name: string
+  type: string
+  oid: number
+}
+
+export type PgViewRow = {
+  schema: string
+  name: string
+  kind: string
+  def: string | null
+}
+
+export type PgAttributeRow = {
+  oid: number
+  num: number
+  name: string
+  type: string
+  notnull: boolean
+  generated: string
+  def: string | null
+}
+
+export type PgConstraintRow = {
+  oid: number
+  name: string
+  type: string
+  /** An array, or a "{1,2}" string. */
+  key: unknown
+  ref: number
+  refkey: unknown
+  ondelete: string
+  onupdate: string
+  def: string
+}
+
+export type PgReferencedRow = {
+  oid: number
+  schema: string
+  name: string
+  num: number
+  att: string
+}
+
+export type PgIndexRow = {
+  oid: number
+  name: string
+  key: unknown
+  uniq: boolean
+  partial: boolean
+  def: string
+}
+
+export type PgTriggerRow = {
+  oid: number
+  name: string
+  def: string
+}
+
+/** A table by its display name, with its attribute names by attribute number. */
+export type PgRelation = {
+  name: string
+  attnames: Map<number, string>
+}
+
+/** Everything read from the catalog, keyed by table oid. */
+export type PgCatalog = {
+  /** The tables of the user's schemas. */
+  relations: Map<number, PgRelation>
+  /** The tables plus any table outside them that a foreign key points at. */
+  parents: Map<number, PgRelation>
+  attributes: PgAttributeRow[]
+  constraints: PgConstraintRow[]
+  indexes: PgIndexRow[]
+  triggers: PgTriggerRow[]
 }
