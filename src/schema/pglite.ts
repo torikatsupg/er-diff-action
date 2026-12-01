@@ -10,11 +10,18 @@ export const startEmptyPglite = async () => {
     return startPglite(await emptyDataDir)
   }
 
-  const db = await startPglite()
-  emptyDataDir = db.dumpDataDir('none')
-  await emptyDataDir
+  const first = startDumpedPglite()
+  // Only the dump is kept: holding the first instance would keep its memory after it is closed.
+  emptyDataDir = first.then((started) => started.dataDir)
+  try {
+    await emptyDataDir
+  } catch (err) {
+    // A failed first start is not kept, so the next call runs initdb again.
+    emptyDataDir = undefined
+    throw err
+  }
 
-  return db
+  return (await first).db
 }
 
 /** Starts PGlite on a copy of `dataDir`, or runs initdb without one. */
@@ -23,4 +30,14 @@ const startPglite = async (dataDir?: Blob) => {
   const { PGlite } = await import('@electric-sql/pglite')
 
   return PGlite.create(dataDir === undefined ? {} : { loadDataDir: dataDir })
+}
+
+const startDumpedPglite = async () => {
+  const db = await startPglite()
+  try {
+    return { db, dataDir: await db.dumpDataDir('none') }
+  } catch (err) {
+    await db.close()
+    throw err
+  }
 }
