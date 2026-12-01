@@ -37257,14 +37257,28 @@ var startEmptyPglite = async () => {
   if (emptyDataDir !== void 0) {
     return startPglite(await emptyDataDir);
   }
-  const db = await startPglite();
-  emptyDataDir = db.dumpDataDir("none");
-  await emptyDataDir;
-  return db;
+  const first = startDumpedPglite();
+  emptyDataDir = first.then((started) => started.dataDir);
+  try {
+    await emptyDataDir;
+  } catch (err2) {
+    emptyDataDir = void 0;
+    throw err2;
+  }
+  return (await first).db;
 };
 var startPglite = async (dataDir) => {
   const { PGlite } = await Promise.resolve().then(() => (init_dist(), dist_exports));
   return PGlite.create(dataDir === void 0 ? {} : { loadDataDir: dataDir });
+};
+var startDumpedPglite = async () => {
+  const db = await startPglite();
+  try {
+    return { db, dataDir: await db.dumpDataDir("none") };
+  } catch (err2) {
+    await db.close();
+    throw err2;
+  }
 };
 
 // src/schema/schema.ts
