@@ -2,8 +2,6 @@
 id: DESIGN-0002
 title: ER 図の PNG を独自の ref に置いてコメントに埋め込む
 status: accepted
-pair: standalone
-pair_reason: 外から見える振る舞いの変更は Issue #8 にあり、利用者向けの説明は README に書く
 ---
 
 # ER 図の PNG を独自の ref に置いてコメントに埋め込む
