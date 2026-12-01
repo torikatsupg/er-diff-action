@@ -33001,6 +33001,23 @@ var DOT_ESCAPE = /* @__PURE__ */ new Map([
   ["\\", "\\\\"],
   ['"', '\\"']
 ]);
+var PNG_SIGNATURE = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+var PNG_CHUNK = {
+  HEADER: "IHDR",
+  DATA: "IDAT",
+  END: "IEND"
+};
+var PNG_HEADER = {
+  LENGTH: 13,
+  BIT_DEPTH: 8,
+  /** Truecolour without alpha. */
+  COLOR_TYPE_RGB: 2
+};
+var PNG_FILTER_NONE = 0;
+var PNG_DEFLATE_LEVEL = 6;
+var RGBA_CHANNELS = 4;
+var RGB_CHANNELS = 3;
+var UINT32_BYTES = 4;
 
 // src/diff/cardinality.ts
 var deriveRelationEnds = (table, fk, names) => {
@@ -37110,6 +37127,45 @@ function instance2() {
   return Module2().then((m7) => new Viz(m7));
 }
 
+// src/diagram/png.ts
+import { crc32, deflateSync } from "node:zlib";
+var encodePng = (pixels, size) => {
+  const header = Buffer.alloc(PNG_HEADER.LENGTH);
+  header.writeUInt32BE(size.width);
+  header.writeUInt32BE(size.height, UINT32_BYTES);
+  header.set([PNG_HEADER.BIT_DEPTH, PNG_HEADER.COLOR_TYPE_RGB], 2 * UINT32_BYTES);
+  const data = deflateSync(toScanlines(pixels, size), { level: PNG_DEFLATE_LEVEL });
+  return Buffer.concat([
+    PNG_SIGNATURE,
+    ...toChunk(PNG_CHUNK.HEADER, header),
+    ...toChunk(PNG_CHUNK.DATA, data),
+    ...toChunk(PNG_CHUNK.END, new Uint8Array())
+  ]);
+};
+var toScanlines = (pixels, { width, height }) => {
+  const rowLength = 1 + width * RGB_CHANNELS;
+  const scanlines = new DataView(new ArrayBuffer(rowLength * height + 1));
+  const source = new DataView(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+  for (let y6 = 0; y6 < height; y6 += 1) {
+    scanlines.setUint8(y6 * rowLength, PNG_FILTER_NONE);
+    for (let x8 = 0; x8 < width; x8 += 1) {
+      scanlines.setUint32(
+        y6 * rowLength + 1 + x8 * RGB_CHANNELS,
+        source.getUint32((y6 * width + x8) * RGBA_CHANNELS)
+      );
+    }
+  }
+  return new Uint8Array(scanlines.buffer, 0, rowLength * height);
+};
+var toChunk = (type, data) => {
+  const head = Buffer.alloc(2 * UINT32_BYTES);
+  head.writeUInt32BE(data.length);
+  head.write(type, UINT32_BYTES, "latin1");
+  const crc = Buffer.alloc(UINT32_BYTES);
+  crc.writeUInt32BE(crc32(data, crc32(head.subarray(UINT32_BYTES))));
+  return [head, data, crc];
+};
+
 // src/diagram/render.ts
 var createRenderer = async ({
   wasmPath,
@@ -37142,11 +37198,12 @@ var createRenderer = async ({
       const resvg = new Resvg2(svg, {
         font,
         fitTo: { mode: "zoom", value: SCALE },
+        // encodePng drops the alpha channel, so every pixel must be opaque.
         background: "white"
       });
       try {
         const image = resvg.render();
-        const png = image.asPng();
+        const png = encodePng(image.pixels, { width: image.width, height: image.height });
         image.free();
         return png;
       } finally {
