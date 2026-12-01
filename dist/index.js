@@ -32794,7 +32794,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 12;
+var FORMAT = 18;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -32904,15 +32904,16 @@ var MULTIPLICITY = {
 var RISK_KIND = {
   TABLE_REMOVED: "table removed",
   TABLE_RENAMED: "table renamed",
-  COLUMN_RENAMED: "column renamed",
   COLUMN_REMOVED: "column removed",
   NOT_NULL: "not null",
   TYPE_CHANGED: "type changed",
   PRIMARY_KEY_CHANGED: "primary key changed",
   UNIQUE_ADDED: "unique added",
+  UNIQUE_CHANGED: "unique changed",
   FOREIGN_KEY_ADDED: "foreign key added",
   ON_DELETE_CASCADE: "on delete cascade",
   INDEX_REMOVED: "index removed",
+  INDEX_CHANGED: "index changed",
   OTHER_ADDED: "other added",
   OTHER_REMOVED: "other removed",
   OTHER_CHANGED: "other changed"
@@ -32924,6 +32925,7 @@ var KEY_KIND = {
 };
 var PARTIAL_MARK = "*";
 var EMPTY_MARK = "\u2014";
+var IDENTIFIER_QUOTE = /["`[\]]/g;
 
 // src/diagram/const.ts
 var DIAGRAM = {
@@ -32975,6 +32977,7 @@ var HEADER = "#dde3ea";
 var FONT = "Helvetica";
 var MAX_TEXT_LENGTH = 80;
 var ELLIPSIS = "...";
+var MAX_DEFAULT_LENGTH = 20;
 var MAX_PIXELS = 4e7;
 var COLLAPSE_ABOVE = 8;
 var MIN_COLLAPSED = 2;
@@ -33041,12 +33044,12 @@ var SQL_CHAR = {
   OPEN_BRACKET: "[",
   CLOSE_BRACKET: "]",
   OPEN_PAREN: "(",
-  CLOSE_PAREN: ")"
+  CLOSE_PAREN: ")",
+  COMMA: ","
 };
-var IDENTIFIER_START = /[A-Za-z_\u0080-\uffff]/;
-var IDENTIFIER_PART = /[A-Za-z0-9_$\u0080-\uffff]/;
+var IDENTIFIER_START = /[A-Za-z_]/;
+var IDENTIFIER_PART = /[A-Za-z0-9_$]/;
 var WHITESPACE = /\s/;
-var DIGIT = /[0-9]/;
 var SQL_TOKEN = {
   LINE_COMMENT: "--",
   BLOCK_COMMENT_START: "/*",
@@ -33065,24 +33068,6 @@ var WHITESPACE_RUN = /\s+/g;
 var QUALIFIED_SEPARATOR = ".";
 var SQLITE_INDEX_WHERE = /\bWHERE\b([\s\S]*)$/i;
 var TRAILING_SEMICOLON = /;$/;
-var SQL_PIECE = {
-  /** An identifier written without quotes. */
-  WORD: "word",
-  /** A quoted identifier. */
-  QUOTED: "quoted",
-  SPACE: "space",
-  /** A string literal, a comment or a punctuation character. */
-  OTHER: "other"
-};
-var NOT_COLUMN_BEFORE = /* @__PURE__ */ new Set([".", ":"]);
-var NOT_COLUMN_AFTER = /* @__PURE__ */ new Set(["(", "."]);
-var COLLATE_KEYWORD = "COLLATE";
-var SQLITE_PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_$]*$/;
-var PG_PLAIN_IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
-var RENAME_KIND = {
-  TABLE: "table",
-  COLUMN: "column"
-};
 var SQL_QUOTED = /('(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])/;
 var PAREN_PADDING = /\s*([(),])\s*/g;
 var QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g;
@@ -33143,10 +33128,8 @@ var PG_OUTSIDE_TRANSACTION = [
 ];
 var PG_CONCURRENT_FLAG = "concurrent";
 var PG_OBJECT_TYPE = {
-  TABLE: "OBJECT_TABLE",
-  COLUMN: "OBJECT_COLUMN"
+  TABLE: "OBJECT_TABLE"
 };
-var PG_QUOTED_PARTS = /('(?:[^']|'')*'|"(?:[^"]|"")*")/;
 var PG_INDEX_USING = / USING \w+ \(/;
 var PG_INDEX_WHERE = / WHERE \(?([\s\S]*?)\)?$/;
 
@@ -33275,7 +33258,7 @@ var buildNodes = (after, tableDiffs, selected, collapse, names) => {
             after: after2,
             diff,
             rows,
-            visible: listVisibleRows(rows, labelsBefore, labelsAfter, collapse, names),
+            visible: listVisibleRows(rows, diff, labelsBefore, labelsAfter, collapse, names),
             labelsBefore,
             labelsAfter,
             id: `t${i2}`
@@ -33314,9 +33297,9 @@ var mergeColumns = (table, tableDiff, names) => {
     { rows, previous: -1 }
   ).rows;
 };
-var listVisibleRows = (rows, labelsBefore, labelsAfter, collapse, names) => {
+var listVisibleRows = (rows, tableDiff, labelsBefore, labelsAfter, collapse, names) => {
   const all = new Set(rows.map((_3, i2) => i2));
-  if (!collapse || rows.length <= COLLAPSE_ABOVE) {
+  if (!collapse || tableDiff && rows.length <= COLLAPSE_ABOVE) {
     return all;
   }
   const isKey = (labels) => (labels ?? []).some((label) => !label.startsWith(KEY_LABEL.INDEX));
@@ -33343,8 +33326,8 @@ var planRemovedEdges = (child, table, schema) => (child.diff?.relations.removed 
   })
 );
 var planCurrentEdges = (child, table, schema) => table.foreignKeys.map((fk) => {
-  const change = child.diff?.relations.changed.find((relation) => relation.after === fk);
-  if (change) {
+  const isChanged = child.diff?.relations.changed.some((relation) => relation.after === fk) || child.diff?.relations.moved.some((move) => move.after === fk);
+  if (isChanged) {
     return {
       child,
       schema,
@@ -33385,7 +33368,10 @@ var escapeLabel = (text) => {
   const wide = (text.match(NON_ASCII) ?? []).length;
   return escapeHtml(text).replace(CONTROL_CHARS, " ") + " ".repeat(wide);
 };
-var truncate = (text) => text.length > MAX_TEXT_LENGTH ? `${text.slice(0, MAX_TEXT_LENGTH - ELLIPSIS.length)}${ELLIPSIS}` : text;
+var truncate = (text, max = MAX_TEXT_LENGTH) => {
+  const chars = [...text];
+  return chars.length > max ? `${chars.slice(0, max - ELLIPSIS.length).join("")}${ELLIPSIS}` : text;
+};
 var listActions = (fk) => [
   ...fk.onDelete === ACTION.NO_ACTION ? [] : [`ON DELETE ${fk.onDelete}`],
   ...fk.onUpdate === ACTION.NO_ACTION ? [] : [`ON UPDATE ${fk.onUpdate}`]
@@ -33417,9 +33403,7 @@ var drawRow = ({ labelsBefore, labelsAfter }, row, i2, names) => {
   const keysBefore = row.before ? joinLabels(labelsBefore) : "";
   const keysAfter = row.after ? joinLabels(labelsAfter) : "";
   const keys = row.diff?.changed.keys && keysBefore !== keysAfter ? `${keysBefore || EMPTY_MARK} \u2192 ${keysAfter || EMPTY_MARK}` : row.after ? keysAfter : keysBefore;
-  const renamedFrom = row.diff?.changed.name ? row.diff.before?.renamedFrom : void 0;
-  const label = renamedFrom ? `${renamedFrom} \u2192 ${row.name}` : row.name;
-  const name2 = row.current.pk > 0 ? `<B>${escapeLabel(label)}</B>` : escapeLabel(label);
+  const name2 = row.current.pk > 0 ? `<B>${escapeLabel(row.name)}</B>` : escapeLabel(row.name);
   return `<TR><TD${background} ALIGN="CENTER" WIDTH="14" PORT="c${i2}w">${drawFont(escapeLabel(status ? COLORS[status].mark : ""), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(escapeLabel(keys), color)}</TD><TD${background} ALIGN="LEFT">${drawFont(name2, color)}</TD><TD${background} ALIGN="LEFT" PORT="c${i2}e">${drawFont(describeAttributes(row), color)}</TD></TR>`;
 };
 var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
@@ -33439,17 +33423,35 @@ var drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }) => {
     if (change) {
       return [drawFooterRow(`${name2}: ${change.what.join("; ")}`, STATUS.CHANGED)];
     }
+    const move = diff?.relations.moved.find((relation) => relation.after === fk);
+    if (move) {
+      return [drawFooterRow(`${name2}: moved from ${move.before.refTable}`, STATUS.CHANGED)];
+    }
     const hasActions = listActions(fk).length > 0;
     if (diff?.relations.added.includes(fk)) {
       return tableStatus !== STATUS.ADDED || hasActions ? [drawFooterRow([name2, ...listActions(fk)].join(" "), STATUS.ADDED)] : [];
     }
     return hasActions ? [drawFooterRow([name2, ...listActions(fk)].join(" "), void 0)] : [];
   });
-  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).map((index) => {
+  const changedIndexes = diff?.indexes.changed ?? [];
+  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).filter((index) => !changedIndexes.some((change) => change.before === index)).map((index) => {
     const name2 = pickLabel(labelsBefore?.indexes, before?.indexes, index);
     return drawFooterRow(`${name2} ${describeKeys(index)}`, STATUS.REMOVED);
   });
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
+    const change = changedIndexes.find((candidate) => candidate.after === index);
+    if (change) {
+      const names = [
+        pickLabel(labelsBefore?.indexes, before?.indexes, change.before),
+        pickLabel(labelsAfter?.indexes, after?.indexes, index)
+      ].join(" \u2192 ");
+      return [
+        drawFooterRow(
+          `${names}: ${describeKeys(change.before)} \u2192 ${describeKeys(index)}`,
+          STATUS.CHANGED
+        )
+      ];
+    }
     const text = `${pickLabel(labelsAfter?.indexes, after?.indexes, index)} ${describeKeys(index)}`;
     if (diff?.indexes.added.includes(index)) {
       return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(text, STATUS.ADDED)];
@@ -33467,16 +33469,17 @@ var drawFooterRow = (text, status) => {
 var describeKeys = (index) => `(${index.keys})${index.where ? ` WHERE ${index.where}` : ""}`;
 var describeAttributes = ({ diff, before, after, current }) => {
   if (diff?.status !== STATUS.CHANGED || !before || !after) {
-    return [...describeType(current), ...describeDefault(current)].join(" ");
+    return [...describeType(current), ...diff ? describeDefault(current) : []].join(" ");
   }
   const { changed } = diff;
   const typePart = changed.type || changed.notNull ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} \u2192 ${toTypeText(after) || EMPTY_MARK}`)] : describeType(after);
-  const defaultPart = changed.default ? [drawSmall(`DEFAULT ${before.default ?? EMPTY_MARK} \u2192 ${after.default ?? EMPTY_MARK}`)] : describeDefault(after);
+  const defaultPart = changed.default ? [drawSmall(`DEFAULT ${shortenDefault(before.default)} \u2192 ${shortenDefault(after.default)}`)] : describeDefault(after);
   return [...typePart, ...defaultPart].join(" ");
 };
 var toTypeText = (column) => `${column.type}${column.notNull ? "" : "?"}`;
 var describeType = (column) => toTypeText(column) ? [escapeLabel(toTypeText(column))] : [];
-var describeDefault = (column) => column.default === null ? [] : [drawSmall(`DEFAULT ${column.default}`)];
+var describeDefault = (column) => column.default === null ? [] : [drawSmall(`DEFAULT ${shortenDefault(column.default)}`)];
+var shortenDefault = (value) => value === null ? EMPTY_MARK : truncate(value, MAX_DEFAULT_LENGTH);
 var drawSmall = (text) => `<FONT POINT-SIZE="9">${escapeLabel(truncate(text))}</FONT>`;
 var drawFont = (html, color) => !html || !color ? html : `<FONT COLOR="${color}">${html}</FONT>`;
 
@@ -37286,13 +37289,11 @@ var matchParen = (sql, open2) => {
   return sql.length;
 };
 var collapseWhitespace = (text) => text.replace(WHITESPACE_RUN, " ").trim();
-var renameColumnInSql = (sql, rename2, names, plain) => {
-  const pieces = [...scanPieces(sql)];
-  return pieces.map(
-    (piece, i2) => isColumnName(pieces, i2, rename2.from, names) ? quoteIdentifier(rename2.to, plain) : piece.text
-  ).join("");
+var splitList = (sql) => {
+  const commas = [...scanListCommas(sql)];
+  const starts = [0, ...commas.map((comma) => comma + 1)];
+  return starts.map((start2, i2) => sql.slice(start2, commas[i2] ?? sql.length).trim());
 };
-var quoteIdentifier = (name2, plain) => plain.test(name2) ? name2 : `${SQL_CHAR.DOUBLE_QUOTE}${name2.replaceAll(SQL_CHAR.DOUBLE_QUOTE, '""')}${SQL_CHAR.DOUBLE_QUOTE}`;
 function* scanChecks(sql) {
   let i2 = 0;
   while (i2 < sql.length) {
@@ -37319,57 +37320,6 @@ function* scanChecks(sql) {
     }
   }
 }
-function* scanPieces(sql) {
-  let i2 = 0;
-  while (i2 < sql.length) {
-    const piece = readPiece(sql, i2);
-    yield piece;
-    i2 += piece.text.length;
-  }
-}
-var readPiece = (sql, start2) => {
-  const ch = sql.charAt(start2);
-  const toPiece = (kind, end, name2 = "") => ({
-    kind,
-    text: sql.slice(start2, end),
-    name: name2
-  });
-  if (ch === SQL_CHAR.SINGLE_QUOTE || isCommentStart(sql, start2)) {
-    return toPiece(
-      SQL_PIECE.OTHER,
-      ch === SQL_CHAR.SINGLE_QUOTE ? skipQuoted(sql, start2, ch) : skipComment(sql, start2)
-    );
-  }
-  if (QUOTE_CHARS.has(ch) || ch === SQL_CHAR.OPEN_BRACKET) {
-    const end = ch === SQL_CHAR.OPEN_BRACKET ? skipBracketed(sql, start2) : skipQuoted(sql, start2, ch);
-    const inner = sql.slice(start2 + 1, end - 1);
-    return toPiece(
-      SQL_PIECE.QUOTED,
-      end,
-      ch === SQL_CHAR.OPEN_BRACKET ? inner : inner.replaceAll(ch + ch, ch)
-    );
-  }
-  if (WHITESPACE.test(ch)) {
-    return toPiece(SQL_PIECE.SPACE, skipWhitespace(sql, start2));
-  }
-  if (IDENTIFIER_START.test(ch)) {
-    const end = skipWord(sql, start2);
-    return toPiece(SQL_PIECE.WORD, end, sql.slice(start2, end));
-  }
-  return toPiece(SQL_PIECE.OTHER, DIGIT.test(ch) ? skipWord(sql, start2) : start2 + 1);
-};
-var isColumnName = (pieces, i2, column, names) => {
-  const piece = pieces[i2];
-  if (!piece || !isName(piece) || !names.isSame(piece.name, column)) {
-    return false;
-  }
-  const before = pieces.slice(0, i2).findLast(isSolid);
-  const after = pieces.slice(i2 + 1).find(isSolid);
-  const isCollation = before?.kind === SQL_PIECE.WORD && before.text.toUpperCase() === COLLATE_KEYWORD;
-  return !NOT_COLUMN_BEFORE.has(before?.text ?? "") && !NOT_COLUMN_AFTER.has(after?.text ?? "") && !isCollation;
-};
-var isName = (piece) => piece.kind === SQL_PIECE.WORD || piece.kind === SQL_PIECE.QUOTED;
-var isSolid = (piece) => piece.kind !== SQL_PIECE.SPACE;
 var isCommentStart = (sql, i2) => sql.startsWith(SQL_TOKEN.LINE_COMMENT, i2) || sql.startsWith(SQL_TOKEN.BLOCK_COMMENT_START, i2);
 var skipComment = (sql, start2) => {
   if (sql.startsWith(SQL_TOKEN.LINE_COMMENT, start2)) {
@@ -37410,6 +37360,24 @@ var skipWhitespace = (sql, start2) => {
   }
   return i2;
 };
+function* scanListCommas(sql) {
+  let i2 = 0;
+  while (i2 < sql.length) {
+    const ch = sql.charAt(i2);
+    if (QUOTE_CHARS.has(ch)) {
+      i2 = skipQuoted(sql, i2, ch);
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      i2 = skipBracketed(sql, i2);
+    } else if (ch === SQL_CHAR.OPEN_PAREN) {
+      i2 = matchParen(sql, i2) + 1;
+    } else {
+      if (ch === SQL_CHAR.COMMA) {
+        yield i2;
+      }
+      i2 += 1;
+    }
+  }
+}
 
 // src/schema/postgres.ts
 var loadPostgres = async (files) => {
@@ -37436,16 +37404,6 @@ var findPostgresRenames = async (files, touched) => {
     files.filter((file) => touched.has(file.name)).map(async (file) => await parseStatements(file.sql) ?? [])
   );
   return statements.flat().flatMap(({ stmt }) => readRename(stmt));
-};
-var renamePostgresIndexColumn = (index, rename2) => {
-  const names = createNameRules(DIALECT.POSTGRES);
-  const open2 = findKeysParen(index.definition);
-  const definition = open2 < 0 ? index.definition : index.definition.slice(0, open2) + renameColumnInSql(index.definition.slice(open2), rename2, names, PG_PLAIN_IDENTIFIER);
-  return {
-    ...index,
-    columns: index.columns?.map((c4) => names.isSame(c4, rename2.from) ? rename2.to : c4) ?? null,
-    ...parseIndexDefinition(definition)
-  };
 };
 var splitBatches = async (sql) => {
   const statements = await parseStatements(sql);
@@ -37619,12 +37577,16 @@ var readTable = (catalog, oid, relation) => {
     }),
     indexes: catalog.indexes.filter((idx) => idx.oid === oid).map((idx) => {
       const key = toNumbers(idx.key).slice(0, idx.keyCount);
+      const parts = parseIndexParts(idx.def);
       return {
         name: idx.name,
         columns: key.includes(PG_EXPRESSION_ATTNUM) ? null : toAttributeList(key, relation.attnames),
         unique: idx.uniq,
         partial: idx.partial,
-        ...parseIndexDefinition(idx.def)
+        definition: idx.def,
+        keys: parts.keys,
+        where: parts.where,
+        signature: idx.def.replace(PG_INDEX_NAMES, "CREATE $1INDEX ON ")
       };
     })
   };
@@ -37671,48 +37633,22 @@ var toNumbers = (value) => {
   }
   return String(value).replace(/[{}]/g, "").split(/[,\s]+/).filter(Boolean).map(Number);
 };
-var parseIndexDefinition = (definition) => {
-  const parts = parseIndexParts(definition);
-  return {
-    definition,
-    keys: parts.keys,
-    where: parts.where,
-    signature: toSignature(definition)
-  };
-};
 var parseIndexParts = (def) => {
-  const open2 = findKeysParen(def);
+  const using = def.search(PG_INDEX_USING);
+  const open2 = def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using);
   const close = matchParen(def, open2);
   const where = PG_INDEX_WHERE.exec(def.slice(close + 1))?.[1];
   return { keys: def.slice(open2 + 1, close), where: where ?? null };
 };
-var findKeysParen = (def) => {
-  const using = def.search(PG_INDEX_USING);
-  return def.indexOf(SQL_CHAR.OPEN_PAREN, using < 0 ? 0 : using);
-};
-var toSignature = (def) => def.replace(PG_INDEX_NAMES, "CREATE $1INDEX ON ").split(PG_QUOTED_PARTS).map(
-  (part, i2) => i2 % 2 && part.startsWith(SQL_CHAR.DOUBLE_QUOTE) ? part.slice(1, -1).replaceAll('""', '"') : part
-).join("");
 var readRename = (stmt) => {
   const rename2 = stmt !== void 0 && "RenameStmt" in stmt ? stmt.RenameStmt : void 0;
-  const table = rename2?.relation?.relname;
+  const from = rename2?.relation?.relname;
   const to = rename2?.newname;
-  if (rename2 === void 0 || table === void 0 || to === void 0) {
+  if (rename2?.renameType !== PG_OBJECT_TYPE.TABLE || from === void 0 || to === void 0) {
     return [];
   }
   const schema = rename2.relation?.schemaname ?? PG_SCHEMA.PUBLIC;
-  if (rename2.renameType === PG_OBJECT_TYPE.TABLE) {
-    return [
-      {
-        kind: RENAME_KIND.TABLE,
-        from: toDisplayName({ schema, name: table }),
-        to: toDisplayName({ schema, name: to })
-      }
-    ];
-  }
-  const from = rename2.subname;
-  const isTableColumn = rename2.renameType === PG_OBJECT_TYPE.COLUMN && rename2.relationType === PG_OBJECT_TYPE.TABLE;
-  return isTableColumn && from !== void 0 ? [{ kind: RENAME_KIND.COLUMN, table: toDisplayName({ schema, name: table }), from, to }] : [];
+  return [{ from: toDisplayName({ schema, name: from }), to: toDisplayName({ schema, name: to }) }];
 };
 
 // src/schema/sqlite.ts
@@ -37748,28 +37684,15 @@ var findSqliteRenames = (files, touched) => {
         applySql(db, file.sql);
         return [];
       }
-      const snapshots = [
-        listTableColumns(db),
-        ...Array.from(runStatements(db, file.sql), () => listTableColumns(db))
+      const tables = [
+        listTables(db),
+        ...Array.from(runStatements(db, file.sql), () => listTables(db))
       ];
-      return snapshots.slice(1).flatMap((after, i2) => {
-        const before = snapshots[i2] ?? /* @__PURE__ */ new Map();
-        return [...findRename(before, after), ...findColumnRename(before, after)];
-      });
+      return tables.slice(1).flatMap((after, i2) => findRename(tables[i2] ?? [], after));
     });
   } finally {
     db.close();
   }
-};
-var renameSqliteIndexColumn = (index, rename2) => {
-  const names = createNameRules(DIALECT.SQLITE);
-  const open2 = index.definition.indexOf(SQL_CHAR.OPEN_PAREN);
-  const definition = open2 < 0 ? index.definition : index.definition.slice(0, open2) + renameColumnInSql(index.definition.slice(open2), rename2, names, SQLITE_PLAIN_IDENTIFIER);
-  return {
-    ...index,
-    columns: index.columns?.map((c4) => names.isSame(c4, rename2.from) ? rename2.to : c4) ?? null,
-    ...parseIndexDefinition2(definition, index.unique)
-  };
 };
 var applySql = (db, sql) => {
   if (!SQLITE_FILE_KEYWORD.test(sql)) {
@@ -37880,28 +37803,20 @@ var readIndexes2 = (queries, tableName) => queries.indexList.all(tableName).filt
   const indexName = String(idx.name);
   const keyColumns = queries.indexInfo.all(indexName).map((r3) => r3.name === null ? null : String(r3.name));
   const columns = keyColumns.flatMap((c4) => c4 === null ? [] : [c4]);
-  const quoted = columns.map((c4) => quoteIdentifier(c4, SQLITE_PLAIN_IDENTIFIER));
+  const sql = findSql(queries, indexName);
+  const parts = sql === null ? { keys: keyColumns.join(", "), where: null } : parseIndexParts2(sql);
   const isUnique = isFlagOn(idx.unique);
   return {
     name: indexName,
     columns: columns.length === keyColumns.length ? columns : null,
     unique: isUnique,
     partial: isFlagOn(idx.partial),
-    ...parseIndexDefinition2(
-      findSql(queries, indexName) ?? `UNIQUE (${quoted.join(", ")})`,
-      isUnique
-    )
-  };
-});
-var parseIndexDefinition2 = (definition, isUnique) => {
-  const parts = parseIndexParts2(definition);
-  return {
-    definition,
+    definition: sql ?? `UNIQUE (${keyColumns.join(", ")})`,
     keys: parts.keys,
     where: parts.where,
     signature: `${isUnique ? "unique" : "index"} (${toSqlKey(parts.keys)})${parts.where ? ` where ${toSqlKey(parts.where)}` : ""}`
   };
-};
+});
 var parseIndexParts2 = (sql) => {
   const open2 = sql.indexOf("(");
   if (open2 < 0) {
@@ -37982,36 +37897,13 @@ var readTriggers2 = (db) => db.prepare("SELECT name, tbl_name, sql FROM sqlite_s
     definition: String(r3.sql ?? "")
   })
 );
-var listTableColumns = (db) => db.prepare(
-  `SELECT t.name AS tbl, c.name AS col FROM pragma_table_list t, pragma_table_xinfo(t.name, t.schema) c
-       WHERE t.schema = 'main' AND t.type = 'table' AND c.hidden = ${SQLITE_HIDDEN.NORMAL} ORDER BY t.name, c.cid`
-).all().reduce((columnsByTable, r3) => {
-  const table = String(r3.tbl);
-  return columnsByTable.set(table, [...columnsByTable.get(table) ?? [], String(r3.col)]);
-}, /* @__PURE__ */ new Map());
+var listTables = (db) => db.prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table'").all().map((r3) => String(r3.name));
 var findRename = (before, after) => {
-  const [from, ...otherGone] = [...before.keys()].filter((name2) => !after.has(name2));
-  const [to, ...otherNew] = [...after.keys()].filter((name2) => !before.has(name2));
+  const [from, ...otherGone] = before.filter((name2) => !after.includes(name2));
+  const [to, ...otherNew] = after.filter((name2) => !before.includes(name2));
   const isRename = from !== void 0 && to !== void 0 && otherGone.length === 0 && otherNew.length === 0;
-  return isRename ? [{ kind: RENAME_KIND.TABLE, from, to }] : [];
+  return isRename ? [{ from, to }] : [];
 };
-var findColumnRename = (before, after) => {
-  const isSameTables = before.size === after.size && [...after.keys()].every((t2) => before.has(t2));
-  const [table, ...otherTables] = [...after].flatMap(
-    ([name2, columns]) => isSameList(before.get(name2) ?? [], columns) ? [] : [name2]
-  );
-  if (!isSameTables || table === void 0 || otherTables.length > 0) {
-    return [];
-  }
-  const old = before.get(table) ?? [];
-  const now = after.get(table) ?? [];
-  const [position, ...otherPositions] = now.flatMap((name2, i2) => name2 === old[i2] ? [] : [i2]);
-  const from = position === void 0 ? void 0 : old[position];
-  const to = position === void 0 ? void 0 : now[position];
-  const isRename = old.length === now.length && from !== void 0 && to !== void 0 && otherPositions.length === 0;
-  return isRename ? [{ kind: RENAME_KIND.COLUMN, table, from, to }] : [];
-};
-var isSameList = (a3, b4) => a3.length === b4.length && a3.every((x8, i2) => x8 === b4[i2]);
 
 // src/schema/load.ts
 var LOADERS = {
@@ -38024,77 +37916,31 @@ var loadSchema = async (dialect, files) => LOADERS[dialect](files);
 var findRenames = async (files, touched, dialect) => {
   const steps = dialect === DIALECT.SQLITE ? findSqliteRenames(files, touched) : await findPostgresRenames(files, touched);
   const names = createNameRules(dialect);
-  const chains = steps.reduce((joined, step) => joinStep(joined, step, names), {
-    tables: [],
-    columns: []
-  });
-  return {
-    tables: chains.tables.filter((c4) => !names.isSame(c4.from, c4.to)),
-    columns: chains.columns.filter((c4) => !names.isSame(c4.from, c4.to)).map((c4) => ({ table: c4.table, from: c4.from, to: c4.to }))
-  };
+  const chains = steps.reduce((joined, step) => {
+    const chain = joined.find((c4) => names.isSame(c4.to, step.from));
+    if (!chain) {
+      return joined.concat(step);
+    }
+    return joined.map((c4) => c4 === chain ? { from: c4.from, to: step.to } : c4);
+  }, []);
+  return chains.filter((c4) => !names.isSame(c4.from, c4.to));
 };
 var filterEffectiveRenames = (renames, before, after) => {
   const names = createNameRules(after.dialect);
-  const tables = renames.tables.flatMap((rename2) => {
+  return renames.flatMap((rename2) => {
     const from = names.findTable(before.tables, rename2.from)?.name;
     const to = names.findTable(after.tables, rename2.to)?.name;
     const isExplained = from !== void 0 && to !== void 0 && !names.findTable(after.tables, rename2.from) && !names.findTable(before.tables, rename2.to);
     return isExplained ? [{ from, to }] : [];
   });
-  const columns = renames.columns.flatMap((rename2) => {
-    const old = names.findTable(before.tables, rename2.table);
-    const now = names.findTable(
-      after.tables,
-      tables.find((t2) => names.isSame(t2.from, rename2.table))?.to ?? rename2.table
-    );
-    const from = findColumn(old, rename2.from, names);
-    const to = findColumn(now, rename2.to, names);
-    const isExplained = old !== void 0 && from !== void 0 && to !== void 0 && !findColumn(old, rename2.to, names) && !findColumn(now, rename2.from, names);
-    return isExplained ? [{ table: old.name, from: from.name, to: to.name }] : [];
-  });
-  return { tables, columns };
 };
-var renameIndexColumn = (index, rename2, dialect) => dialect === DIALECT.SQLITE ? renameSqliteIndexColumn(index, rename2) : renamePostgresIndexColumn(index, rename2);
-var joinStep = (joined, step, names) => {
-  if (step.kind === RENAME_KIND.TABLE) {
-    const chain2 = joined.tables.find((c4) => names.isSame(c4.to, step.from));
-    const tables = chain2 ? joined.tables.map((c4) => c4 === chain2 ? { from: c4.from, to: step.to } : c4) : joined.tables.concat({ from: step.from, to: step.to });
-    return {
-      tables,
-      // Columns renamed earlier follow their table.
-      columns: joined.columns.map(
-        (c4) => names.isSame(c4.current, step.from) ? { ...c4, current: step.to } : c4
-      )
-    };
-  }
-  const chain = joined.columns.find(
-    (c4) => names.isSame(c4.current, step.table) && names.isSame(c4.to, step.from)
-  );
-  if (chain) {
-    return {
-      tables: joined.tables,
-      columns: joined.columns.map((c4) => c4 === chain ? { ...c4, to: step.to } : c4)
-    };
-  }
-  const origin = joined.tables.find((t2) => names.isSame(t2.to, step.table))?.from ?? step.table;
-  return {
-    tables: joined.tables,
-    columns: joined.columns.concat({
-      table: origin,
-      current: step.table,
-      from: step.from,
-      to: step.to
-    })
-  };
-};
-var findColumn = (table, name2, names) => table?.columns.find((c4) => names.isSame(c4.name, name2));
 
 // src/diff/keys.ts
 var buildKeySignature = (table, column, names) => {
   const toSet = (columns) => columns.map(names.toKey).sort().join(",");
   const parts = [
     ...column.pk > 0 ? [KEY_KIND.PRIMARY_KEY] : [],
-    ...table.foreignKeys.filter((fk) => fk.columns.some((c4) => names.isSame(c4, column.name))).map((fk) => `${KEY_KIND.FOREIGN_KEY}(${toSet(fk.columns)})`),
+    ...table.foreignKeys.filter((fk) => fk.columns.some((c4) => names.isSame(c4, column.name))).map((fk) => `${KEY_KIND.FOREIGN_KEY}(${toSet(fk.columns)})\u2192${names.toKey(fk.refTable)}`),
     ...table.indexes.flatMap(
       (idx) => idx.unique && idx.columns?.some((c4) => names.isSame(c4, column.name)) ? [`${KEY_KIND.UNIQUE}${idx.partial ? PARTIAL_MARK : ""}(${toSet(idx.columns)})`] : []
     )
@@ -38114,7 +37960,8 @@ var diffSchemas = (before, after) => {
         names.findTable(before.tables, displayName),
         names.findTable(after.tables, displayName),
         displayName,
-        names
+        names,
+        after.tables
       );
       return diff ? [[key, diff]] : [];
     })
@@ -38127,13 +37974,11 @@ var diffSchemas = (before, after) => {
   };
 };
 var applyRenames = (before, renames) => {
-  if (renames.tables.length === 0 && renames.columns.length === 0) {
+  if (renames.length === 0) {
     return before;
   }
   const names = createNameRules(before.dialect);
-  const renameTable = (name2) => renames.tables.find((r3) => names.isSame(r3.from, name2))?.to ?? name2;
-  const listColumnRenames = (table) => renames.columns.filter((r3) => names.isSame(r3.table, table));
-  const renameColumn = (table, column) => listColumnRenames(table).find((r3) => names.isSame(r3.from, column))?.to ?? column;
+  const renameTable = (name2) => renames.find((r3) => names.isSame(r3.from, name2))?.to ?? name2;
   const entries = [...before.tables.values()].map((t2) => {
     const name2 = renameTable(t2.name);
     const { renamedFrom: _earlier, ...rest } = t2;
@@ -38143,23 +37988,7 @@ var applyRenames = (before, renames) => {
         ...rest,
         name: name2,
         ...name2 === t2.name ? {} : { renamedFrom: t2.name },
-        columns: t2.columns.map((c4) => {
-          const columnName = renameColumn(t2.name, c4.name);
-          return columnName === c4.name ? c4 : { ...c4, name: columnName, renamedFrom: c4.name };
-        }),
-        foreignKeys: t2.foreignKeys.map((fk) => ({
-          ...fk,
-          columns: fk.columns.map((c4) => renameColumn(t2.name, c4)),
-          refTable: renameTable(fk.refTable),
-          refColumns: fk.refColumns.map((c4) => renameColumn(fk.refTable, c4))
-        })),
-        indexes: t2.indexes.map(
-          (index) => listColumnRenames(t2.name).reduce(
-            (renamed, rename2) => renameIndexColumn(renamed, rename2, before.dialect),
-            index
-          )
-        ),
-        uniques: t2.uniques.map((set) => set.map((c4) => renameColumn(t2.name, c4)))
+        foreignKeys: t2.foreignKeys.map((fk) => ({ ...fk, refTable: renameTable(fk.refTable) }))
       }
     ];
   });
@@ -38174,10 +38003,10 @@ var applyRenames = (before, renames) => {
 };
 var describeIndex = (index) => {
   const kind = index.unique ? "unique index" : "index";
-  const where = index.where ? ` WHERE ${index.where}` : "";
-  return `${index.partial ? "partial " : ""}${kind} (${index.keys})${where}`;
+  return `${index.partial ? "partial " : ""}${kind} ${describeIndexKeys(index)}`;
 };
-var diffTable = (before, after, displayName, names) => {
+var describeIndexKeys = (index) => `(${index.keys})${index.where ? ` WHERE ${index.where}` : ""}`;
+var diffTable = (before, after, displayName, names, afterTables) => {
   if (before && !after) {
     return {
       name: displayName,
@@ -38198,9 +38027,14 @@ var diffTable = (before, after, displayName, names) => {
       relations: {
         removed: [...before.foreignKeys],
         added: [],
+        changed: [],
+        moved: []
+      },
+      indexes: {
+        removed: [...before.indexes],
+        added: [],
         changed: []
       },
-      indexes: { removed: [...before.indexes], added: [] },
       notes: ["table removed"]
     };
   }
@@ -38224,9 +38058,14 @@ var diffTable = (before, after, displayName, names) => {
       relations: {
         removed: [],
         added: [...after.foreignKeys],
+        changed: [],
+        moved: []
+      },
+      indexes: {
+        removed: [],
+        added: [...after.indexes],
         changed: []
       },
-      indexes: { removed: [], added: [...after.indexes] },
       notes: ["table added"]
     };
   }
@@ -38235,8 +38074,8 @@ var diffTable = (before, after, displayName, names) => {
   }
   const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : [];
   const columns = diffColumns(before, after, names);
-  const relations = diffRelations(before, after, names);
-  const indexes = diffIndexes(before, after);
+  const relations = diffRelations(before, after, names, afterTables);
+  const indexes = diffIndexes(before, after, names);
   const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes];
   if (notes.length === 0) {
     return void 0;
@@ -38307,7 +38146,6 @@ var diffColumns = (before, after, names) => {
   };
 };
 var compareColumn = (before, bc, after, ac, names) => {
-  const isRenamed = bc.renamedFrom !== void 0;
   const isTypeChanged = bc.type !== ac.type;
   const isNotNullChanged = bc.notNull !== ac.notNull;
   const isDefaultChanged = bc.default !== ac.default;
@@ -38315,7 +38153,6 @@ var compareColumn = (before, bc, after, ac, names) => {
   const afterKeys = buildKeySignature(after, ac, names);
   const areKeysChanged = beforeKeys !== afterKeys;
   const what = [
-    ...bc.renamedFrom === void 0 ? [] : [`renamed from ${bc.renamedFrom}`],
     ...isTypeChanged ? [`type ${bc.type || EMPTY_MARK} \u2192 ${ac.type || EMPTY_MARK}`] : [],
     ...isNotNullChanged ? [ac.notNull ? "NULL \u2192 NOT NULL" : "NOT NULL \u2192 NULL"] : [],
     ...isDefaultChanged ? [`default ${bc.default ?? EMPTY_MARK} \u2192 ${ac.default ?? EMPTY_MARK}`] : [],
@@ -38326,7 +38163,6 @@ var compareColumn = (before, bc, after, ac, names) => {
     before: bc,
     after: ac,
     changed: {
-      ...isRenamed ? { name: true } : {},
       ...isTypeChanged ? { type: true } : {},
       ...isNotNullChanged ? { notNull: true } : {},
       ...isDefaultChanged ? { default: true } : {},
@@ -38335,7 +38171,7 @@ var compareColumn = (before, bc, after, ac, names) => {
   };
   return { diff, what };
 };
-var diffRelations = (before, after, names) => {
+var diffRelations = (before, after, names, afterTables) => {
   const unchanged = pairForeignKeys(
     before.foreignKeys,
     after.foreignKeys,
@@ -38351,7 +38187,16 @@ var diffRelations = (before, after, names) => {
     }
     return !o5.name && !n3.name && joinColumns(o5) === joinColumns(n3);
   });
-  const changed = same.pairs.map(
+  const isAloneToTable = (fk, list) => list.every((other) => other === fk || !names.isSame(other.refTable, fk.refTable));
+  const alone = pairForeignKeys(
+    same.removed,
+    same.added,
+    (o5, n3) => names.isSame(o5.refTable, n3.refTable) && isAloneToTable(o5, same.removed) && isAloneToTable(n3, same.added)
+  );
+  const moved = findMove(after, alone.removed, alone.added, afterTables, names);
+  const removed = alone.removed.filter((old) => !moved.some((m7) => m7.before === old));
+  const added = alone.added.filter((n3) => !moved.some((m7) => m7.after === n3));
+  const changed = [...same.pairs, ...alone.pairs].map(
     (pair) => ({
       ...pair,
       what: describeRelationChanges(before, pair.before, after, pair.after, names)
@@ -38360,17 +38205,19 @@ var diffRelations = (before, after, names) => {
   const describeKey = (fk) => `(${fk.columns.join(", ")}) \u2192 ${fk.refTable}`;
   const notes = [
     ...changed.map((c4) => `foreign key ${describeKey(c4.after)}: ${c4.what.join("; ")}`),
-    ...same.removed.flatMap((old) => {
-      const replacement = same.added.find((n3) => joinColumns(n3) === joinColumns(old));
+    ...moved.map((m7) => `foreign key ${describeKey(m7.before)} moved to ${describeKey(m7.after)}`),
+    ...removed.flatMap((old) => {
+      const replacement = added.find((n3) => joinColumns(n3) === joinColumns(old));
       return replacement ? [`foreign key (${old.columns.join(", ")}): now references ${replacement.refTable}`] : [`foreign key ${describeKey(old)} removed`];
     }),
-    ...same.added.filter((fk) => !same.removed.some((o5) => joinColumns(o5) === joinColumns(fk))).map((fk) => `foreign key ${describeKey(fk)} added`)
+    ...added.filter((fk) => !removed.some((o5) => joinColumns(o5) === joinColumns(fk))).map((fk) => `foreign key ${describeKey(fk)} added`)
   ];
   return {
     diff: {
-      removed: same.removed,
-      added: same.added,
-      changed
+      removed,
+      added,
+      changed,
+      moved
     },
     notes
   };
@@ -38396,13 +38243,32 @@ var describeLine = (table, fk, names) => {
   const line = [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join("|");
   return `${names.toKey(line)}#${names.toKey(`${fk.columns.join(",")}>${fk.refColumns.join(",")}`)}`;
 };
+var findMove = (after, removed, added, afterTables, names) => {
+  const [old, ...otherRemoved] = removed;
+  const [now, ...otherAdded] = added;
+  if (!old || !now || otherRemoved.length > 0 || otherAdded.length > 0) {
+    return [];
+  }
+  const refColumnByColumn = new Map(
+    now.columns.map((column, i2) => [names.toKey(column), now.refColumns[i2] ?? ""])
+  );
+  const carried = old.columns.flatMap((column) => refColumnByColumn.get(names.toKey(column)) ?? []);
+  const toPairs = (columns, refColumns) => columns.map((column, i2) => names.toKey(`${column}>${refColumns[i2] ?? ""}`)).sort().join(",");
+  const hasSameActions = (fk) => fk.onDelete === old.onDelete && fk.onUpdate === old.onUpdate;
+  const isCarriedOn = (fk) => names.isSame(fk.refTable, old.refTable) && toPairs(fk.columns, fk.refColumns) === toPairs(carried, old.refColumns) && hasSameActions(fk);
+  const areAddedNotNull = now.columns.filter((column) => !old.columns.some((c4) => names.isSame(c4, column))).every((column) => after.columns.some((c4) => names.isSame(c4.name, column) && c4.notNull));
+  const isMove = carried.length === old.columns.length && areAddedNotNull && hasSameActions(now) && (names.findTable(afterTables, now.refTable)?.foreignKeys.some(isCarriedOn) ?? false);
+  return isMove ? [{ before: old, after: now }] : [];
+};
 var describeRelationChanges = (before, old, after, now, names) => {
   const list = (columns) => columns.join(", ");
   const areColumnsChanged = names.toKey(list(old.columns)) !== names.toKey(list(now.columns));
   const areRefColumnsChanged = !areColumnsChanged && names.toKey(list(old.refColumns)) !== names.toKey(list(now.refColumns));
+  const isNameChanged = !areColumnsChanged && old.name !== now.name;
   const oldEnds = deriveRelationEnds(before, old, names);
   const nowEnds = deriveRelationEnds(after, now, names);
   return [
+    ...isNameChanged ? [`name ${old.name ?? EMPTY_MARK} \u2192 ${now.name ?? EMPTY_MARK}`] : [],
     ...areColumnsChanged ? [`(${list(old.columns)}) \u2192 (${list(now.columns)})`] : [],
     ...areRefColumnsChanged ? [`${now.refTable}(${list(old.refColumns)}) \u2192 ${now.refTable}(${list(now.refColumns)})`] : [],
     ...old.onDelete === now.onDelete ? [] : [`ON DELETE ${old.onDelete} \u2192 ${now.onDelete}`],
@@ -38411,18 +38277,41 @@ var describeRelationChanges = (before, old, after, now, names) => {
     ...oldEnds.child === nowEnds.child ? [] : [`from ${after.name} ${MULTIPLICITY[oldEnds.child]} \u2192 ${MULTIPLICITY[nowEnds.child]}`]
   ];
 };
-var diffIndexes = (before, after) => {
+var diffIndexes = (before, after, names) => {
   const beforeSignatures = new Set(before.indexes.map((i2) => i2.signature));
   const afterSignatures = new Set(after.indexes.map((i2) => i2.signature));
   const removed = before.indexes.filter((i2) => !afterSignatures.has(i2.signature));
   const added = after.indexes.filter((i2) => !beforeSignatures.has(i2.signature));
+  const changed = pairIndexes(removed, added, names);
+  const isPaired = (index) => changed.some((c4) => c4.before === index || c4.after === index);
   return {
-    diff: { removed, added },
+    diff: {
+      removed,
+      added,
+      changed
+    },
     notes: [
-      ...removed.map((i2) => `${describeIndex(i2)} removed`),
-      ...added.map((i2) => `${describeIndex(i2)} added`)
+      ...changed.map((c4) => `${describeIndex(c4.before)} \u2192 ${describeIndexKeys(c4.after)}`),
+      ...removed.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2)} removed`),
+      ...added.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2)} added`)
     ]
   };
+};
+var pairIndexes = (removed, added, names) => {
+  const listKeyParts = (index) => splitList(index.keys).map(
+    (part) => names.toKey(
+      collapseWhitespace(part.replace(IDENTIFIER_QUOTE, "").replace(PAREN_PADDING, "$1"))
+    )
+  );
+  const isCandidate = (old, now) => old.unique === now.unique && old.partial === now.partial && listKeyParts(old).some((part) => listKeyParts(now).includes(part));
+  return removed.flatMap((old) => {
+    const [now, ...otherNews] = added.filter((n3) => isCandidate(old, n3));
+    if (!now || otherNews.length > 0) {
+      return [];
+    }
+    const [, ...otherOlds] = removed.filter((o5) => isCandidate(o5, now));
+    return otherOlds.length === 0 ? [{ before: old, after: now }] : [];
+  });
 };
 var diffOthers = (before, after, names) => {
   const toKey = (o5) => names.toKey(`${o5.kind}|${o5.table ?? ""}|${o5.name}`);
@@ -38486,20 +38375,32 @@ var listTableRisks = (td, names) => {
   if (!before || !after) {
     return renamed;
   }
+  const { changed } = td.indexes;
+  const describeChange = (c4) => `Changes ${describeIndex(c4.before)} on ${td.name} to ${describeIndexKeys(c4.after)}`;
   return [
     ...renamed,
     ...listPrimaryKeyRisks(td, before, after, names),
     ...listColumnRisks(td),
-    ...td.indexes.added.filter((idx) => idx.unique).map((idx) => ({
+    ...td.indexes.added.filter((idx) => idx.unique && !changed.some((c4) => c4.after === idx)).map((idx) => ({
       kind: RISK_KIND.UNIQUE_ADDED,
       table: td.name,
-      text: `Adds a unique constraint on ${td.name} (${idx.keys})${idx.where ? ` WHERE ${idx.where}` : ""}`
+      text: `Adds a unique constraint on ${td.name} ${describeIndexKeys(idx)}`
+    })),
+    ...changed.filter((c4) => c4.after.unique).map((c4) => ({
+      kind: RISK_KIND.UNIQUE_CHANGED,
+      table: td.name,
+      text: describeChange(c4)
     })),
     ...listForeignKeyRisks(td, before, after, names),
-    ...td.indexes.removed.map((idx) => ({
+    ...td.indexes.removed.filter((idx) => !changed.some((c4) => c4.before === idx)).map((idx) => ({
       kind: RISK_KIND.INDEX_REMOVED,
       table: td.name,
       text: `Drops ${describeIndex(idx)} on ${td.name}`
+    })),
+    ...changed.filter((c4) => !c4.after.unique).map((c4) => ({
+      kind: RISK_KIND.INDEX_CHANGED,
+      table: td.name,
+      text: describeChange(c4)
     }))
   ];
 };
@@ -38531,13 +38432,6 @@ var listColumnRisks = (td) => [...td.columns.values()].flatMap((cd) => {
   if (!after) {
     return [];
   }
-  const renamed = cd.changed.name && before?.renamedFrom ? [
-    {
-      kind: RISK_KIND.COLUMN_RENAMED,
-      table: td.name,
-      text: `Renames column ${td.name}.${before.renamedFrom} to ${after.name}`
-    }
-  ] : [];
   const notNull = describeNotNullRisks(td.name, cd, after).map(
     (text) => ({
       kind: RISK_KIND.NOT_NULL,
@@ -38552,7 +38446,7 @@ var listColumnRisks = (td) => [...td.columns.values()].flatMap((cd) => {
       text: `Changes the type of ${td.name}.${after.name}: ${before.type || EMPTY_MARK} \u2192 ${after.type || EMPTY_MARK}`
     }
   ] : [];
-  return [...renamed, ...notNull, ...typeChanged];
+  return [...notNull, ...typeChanged];
 });
 var describeNotNullRisks = (tableName, cd, col) => {
   const name2 = `${tableName}.${col.name}`;

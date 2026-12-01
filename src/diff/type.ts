@@ -54,6 +54,12 @@ export type RelationChange = {
   what: string[]
 }
 
+/** A removed index and the added one that took its place, with the same kind. */
+export type IndexChange = {
+  before: Index
+  after: Index
+}
+
 export type TableDiff = {
   name: string
   status: Status
@@ -67,10 +73,17 @@ export type TableDiff = {
     removed: ForeignKey[]
     added: ForeignKey[]
     changed: RelationChange[]
+    /** A foreign key that left its parent for one that leads back to it (drawn as the new line only). */
+    moved: ForeignKeyPair[]
   }
+  /**
+   * `removed` and `added` hold every index missing on the other side, the ones
+   * paired in `changed` included, so the diagram still marks both.
+   */
   indexes: {
     removed: Index[]
     added: Index[]
+    changed: IndexChange[]
   }
   renamedFrom?: string
   notes: string[]
@@ -95,7 +108,7 @@ export type Risk = {
   text: string
 }
 
-/** A foreign key of the base paired with the one of the head that is the same constraint. */
+/** A foreign key of the base paired with the one of the head that is the same constraint, or that it moved to. */
 export type ForeignKeyPair = {
   before: ForeignKey
   after: ForeignKey

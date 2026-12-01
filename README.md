@@ -48,15 +48,27 @@ The diagram uses crow's foot notation and has no legend.
   expression indexes are also listed under the columns with their definition.
   When a table has several keys of a kind, or a composite one, they are numbered
   (`FK1`, `FK2`) so the columns that belong together share a number.
-- `?` after a type means the column allows NULL. Defaults are shown after the type.
+- `?` after a type means the column allows NULL. Defaults are shown after the type only on added, removed and changed columns, cut to 20 characters with `...` (the notes keep the full text of a changed default).
 - Referential actions other than `NO ACTION` are listed under the columns
   (`FK1 → members ON DELETE CASCADE`).
 - **Red**: removed tables, columns and indexes. **Green**: added ones. A removed
   or added table has its header in the same color.
 - **Yellow**: columns whose type, NULL, default or keys (PK, FK, UQ) changed.
   The row shows each change as `old → new`, e.g. `INTEGER → TEXT` or `— → FK`.
+  A foreign key is compared by its columns and the table it points at, so a
+  column whose foreign key now points at another table is yellow even when its
+  marker stays the same (`FK2`).
 - A relationship that now points at **another table** is drawn twice: the old
   line dashed red and the new line green.
+- A foreign key that **moved** to a parent that leads back to the old one is
+  **one yellow line** to the new parent, with the old parent named under the
+  columns: `~ FK1 → stores: moved from organizations`. It moved when it is the
+  only foreign key the table lost and the only one it gained, the new key holds
+  all the old key's columns, every column the new key adds is NOT NULL, the new
+  parent's own foreign key takes the old columns on to the old parent (so every
+  row still reaches the old parent), and both the new key and that key of the
+  new parent keep the old key's ON DELETE and ON UPDATE. Otherwise it is drawn
+  twice, red and green.
 - A relationship that still connects **the same two tables** but changed in any
   way (its columns, the referenced columns, ON DELETE / ON UPDATE, or the
   cardinality at either end) is **one yellow line**. Column type changes do not
@@ -65,11 +77,13 @@ The diagram uses crow's foot notation and has no legend.
   written under the columns of the referencing table, in the line's color:
   `- FK2 → publishers`, `+ FK2 → imprints`,
   `~ FK1 → authors: authors(id) → authors(code)`,
+  `~ FK1 → stores: moved from organizations`,
   `~ FK3 → publishers: to publishers 0..1 → 1` (multiplicities `1`, `0..1`,
   `0..*`), `~ FK2 → members: ON DELETE NO ACTION → CASCADE`.
 - Everything that did not change is drawn in muted gray.
-- Tables with many columns show only changed and key columns, with a count of
-  the rest (`+12 unchanged columns`), unless `collapse-columns: false`.
+- Tables without changes show only their key columns, and changed tables with
+  many columns show only changed and key columns. The rest is a count
+  (`+12 unchanged columns`), unless `collapse-columns: false`.
 
 ## Usage
 
@@ -128,7 +142,7 @@ shown.
 | `scope` | `related` | `related`: changed tables and the tables directly linked to them by foreign keys. `all`: every table. |
 | `max-tables` | `40` | Leave the diagram out when it would have more tables. The comment keeps the lists. |
 | `retention-days` | `7` | Days to keep the PNG. The first run after that removes it. |
-| `collapse-columns` | `true` | Show only changed and key columns of tables with more than 8 columns. |
+| `collapse-columns` | `true` | Show only key columns of tables without changes, and only changed and key columns of changed tables with more than 8 columns. |
 | `id` | `default` | Set a different value for each step when the action runs more than once in a pull request (for example, for two databases). Each `id` gets its own comment and image. |
 | `github-token` | `${{ github.token }}` | Token used to write the comment and to store the image. |
 
@@ -272,9 +286,16 @@ put into the diagram or the comment.
   NULL in SQLite and are shown with `?`.
 - A foreign key is the same constraint on both sides when it has the same name
   (PostgreSQL) or, unnamed (SQLite), the same columns, and points at the same
-  table; then a change is one yellow line. Otherwise it is a constraint removed
-  and one added. Indexes are compared by what they do (method, keys, order,
-  collation, INCLUDE, WHERE), not by name.
+  table; then a change is one yellow line. Of the rest, a foreign key that is
+  the only one on each side pointing at its table is also one yellow line, so a
+  key that gained or lost columns stays one line even when the name changed
+  with them. Then the only key lost and the only key gained are one yellow
+  line (moved) when the new key holds the old key's columns, the columns it
+  adds are NOT NULL, the new parent's own foreign key takes the old columns on
+  to the old parent, and the new key and that key both keep the old key's ON
+  DELETE and ON UPDATE. Otherwise it is a constraint removed and one added. Indexes are
+  compared by what they do (method, keys, order, collation, INCLUDE, WHERE),
+  not by name.
 - PostgreSQL: migrations run in PGlite (PostgreSQL compiled to WebAssembly) with
   no extensions loaded, so `CREATE EXTENSION` fails. Tables in the `public`
   schema are shown without the schema name; others as `schema.table`.

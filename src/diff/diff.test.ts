@@ -41,10 +41,29 @@ const BASE = `
 const listRelations = (list: ForeignKey[]) =>
   list.map((fk) => `${fk.columns.join(',')}->${fk.refTable}`)
 
+const TO_ORGANIZATIONS = 'FOREIGN KEY (organization_id) REFERENCES organizations (id)'
+
+const TO_STORES = 'FOREIGN KEY (organization_id, store_id) REFERENCES stores (organization_id, id)'
+
+const CASCADING_STORES =
+  'organization_id TEXT NOT NULL REFERENCES organizations (id) ON DELETE CASCADE'
+
+const sqlForMove = (
+  optionsKeys: string,
+  storesOrganization = 'organization_id TEXT NOT NULL REFERENCES organizations (id)',
+) => `
+  CREATE TABLE organizations (id TEXT PRIMARY KEY);
+  CREATE TABLE users (id TEXT PRIMARY KEY);
+  CREATE TABLE stores (id TEXT PRIMARY KEY, ${storesOrganization}, UNIQUE (organization_id, id));
+  CREATE TABLE options (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, store_id TEXT NOT NULL,
+    created_by TEXT, ${optionsKeys});`
+
 const listChanges = (diff: SchemaDiff, table: string) =>
   getTableDiff(diff, table).relations.changed.map(
     (c) => `${c.after.columns.join(',')}->${c.after.refTable}: ${c.what.join('; ')}`,
   )
+
+const listIndexNotes = (td: TableDiff) => td.notes.filter((n) => n.includes('index'))
 
 describe('diffSchemas', () => {
   it('finds no changes in identical schemas', async () => {
@@ -117,9 +136,105 @@ describe('diffSchemas', () => {
 
     expect(listRelations(books.relations.removed)).toEqual(['imprint_id->publishers'])
     expect(listRelations(books.relations.added)).toEqual(['imprint_id->imprints'])
-    expect(books.columns.size).toBe(0)
     expect(books.relations.changed).toEqual([])
     expect(books.notes).toContain('foreign key (imprint_id): now references imprints')
+    // The column is a foreign key on both sides, but to another table.
+    expect([...books.columns.keys()]).toEqual(['imprint_id'])
+    expect(summarizeColumn(books, 'imprint_id')).toEqual({
+      status: STATUS.CHANGED,
+      changed: { keys: true },
+    })
+    expect(books.notes).toContain(
+      'column imprint_id: keys FK(imprint_id)→publishers → FK(imprint_id)→imprints',
+    )
+  })
+
+  it('does not mark a column whose foreign key only got another number', async () => {
+    const sql = (columns: string) => `
+      CREATE TABLE u (id INTEGER PRIMARY KEY);
+      CREATE TABLE v (id INTEGER PRIMARY KEY);
+      CREATE TABLE c (id INTEGER PRIMARY KEY, ${columns});`
+    const diff = diffSchemas(
+      await loadSqlite(sql('d INT REFERENCES u, e INT REFERENCES u')),
+      await loadSqlite(sql('a INT REFERENCES v, d INT REFERENCES u, e TEXT REFERENCES u')),
+    )
+    const c = getTableDiff(diff, 'c')
+
+    // The added FK1 on a moves d from FK1 to FK2 and e from FK2 to FK3.
+    expect(c.columns.has('d')).toBe(false)
+    expect(summarizeColumn(c, 'e')).toEqual({ status: STATUS.CHANGED, changed: { type: true } })
+    expect(c.notes).toEqual([
+      'column e: type INT → TEXT',
+      'column a added',
+      'foreign key (a) → v added',
+    ])
+  })
+
+  it('moves a foreign key to a parent whose own key leads back to the old parent', async () => {
+    const diff = diffSchemas(
+      await loadSqlite(sqlForMove(TO_ORGANIZATIONS)),
+      await loadSqlite(sqlForMove(TO_STORES)),
+    )
+    const options = getTableDiff(diff, 'options')
+
+    expect(options.relations.removed).toEqual([])
+    expect(options.relations.added).toEqual([])
+    expect(
+      options.relations.moved.map((m) => listRelations([m.before, m.after]).join(' => ')),
+    ).toEqual(['organization_id->organizations => organization_id,store_id->stores'])
+    expect(options.notes).toContain(
+      'foreign key (organization_id) → organizations moved to (organization_id, store_id) → stores',
+    )
+
+    // ON DELETE CASCADE kept by the new key and by the new parent's key.
+    const cascading = getTableDiff(
+      diffSchemas(
+        await loadSqlite(sqlForMove(`${TO_ORGANIZATIONS} ON DELETE CASCADE`, CASCADING_STORES)),
+        await loadSqlite(sqlForMove(`${TO_STORES} ON DELETE CASCADE`, CASCADING_STORES)),
+      ),
+      'options',
+    )
+    expect(cascading.relations.moved).toHaveLength(1)
+  })
+
+  it('keeps the removed line when the new key does not carry the old one to its parent', async () => {
+    const plainStores = 'organization_id TEXT NOT NULL'
+    const cases = [
+      // The new parent does not reference the old one.
+      [sqlForMove(TO_ORGANIZATIONS, plainStores), sqlForMove(TO_STORES, plainStores)],
+      // The new key leaves out the old key's column.
+      [sqlForMove(TO_ORGANIZATIONS), sqlForMove('FOREIGN KEY (store_id) REFERENCES stores (id)')],
+      // The added column allows NULL, and a NULL skips the new key's check.
+      [
+        sqlForMove(TO_ORGANIZATIONS),
+        sqlForMove(TO_STORES).replace('store_id TEXT NOT NULL', 'store_id TEXT'),
+      ],
+      // The new key does not keep the old key's ON DELETE CASCADE.
+      [
+        sqlForMove(`${TO_ORGANIZATIONS} ON DELETE CASCADE`, CASCADING_STORES),
+        sqlForMove(TO_STORES, CASCADING_STORES),
+      ],
+      // The new parent's key to the old parent does not keep it.
+      [
+        sqlForMove(`${TO_ORGANIZATIONS} ON DELETE CASCADE`),
+        sqlForMove(`${TO_STORES} ON DELETE CASCADE`),
+      ],
+      // Another key is removed too, so which one moved is a guess.
+      [
+        sqlForMove(`${TO_ORGANIZATIONS}, FOREIGN KEY (created_by) REFERENCES users (id)`),
+        sqlForMove(TO_STORES),
+      ],
+    ] as const
+    const results = await Promise.all(
+      cases.map(async ([before, after]) =>
+        getTableDiff(diffSchemas(await loadSqlite(before), await loadSqlite(after)), 'options'),
+      ),
+    )
+
+    for (const options of results) {
+      expect(options.relations.moved).toEqual([])
+      expect(listRelations(options.relations.removed)).toContain('organization_id->organizations')
+    }
   })
 
   it('treats a cardinality change between the same tables as one changed relationship', async () => {
@@ -160,22 +275,58 @@ describe('diffSchemas', () => {
     expect(getTableDiff(diff, 'b').columns.size).toBe(0)
   })
 
-  it('treats an unnamed foreign key on other columns as another constraint (SQLite)', async () => {
+  it('treats the only foreign key to a table on each side as one, when its columns changed (SQLite)', async () => {
     const before = await loadSqlite(`
       CREATE TABLE copies (branch INT, no INT, PRIMARY KEY (branch, no));
       CREATE TABLE loans (id INTEGER PRIMARY KEY, branch INT NOT NULL REFERENCES copies (branch), no INT NOT NULL);`)
     const after = await loadSqlite(`
       CREATE TABLE copies (branch INT, no INT, PRIMARY KEY (branch, no));
       CREATE TABLE loans (id INTEGER PRIMARY KEY, branch INT NOT NULL, no INT NOT NULL, FOREIGN KEY (branch, no) REFERENCES copies (branch, no));`)
-    const loans = getTableDiff(diffSchemas(before, after), 'loans')
+    const diff = diffSchemas(before, after)
+    const loans = getTableDiff(diff, 'loans')
 
-    expect(listRelations(loans.relations.removed)).toEqual(['branch->copies'])
-    expect(listRelations(loans.relations.added)).toEqual(['branch,no->copies'])
-    expect(loans.relations.changed).toEqual([])
-    expect(summarizeColumn(loans, 'no')).toEqual({
-      status: STATUS.CHANGED,
-      changed: { keys: true },
-    })
+    expect(loans.relations.removed).toEqual([])
+    expect(loans.relations.added).toEqual([])
+    expect(listChanges(diff, 'loans')).toEqual(['branch,no->copies: (branch) → (branch, no)'])
+    expect(loans.notes).toEqual([
+      'column branch: keys FK(branch)→copies → FK(branch,no)→copies',
+      'column no: keys — → FK(branch,no)→copies',
+      'foreign key (branch, no) → copies: (branch) → (branch, no)',
+    ])
+  })
+
+  it('keeps foreign keys whose columns changed apart when two point at the same table', async () => {
+    const sql = (fks: string) => `
+      CREATE TABLE u (store INT, id INT, PRIMARY KEY (store, id));
+      CREATE TABLE p (id INTEGER PRIMARY KEY, store INT, created_by INT, updated_by INT, ${fks});`
+    const one = (column: string) => `FOREIGN KEY (${column}) REFERENCES u (id)`
+    const two = (column: string) => `FOREIGN KEY (store, ${column}) REFERENCES u (store, id)`
+    const twoRemoved = getTableDiff(
+      diffSchemas(
+        await loadSqlite(sql(`${one('created_by')}, ${one('updated_by')}`)),
+        await loadSqlite(sql(two('created_by'))),
+      ),
+      'p',
+    )
+    const twoAdded = getTableDiff(
+      diffSchemas(
+        await loadSqlite(sql(one('created_by'))),
+        await loadSqlite(sql(`${two('created_by')}, ${two('updated_by')}`)),
+      ),
+      'p',
+    )
+
+    expect(twoRemoved.relations.changed).toEqual([])
+    expect(listRelations(twoRemoved.relations.removed)).toEqual(['created_by->u', 'updated_by->u'])
+    expect(listRelations(twoRemoved.relations.added)).toEqual(['store,created_by->u'])
+    expect(twoRemoved.notes).toContain('foreign key (created_by) → u removed')
+    expect(twoAdded.relations.changed).toEqual([])
+    expect(listRelations(twoAdded.relations.removed)).toEqual(['created_by->u'])
+    expect(listRelations(twoAdded.relations.added)).toEqual([
+      'store,created_by->u',
+      'store,updated_by->u',
+    ])
+    expect(twoAdded.notes).toContain('foreign key (store, created_by) → u added')
   })
 
   it('keeps the identity of a named constraint by its name (PostgreSQL)', async () => {
@@ -191,14 +342,61 @@ describe('diffSchemas', () => {
     )
     expect(listChanges(same, 'loans')).toEqual(['branch,no->copies: ON DELETE NO ACTION → CASCADE'])
 
-    const renamed = getTableDiff(
-      diffSchemas(before, await loadPostgres(loans('loans_copy_fk', 'ON DELETE CASCADE'))),
-      'loans',
+    // Another name is still the only constraint to copies, so the label tells the name.
+    const renamed = diffSchemas(
+      before,
+      await loadPostgres(loans('loans_copy_fk', 'ON DELETE CASCADE')),
     )
-    // Another name is another constraint.
-    expect(renamed.relations.changed).toEqual([])
-    expect(listRelations(renamed.relations.removed)).toEqual(['branch,no->copies'])
-    expect(listRelations(renamed.relations.added)).toEqual(['branch,no->copies'])
+    expect(listChanges(renamed, 'loans')).toEqual([
+      'branch,no->copies: name loans_copy_fkey → loans_copy_fk; ON DELETE NO ACTION → CASCADE',
+    ])
+  })
+
+  it('treats a named constraint whose columns and name changed as one, when it is the only one to its table (PostgreSQL)', async () => {
+    const sql = (fk: string) => `
+      CREATE TABLE options (store_id int, id int, PRIMARY KEY (id), UNIQUE (store_id, id));
+      CREATE TABLE product_options (id int PRIMARY KEY, store_id int NOT NULL, option_id int NOT NULL, ${fk});`
+    const diff = diffSchemas(
+      await loadPostgres(
+        sql(
+          'CONSTRAINT product_options_option_id_fk FOREIGN KEY (option_id) REFERENCES options (id)',
+        ),
+      ),
+      await loadPostgres(
+        sql(
+          'CONSTRAINT product_options_store_id_option_id_fk FOREIGN KEY (store_id, option_id) REFERENCES options (store_id, id)',
+        ),
+      ),
+    )
+    const productOptions = getTableDiff(diff, 'product_options')
+
+    expect(productOptions.relations.removed).toEqual([])
+    expect(productOptions.relations.added).toEqual([])
+    // The new name only spells the new columns, so the label leaves it out.
+    expect(listChanges(diff, 'product_options')).toEqual([
+      'store_id,option_id->options: (option_id) → (store_id, option_id)',
+    ])
+  })
+
+  it('keeps two named constraints to the same table apart when both changed their columns (PostgreSQL)', async () => {
+    const sql = (fks: string) => `
+      CREATE TABLE u (store int, id int PRIMARY KEY, UNIQUE (store, id));
+      CREATE TABLE p (id int PRIMARY KEY, store int, created_by int, updated_by int, ${fks});`
+    const one = (column: string) =>
+      `CONSTRAINT p_${column}_fk FOREIGN KEY (${column}) REFERENCES u (id)`
+    const two = (column: string) =>
+      `CONSTRAINT p_store_${column}_fk FOREIGN KEY (store, ${column}) REFERENCES u (store, id)`
+    const p = getTableDiff(
+      diffSchemas(
+        await loadPostgres(sql(`${one('created_by')}, ${one('updated_by')}`)),
+        await loadPostgres(sql(`${two('created_by')}, ${two('updated_by')}`)),
+      ),
+      'p',
+    )
+
+    expect(p.relations.changed).toEqual([])
+    expect(listRelations(p.relations.removed)).toEqual(['created_by->u', 'updated_by->u'])
+    expect(listRelations(p.relations.added)).toEqual(['store,created_by->u', 'store,updated_by->u'])
   })
 
   it('pairs two foreign keys to the same table by their columns', async () => {
@@ -219,6 +417,7 @@ describe('diffSchemas', () => {
       removed: [],
       added: [],
       changed: [],
+      moved: [],
     })
   })
 
@@ -246,6 +445,89 @@ describe('diffSchemas', () => {
     )
 
     expect(diff.hasChanges).toBe(false)
+  })
+
+  describe('index pairing', () => {
+    const diffIndexNotes = async (beforeSql: string, afterSql: string) =>
+      listIndexNotes(
+        getTableDiff(diffSchemas(await loadSqlite(beforeSql), await loadSqlite(afterSql)), 't'),
+      )
+
+    it('pairs a removed and an added index of the same kind that share a column', async () => {
+      // (store_id, id) shares nothing with the old key, so (store_id, name) is the only candidate.
+      const before = await loadSqlite(
+        'CREATE TABLE t (id INT, organization_id INT, store_id INT, name TEXT, UNIQUE (organization_id, name));',
+      )
+      const after = await loadSqlite(`
+        CREATE TABLE t (id INT, organization_id INT, store_id INT, name TEXT,
+          UNIQUE (store_id, id), UNIQUE (store_id, name));`)
+      const t = getTableDiff(diffSchemas(before, after), 't')
+
+      expect(listIndexNotes(t)).toEqual([
+        'unique index (organization_id, name) → (store_id, name)',
+        'unique index (store_id, id) added',
+      ])
+      expect(t.indexes.changed.map((c) => [c.before.keys, c.after.keys])).toEqual([
+        ['organization_id, name', 'store_id, name'],
+      ])
+      // The diagram still marks the old key removed and the new one added.
+      expect(t.indexes.removed).toHaveLength(1)
+      expect(t.indexes.added).toHaveLength(2)
+    })
+
+    it('pairs indexes whose shared key part is an expression', async () => {
+      const notes = await diffIndexNotes(
+        'CREATE TABLE t (a INT, b INT, c TEXT); CREATE UNIQUE INDEX t_x ON t (a, lower(c));',
+        'CREATE TABLE t (a INT, b INT, c TEXT); CREATE UNIQUE INDEX t_y ON t (b, lower( c ));',
+      )
+
+      expect(notes).toEqual(['unique index (a, lower(c)) → (b, lower( c ))'])
+    })
+
+    it('keeps the lines when either side has two candidates', async () => {
+      expect(
+        await diffIndexNotes(
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ab ON t (a, b);',
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ac ON t (a, c); CREATE INDEX t_bc ON t (b, c);',
+        ),
+      ).toEqual(['index (a, b) removed', 'index (a, c) added', 'index (b, c) added'])
+      expect(
+        await diffIndexNotes(
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ac ON t (a, c); CREATE INDEX t_bc ON t (b, c);',
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ab ON t (a, b);',
+        ),
+      ).toEqual(['index (a, c) removed', 'index (b, c) removed', 'index (a, b) added'])
+    })
+
+    it('does not pair indexes of another kind or without a common column', async () => {
+      expect(
+        await diffIndexNotes(
+          'CREATE TABLE t (a INT, b INT, c INT, UNIQUE (a, b));',
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ac ON t (a, c);',
+        ),
+      ).toEqual(['unique index (a, b) removed', 'index (a, c) added'])
+      expect(
+        await diffIndexNotes(
+          'CREATE TABLE t (a INT, b INT); CREATE UNIQUE INDEX t_a ON t (a);',
+          'CREATE TABLE t (a INT, b INT); CREATE UNIQUE INDEX t_a ON t (a, b) WHERE b > 0;',
+        ),
+      ).toEqual(['unique index (a) removed', 'partial unique index (a, b) WHERE b > 0 added'])
+      expect(
+        await diffIndexNotes(
+          'CREATE TABLE t (a INT, b INT); CREATE INDEX t_a ON t (a);',
+          'CREATE TABLE t (a INT, b INT); CREATE INDEX t_b ON t (b);',
+        ),
+      ).toEqual(['index (a) removed', 'index (b) added'])
+    })
+
+    it('pairs PostgreSQL indexes by their key columns', async () => {
+      const diff = diffSchemas(
+        await loadPostgres('CREATE TABLE t (a int, b int, c int, UNIQUE (a, b));'),
+        await loadPostgres('CREATE TABLE t (a int, b int, c int, UNIQUE (c, b));'),
+      )
+
+      expect(listIndexNotes(getTableDiff(diff, 't'))).toEqual(['unique index (a, b) → (c, b)'])
+    })
   })
 
   it('diffs views, triggers and checks separately', async () => {

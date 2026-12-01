@@ -98,6 +98,13 @@ const findRow = (text: string, table: string, column: string) => {
   return found
 }
 
+/** The text of a row's key marker cell, the second cell. */
+const findKeyCell = (row: string) =>
+  (row.split('<TD')[2] ?? '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/^[^>]*>/, '')
+    .trim()
+
 const findNodeId = (text: string, table: string) =>
   findNodeLine(text, table).trim().split(' ')[0] ?? ''
 
@@ -146,6 +153,42 @@ describe('buildDot', () => {
     expect(findRow(dot, 'books', 'id')).toContain('>PK<')
   })
 
+  it('shows only the new marker when a foreign key got another number', async () => {
+    const sql = (columns: string) => `
+      CREATE TABLE u (id INTEGER PRIMARY KEY);
+      CREATE TABLE v (id INTEGER PRIMARY KEY);
+      CREATE TABLE c (id INTEGER PRIMARY KEY, ${columns});`
+    const old = await loadSqlite(sql('d INT REFERENCES u, e INT REFERENCES u'))
+    const next = await loadSqlite(
+      sql('a INT REFERENCES v, d INT REFERENCES u, e TEXT REFERENCES u'),
+    )
+    const shifted = buildDot({
+      before: old,
+      after: next,
+      diff: diffSchemas(old, next),
+      selected: new Set(['c']),
+      title: 'T',
+      collapse: true,
+    })
+    const d = findRow(shifted, 'c', 'd')
+    const e = findRow(shifted, 'c', 'e')
+
+    // The added FK1 on a moves d from FK1 to FK2 and e from FK2 to FK3.
+    expect([findKeyCell(d), findKeyCell(e)]).toEqual(['FK2', 'FK3'])
+    expect(d).not.toContain('BGCOLOR')
+    // e is yellow for its type, and its marker does not read as a key change.
+    expect(e).toContain(COLORS.changed.fill)
+    expect(e).toContain('INT? → TEXT?')
+  })
+
+  it('colours a column whose foreign key points at another table', () => {
+    const pubId = findRow(dot, 'books', 'pub_id')
+
+    expect(pubId).toContain(COLORS.changed.fill)
+    // FK2 on both sides, so the row colour alone shows the change.
+    expect(findKeyCell(pubId)).toBe('FK2')
+  })
+
   it('mutes unchanged tables and rows', () => {
     const title = findRow(dot, 'books', 'title')
 
@@ -168,6 +211,43 @@ describe('buildDot', () => {
     )
     expect(books).toContain('- FK2 → publishers')
     expect(books).toContain('+ FK2 → imprints')
+  })
+
+  it('draws a paired index as one yellow row and keeps the rows of unpaired indexes', async () => {
+    const create = (
+      extra: string,
+    ) => `CREATE TABLE items (id INTEGER PRIMARY KEY, org TEXT, store TEXT, sku TEXT, note TEXT);
+      ${extra}`
+    const prev = await loadSqlite(
+      create('CREATE INDEX items_org ON items (org); CREATE INDEX items_note ON items (note);'),
+    )
+    const next = await loadSqlite(
+      create(
+        'CREATE INDEX items_org ON items (org, store); CREATE INDEX items_sku ON items (sku);',
+      ),
+    )
+    const items = listRows(
+      buildDot({
+        before: prev,
+        after: next,
+        diff: diffSchemas(prev, next),
+        selected: new Set(['items']),
+        title: 'T',
+        collapse: true,
+      }),
+      'items',
+    ).join('')
+
+    expect(items).toContain('~ IX2 → IX1: (org) → (org, store)')
+    expect(items).toMatch(
+      new RegExp(
+        `BGCOLOR="${COLORS.changed.fill}" ALIGN="LEFT"><FONT COLOR="[^"]+"><FONT POINT-SIZE="9">~ IX2`,
+      ),
+    )
+    expect(items).not.toContain('- IX2 (org)')
+    expect(items).not.toContain('+ IX1 (org, store)')
+    expect(items).toContain('- IX1 (note)')
+    expect(items).toContain('+ IX2 (sku)')
   })
 
   it('shows the text of partial and expression indexes that the column rows cannot show', async () => {
@@ -199,6 +279,32 @@ describe('buildDot', () => {
     expect(draw({ collapse: false })).not.toContain('unchanged column')
   })
 
+  it('collapses a table without changes whatever its size, but not when it hides under 2 columns', async () => {
+    const next = await loadSqlite(`
+      CREATE TABLE small (id INTEGER PRIMARY KEY, a TEXT, b TEXT, c TEXT);
+      CREATE TABLE tiny (id INTEGER PRIMARY KEY, a TEXT);
+      CREATE TABLE touched (id INTEGER PRIMARY KEY, a TEXT, b TEXT, c TEXT);
+    `)
+    const changed = await loadSqlite(`
+      CREATE TABLE small (id INTEGER PRIMARY KEY, a TEXT, b TEXT, c TEXT);
+      CREATE TABLE tiny (id INTEGER PRIMARY KEY, a TEXT);
+      CREATE TABLE touched (id INTEGER PRIMARY KEY, a TEXT, b TEXT, c TEXT, d TEXT);
+    `)
+    const text = buildDot({
+      before: next,
+      after: changed,
+      diff: diffSchemas(next, changed),
+      selected: new Set(['small', 'tiny', 'touched']),
+      title: 'T',
+      collapse: true,
+    })
+
+    expect(listRows(text, 'small').some((row) => row.includes('+3 unchanged columns'))).toBe(true)
+    expect(listRows(text, 'small').some((row) => row.includes('>a<'))).toBe(false)
+    expect(listRows(text, 'tiny').some((row) => row.includes('>a<'))).toBe(true)
+    expect(listRows(text, 'touched').some((row) => row.includes('>a<'))).toBe(true)
+  })
+
   it('draws another target twice (old dashed red, new green) and the same two tables once in yellow', () => {
     const books = findNodeId(dot, 'books')
     const [publishers, imprints, authors] = ['publishers', 'imprints', 'authors'].map((table) =>
@@ -227,6 +333,34 @@ describe('buildDot', () => {
         .filter((line) => !line.includes('color='))
         .every((line) => /^ {2}t\d+ -> t\d+ \[arrowtail=\w+, arrowhead=\w+\];$/.test(line)),
     ).toBe(true)
+  })
+
+  it('draws a moved foreign key as one yellow line to the new parent, naming the old parent below', async () => {
+    const sql = (key: string) => `
+      CREATE TABLE organizations (id TEXT PRIMARY KEY);
+      CREATE TABLE stores (id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL REFERENCES organizations (id), UNIQUE (organization_id, id));
+      CREATE TABLE options (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
+        store_id TEXT NOT NULL, ${key});`
+    const old = await loadSqlite(sql('FOREIGN KEY (organization_id) REFERENCES organizations (id)'))
+    const now = await loadSqlite(
+      sql('FOREIGN KEY (organization_id, store_id) REFERENCES stores (organization_id, id)'),
+    )
+    const text = buildDot({
+      before: old,
+      after: now,
+      diff: diffSchemas(old, now),
+      selected: new Set(['organizations', 'stores', 'options']),
+      title: 'T',
+      collapse: true,
+    })
+    const options = findNodeId(text, 'options')
+    const lines = listEdges(text).filter((line) => line.startsWith(`  ${options} -> `))
+
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain(`${options} -> ${findNodeId(text, 'stores')} `)
+    expect(lines[0]).toContain(`color="${COLORS.changed.line}"`)
+    expect(listRows(text, 'options').join('')).toContain('~ FK1 → stores: moved from organizations')
   })
 
   it('lays out vertically and connects boxes with ortho lines, not rows', () => {
@@ -336,5 +470,56 @@ describe('buildDot', () => {
     expect(row).toContain('>FK<')
     expect(listRows(text, 'books')).toHaveLength(4)
     expect(listEdges(text).filter((line) => line.includes('color='))).toEqual([])
+  })
+
+  describe('defaults', () => {
+    const LONG = "unixepoch('subsec') * 1000"
+    const drawTable = async (beforeSql: string, afterSql: string) => {
+      const base = await loadSqlite(beforeSql)
+      const next = await loadSqlite(afterSql)
+
+      return buildDot({
+        before: base,
+        after: next,
+        diff: diffSchemas(base, next),
+        selected: new Set(['t']),
+        title: 'T',
+        collapse: false,
+      })
+    }
+
+    it('hides the default of an unchanged column and cuts a long one on an added column', async () => {
+      const text = await drawTable(
+        `CREATE TABLE t (id INTEGER PRIMARY KEY, same INT DEFAULT (${LONG}));`,
+        `CREATE TABLE t (id INTEGER PRIMARY KEY, same INT DEFAULT (${LONG}), made INT DEFAULT (${LONG}), short INT DEFAULT 7);`,
+      )
+
+      expect(findRow(text, 't', 'same')).not.toContain('DEFAULT')
+      expect(findRow(text, 't', 'short')).toContain('DEFAULT 7')
+      expect(findRow(text, 't', 'made')).toContain('DEFAULT unixepoch(&#39;subsec...')
+      expect(findRow(text, 't', 'made')).not.toContain('1000')
+    })
+
+    it('cuts both sides of a changed default', async () => {
+      const text = await drawTable(
+        `CREATE TABLE t (id INTEGER PRIMARY KEY, c INT DEFAULT (${LONG}));`,
+        `CREATE TABLE t (id INTEGER PRIMARY KEY, c INT DEFAULT 'a-very-long-literal-value');`,
+      )
+
+      expect(findRow(text, 't', 'c')).toContain(
+        'DEFAULT unixepoch(&#39;subsec... → &#39;a-very-long-lite...',
+      )
+    })
+
+    it('cuts a default by code points, never inside a surrogate pair', async () => {
+      const text = await drawTable(
+        'CREATE TABLE t (id INTEGER PRIMARY KEY);',
+        `CREATE TABLE t (id INTEGER PRIMARY KEY, c TEXT DEFAULT '${'a'.repeat(15)}😀😀😀😀😀');`,
+      )
+      const row = findRow(text, 't', 'c')
+
+      expect(row).toMatch(new RegExp(`&#39;${'a'.repeat(15)}😀\\.\\.\\.`))
+      expect(row).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/)
+    })
   })
 })

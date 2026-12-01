@@ -16,6 +16,7 @@ import {
   FONT,
   HEADER,
   KEY_LABEL,
+  MAX_DEFAULT_LENGTH,
   MAX_TEXT_LENGTH,
   MIN_COLLAPSED,
   MUTED,
@@ -111,7 +112,7 @@ const buildNodes = (
             after,
             diff,
             rows,
-            visible: listVisibleRows(rows, labelsBefore, labelsAfter, collapse, names),
+            visible: listVisibleRows(rows, diff, labelsBefore, labelsAfter, collapse, names),
             labelsBefore,
             labelsAfter,
             id: `t${i}`,
@@ -160,15 +161,20 @@ const mergeColumns = (table: Table, tableDiff: TableDiff | undefined, names: Nam
   ).rows
 }
 
+/**
+ * A table the diff does not list is only context for relations, so it collapses at any
+ * size. A changed table collapses only when it is wide.
+ */
 const listVisibleRows = (
   rows: readonly Row[],
+  tableDiff: TableDiff | undefined,
   labelsBefore: KeyLabels | null,
   labelsAfter: KeyLabels | null,
   collapse: boolean,
   names: NameRules,
 ) => {
   const all = new Set(rows.map((_, i) => i))
-  if (!collapse || rows.length <= COLLAPSE_ABOVE) {
+  if (!collapse || (tableDiff && rows.length <= COLLAPSE_ABOVE)) {
     return all
   }
   const isKey = (labels: readonly string[] | undefined) =>
@@ -204,8 +210,10 @@ const planRemovedEdges = (child: TableNode, table: Table, schema: Schema) =>
 
 const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
   table.foreignKeys.map((fk): EdgePlan => {
-    const change = child.diff?.relations.changed.find((relation) => relation.after === fk)
-    if (change) {
+    const isChanged =
+      child.diff?.relations.changed.some((relation) => relation.after === fk) ||
+      child.diff?.relations.moved.some((move) => move.after === fk)
+    if (isChanged) {
       return {
         child,
         schema,
@@ -214,6 +222,7 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
         status: STATUS.CHANGED,
       }
     }
+
     const isAdded = child.diff?.relations.added.includes(fk)
 
     return {
@@ -228,7 +237,8 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
 /**
  * One line, or null when the table it points at is not drawn. A relationship that
  * changed is a coloured line: dashed red (old) and green (new) when it points at
- * another table, one yellow line when it still connects the same two tables.
+ * another table, one yellow line when it still connects the same two tables or
+ * moved to a parent that leads back to the old one.
  */
 const drawEdge = (
   { child, schema, table, fk, status }: EdgePlan,
@@ -266,10 +276,12 @@ const escapeLabel = (text: string) => {
   return escapeHtml(text).replace(CONTROL_CHARS, ' ') + ' '.repeat(wide)
 }
 
-const truncate = (text: string) =>
-  text.length > MAX_TEXT_LENGTH
-    ? `${text.slice(0, MAX_TEXT_LENGTH - ELLIPSIS.length)}${ELLIPSIS}`
-    : text
+// Cut by code points: slicing UTF-16 units could leave half of a surrogate pair.
+const truncate = (text: string, max = MAX_TEXT_LENGTH) => {
+  const chars = [...text]
+
+  return chars.length > max ? `${chars.slice(0, max - ELLIPSIS.length).join('')}${ELLIPSIS}` : text
+}
 
 const listActions = (fk: ForeignKey) => [
   ...(fk.onDelete === ACTION.NO_ACTION ? [] : [`ON DELETE ${fk.onDelete}`]),
@@ -360,6 +372,12 @@ const drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }: TableNod
     if (change) {
       return [drawFooterRow(`${name}: ${change.what.join('; ')}`, STATUS.CHANGED)]
     }
+
+    const move = diff?.relations.moved.find((relation) => relation.after === fk)
+    if (move) {
+      return [drawFooterRow(`${name}: moved from ${move.before.refTable}`, STATUS.CHANGED)]
+    }
+
     const hasActions = listActions(fk).length > 0
     if (diff?.relations.added.includes(fk)) {
       return tableStatus !== STATUS.ADDED || hasActions
@@ -369,15 +387,34 @@ const drawFooter = ({ before, after, diff, labelsBefore, labelsAfter }: TableNod
 
     return hasActions ? [drawFooterRow([name, ...listActions(fk)].join(' '), undefined)] : []
   })
+  // A paired index is one yellow row instead of a red and a green one.
+  const changedIndexes = diff?.indexes.changed ?? []
   const removedIndexes =
     tableStatus === STATUS.REMOVED
       ? []
-      : (diff?.indexes.removed ?? []).map((index) => {
-          const name = pickLabel(labelsBefore?.indexes, before?.indexes, index)
+      : (diff?.indexes.removed ?? [])
+          .filter((index) => !changedIndexes.some((change) => change.before === index))
+          .map((index) => {
+            const name = pickLabel(labelsBefore?.indexes, before?.indexes, index)
 
-          return drawFooterRow(`${name} ${describeKeys(index)}`, STATUS.REMOVED)
-        })
+            return drawFooterRow(`${name} ${describeKeys(index)}`, STATUS.REMOVED)
+          })
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
+    const change = changedIndexes.find((candidate) => candidate.after === index)
+    if (change) {
+      const names = [
+        pickLabel(labelsBefore?.indexes, before?.indexes, change.before),
+        pickLabel(labelsAfter?.indexes, after?.indexes, index),
+      ].join(' → ')
+
+      return [
+        drawFooterRow(
+          `${names}: ${describeKeys(change.before)} → ${describeKeys(index)}`,
+          STATUS.CHANGED,
+        ),
+      ]
+    }
+
     const text = `${pickLabel(labelsAfter?.indexes, after?.indexes, index)} ${describeKeys(index)}`
     if (diff?.indexes.added.includes(index)) {
       return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(text, STATUS.ADDED)]
@@ -408,7 +445,8 @@ const describeKeys = (index: Index) =>
 
 const describeAttributes = ({ diff, before, after, current }: Row) => {
   if (diff?.status !== STATUS.CHANGED || !before || !after) {
-    return [...describeType(current), ...describeDefault(current)].join(' ')
+    // Reviewers rarely read the default of a column that did not change.
+    return [...describeType(current), ...(diff ? describeDefault(current) : [])].join(' ')
   }
   const { changed } = diff
   const typePart =
@@ -416,7 +454,7 @@ const describeAttributes = ({ diff, before, after, current }: Row) => {
       ? [escapeLabel(`${toTypeText(before) || EMPTY_MARK} → ${toTypeText(after) || EMPTY_MARK}`)]
       : describeType(after)
   const defaultPart = changed.default
-    ? [drawSmall(`DEFAULT ${before.default ?? EMPTY_MARK} → ${after.default ?? EMPTY_MARK}`)]
+    ? [drawSmall(`DEFAULT ${shortenDefault(before.default)} → ${shortenDefault(after.default)}`)]
     : describeDefault(after)
 
   return [...typePart, ...defaultPart].join(' ')
@@ -428,7 +466,11 @@ const describeType = (column: Column) =>
   toTypeText(column) ? [escapeLabel(toTypeText(column))] : []
 
 const describeDefault = (column: Column) =>
-  column.default === null ? [] : [drawSmall(`DEFAULT ${column.default}`)]
+  column.default === null ? [] : [drawSmall(`DEFAULT ${shortenDefault(column.default)}`)]
+
+// The notes under the diagram keep the full text of a changed default.
+const shortenDefault = (value: string | null) =>
+  value === null ? EMPTY_MARK : truncate(value, MAX_DEFAULT_LENGTH)
 
 const drawSmall = (text: string) => `<FONT POINT-SIZE="9">${escapeLabel(truncate(text))}</FONT>`
 

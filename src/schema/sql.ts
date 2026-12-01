@@ -68,6 +68,14 @@ export const quoteIdentifier = (name: string, plain: RegExp) =>
     ? name
     : `${SQL_CHAR.DOUBLE_QUOTE}${name.replaceAll(SQL_CHAR.DOUBLE_QUOTE, '""')}${SQL_CHAR.DOUBLE_QUOTE}`
 
+/** The items of a comma-separated list, split only at the commas outside parentheses and quotes. */
+export const splitList = (sql: string) => {
+  const commas = [...scanListCommas(sql)]
+  const starts = [0, ...commas.map((comma) => comma + 1)]
+
+  return starts.map((start, i) => sql.slice(start, commas[i] ?? sql.length).trim())
+}
+
 function* scanChecks(sql: string) {
   let i = 0
 
@@ -220,4 +228,26 @@ const skipWhitespace = (sql: string, start: number) => {
   }
 
   return i
+}
+
+function* scanListCommas(sql: string) {
+  let i = 0
+
+  while (i < sql.length) {
+    const ch = sql.charAt(i)
+
+    if (QUOTE_CHARS.has(ch)) {
+      i = skipQuoted(sql, i, ch)
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      i = skipBracketed(sql, i)
+    } else if (ch === SQL_CHAR.OPEN_PAREN) {
+      i = matchParen(sql, i) + 1
+    } else {
+      if (ch === SQL_CHAR.COMMA) {
+        yield i
+      }
+
+      i += 1
+    }
+  }
 }

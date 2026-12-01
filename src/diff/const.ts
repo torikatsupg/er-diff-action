@@ -45,9 +45,11 @@ export const RISK_KIND = {
   TYPE_CHANGED: 'type changed',
   PRIMARY_KEY_CHANGED: 'primary key changed',
   UNIQUE_ADDED: 'unique added',
+  UNIQUE_CHANGED: 'unique changed',
   FOREIGN_KEY_ADDED: 'foreign key added',
   ON_DELETE_CASCADE: 'on delete cascade',
   INDEX_REMOVED: 'index removed',
+  INDEX_CHANGED: 'index changed',
   OTHER_ADDED: 'other added',
   OTHER_REMOVED: 'other removed',
   OTHER_CHANGED: 'other changed',
@@ -64,3 +66,6 @@ export const PARTIAL_MARK = '*'
 
 /** Stands for "nothing" in "old → new" texts. */
 export const EMPTY_MARK = '—'
+
+/** The characters that quote an identifier in SQLite or PostgreSQL. */
+export const IDENTIFIER_QUOTE = /["`[\]]/g
