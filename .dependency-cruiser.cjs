@@ -34,7 +34,8 @@ module.exports = {
     },
     {
       name: 'diagram-does-not-do-io',
-      comment: 'src/diagram builds and renders the picture; it does not comment or talk to GitHub or git.',
+      comment:
+        'src/diagram builds and renders the picture; it does not comment or talk to GitHub or git.',
       severity: 'error',
       from: { path: '^src/diagram/' },
       to: { path: '^src/(comment|git|action)/|^src/(run|index)\\.ts$' },
@@ -48,17 +49,21 @@ module.exports = {
     },
     {
       name: 'git-knows-only-files',
-      comment: 'src/git lists and reads files; it does not parse SQL.',
+      comment:
+        'src/git lists and reads files; it does not parse SQL. It may use the schema types for the files it returns.',
       severity: 'error',
       from: { path: '^src/git/' },
-      to: { path: '^src/(schema|diff|diagram|comment|action)/|^src/(run|index)\\.ts$' },
+      to: {
+        path: '^src/(schema|diff|diagram|comment|action)/|^src/(run|index)\\.ts$',
+        dependencyTypesNot: ['type-only'],
+      },
     },
     {
       name: 'actions-toolkit-only-in-action',
       comment: 'Only src/action and the entry talk to the GitHub Actions toolkit.',
       severity: 'error',
       from: { path: '^src/', pathNot: '^src/(action/|run\\.ts$|index\\.ts$)' },
-      to: { path: 'node_modules/(\\.pnpm/[^/]+/node_modules/)?@actions/' },
+      to: { path: '@actions/' },
     },
     {
       name: 'nothing-imports-the-entry',
@@ -72,6 +77,9 @@ module.exports = {
     doNotFollow: { path: 'node_modules' },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: 'tsconfig.json' },
-    enhancedResolveOptions: { exportsFields: ['exports'], conditionNames: ['import', 'require', 'node', 'default'] },
+    enhancedResolveOptions: {
+      exportsFields: ['exports'],
+      conditionNames: ['import', 'require', 'node', 'default'],
+    },
   },
 }
