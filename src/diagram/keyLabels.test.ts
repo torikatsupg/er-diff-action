@@ -4,6 +4,7 @@ import { loadSchema } from '../schema/load.ts'
 import { createNameRules } from '../schema/name.ts'
 import type { Schema } from '../schema/type.ts'
 import { buildKeyLabels } from './keyLabels.ts'
+import type { KeyLabels } from './type.ts'
 
 const loadSqlite = (...sql: string[]) =>
   loadSchema(
@@ -21,6 +22,9 @@ const getTable = (schema: Schema, name: string) => {
   return table
 }
 
+const listLabels = (labels: KeyLabels) =>
+  Object.fromEntries([...labels.columns].map(([key, marks]) => [key, marks.map((m) => m.label)]))
+
 describe('buildKeyLabels', () => {
   it('does not number single keys', async () => {
     const schema = await loadSqlite(
@@ -28,7 +32,7 @@ describe('buildKeyLabels', () => {
     )
     const labels = buildKeyLabels(getTable(schema, 'c'), sqliteNames)
 
-    expect(Object.fromEntries(labels.columns)).toEqual({
+    expect(listLabels(labels)).toEqual({
       id: ['PK'],
       p_id: ['FK'],
       code: ['UQ'],
@@ -45,7 +49,7 @@ describe('buildKeyLabels', () => {
       CREATE INDEX c_x ON c (x) WHERE x > 0;`)
     const labels = buildKeyLabels(getTable(schema, 'c'), sqliteNames)
 
-    expect(Object.fromEntries(labels.columns)).toEqual({
+    expect(listLabels(labels)).toEqual({
       a: ['FK1', 'UQ1'],
       b: ['FK1'],
       created_by: ['FK2'],
@@ -53,7 +57,7 @@ describe('buildKeyLabels', () => {
       y: ['UQ2'],
     })
     expect(labels.foreignKeys).toEqual(['FK1', 'FK2'])
-    expect(Object.fromEntries(buildKeyLabels(getTable(schema, 'p'), sqliteNames).columns)).toEqual({
+    expect(listLabels(buildKeyLabels(getTable(schema, 'p'), sqliteNames))).toEqual({
       a: ['PK'],
       b: ['PK'],
     })
@@ -66,7 +70,7 @@ describe('buildKeyLabels', () => {
       CREATE UNIQUE INDEX u_lower ON u (lower(email));`)
     const labels = buildKeyLabels(getTable(schema, 'u'), sqliteNames)
 
-    expect(Object.fromEntries(labels.columns)).toEqual({
+    expect(listLabels(labels)).toEqual({
       id: ['PK'],
       email: ['UQ1*'],
       deleted_at: [],
