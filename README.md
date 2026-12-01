@@ -92,8 +92,8 @@ The diagram uses crow's foot notation and has no legend.
   affect lines; they show on the yellow column rows.
 - A red, green or yellow line is labeled with the columns of its foreign key,
   in the line's color: `category_id`, or `(store_id, category_id)` for
-  several; a removed line has its old columns. Graphviz places the label next
-  to the line where it overlaps nothing. Gray lines have no label. What a
+  several; a removed line has its old columns. Lines are curves, and the
+  layout leaves room for each label next to its line. Gray lines have no label. What a
   changed line means is written under the columns of the referencing table, in
   the line's color: `- FK (pub_id) to publishers`, `+ FK (pub_id) to imprints`,
   `~ FK (store_id, category_id) to categories: columns (category_id) → (store_id, category_id)`,

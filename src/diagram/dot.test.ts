@@ -644,12 +644,12 @@ describe('buildDot', () => {
       ),
     )
     expect(findEdges(books, imprints ?? '')[0]).toMatch(
-      new RegExp(`color="${COLORS.added.line}", penwidth=2.2, xlabel=`),
+      new RegExp(`color="${COLORS.added.line}", penwidth=2.2, label=`),
     )
     // ON DELETE changed between the same two tables: one line.
     expect(findEdges(books, authors ?? '')).toHaveLength(1)
     expect(findEdges(books, authors ?? '')[0]).toMatch(
-      new RegExp(`color="${COLORS.changed.line}", penwidth=2.2, xlabel=`),
+      new RegExp(`color="${COLORS.changed.line}", penwidth=2.2, label=`),
     )
     // Unchanged lines carry no names.
     expect(dot).not.toContain('shape=plain, label=<<TABLE BORDER="0"')
@@ -665,7 +665,7 @@ describe('buildDot', () => {
     const findEdge = (table: string) =>
       listEdges(dot).find((line) => line.startsWith(`  ${books} -> ${findNodeId(dot, table)} `))
     const label = (name: string, color: string) =>
-      `xlabel="${name}", fontcolor="${color}", fontsize=9`
+      `label="${name}", fontcolor="${color}", fontsize=9`
 
     expect(findEdge('publishers')).toContain(label('pub_id', COLORS.removed.line))
     expect(findEdge('imprints')).toContain(label('pub_id', COLORS.added.line))
@@ -702,8 +702,8 @@ describe('buildDot', () => {
       return listEdges(text).find((line) => line.startsWith(`  ${findNodeId(text, 'c')} -> `))
     }
 
-    expect(findLine(old, next)).toContain(`xlabel="(b, a)", fontcolor="${COLORS.changed.line}"`)
-    expect(findLine(old, gone)).toContain(`xlabel="(a, b)", fontcolor="${COLORS.removed.line}"`)
+    expect(findLine(old, next)).toContain(`label="(b, a)", fontcolor="${COLORS.changed.line}"`)
+    expect(findLine(old, gone)).toContain(`label="(a, b)", fontcolor="${COLORS.removed.line}"`)
   })
 
   it('draws a moved foreign key as one yellow line to the new parent, naming the old parent below', async () => {
@@ -731,15 +731,15 @@ describe('buildDot', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain(`${options} -> ${findNodeId(text, 'stores')} `)
     expect(lines[0]).toContain(`color="${COLORS.changed.line}"`)
-    expect(lines[0]).toContain(`xlabel="(organization_id, store_id)"`)
+    expect(lines[0]).toContain(`label="(organization_id, store_id)"`)
     expect(listRows(text, 'options').join('')).toContain(
       '~ FK (organization_id, store_id) to stores: moved from organizations',
     )
   })
 
-  it('lays out vertically and connects boxes with ortho lines, not rows', () => {
+  it('lays out vertically and connects boxes with curved lines, not rows', () => {
     expect(dot).toMatch(/rankdir=TB/)
-    expect(dot).toMatch(/splines=ortho/)
+    expect(dot).toMatch(/splines=spline/)
     expect(listEdges(dot).every((line) => /^ {2}t\d+ -> t\d+ \[/.test(line))).toBe(true)
   })
 

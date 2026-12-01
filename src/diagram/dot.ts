@@ -51,7 +51,7 @@ export const buildDot = ({ before, after, diff, selected, title, collapse }: Dot
   const changed = plans.filter((plan) => plan.status !== undefined)
   const lines = [
     'digraph er {',
-    `  graph [rankdir=TB, splines=ortho, outputorder=edgesfirst, forcelabels=true, ` +
+    `  graph [rankdir=TB, splines=spline, outputorder=edgesfirst, ` +
       `nodesep=0.5, ranksep=1.1, pad=0.3, bgcolor="white", fontname="${FONT}", fontsize=16, labelloc=t, labeljust=l, ` +
       `label="${escapeDotString(title)}"];`,
     `  node [shape=plain, fontname="${FONT}", fontsize=11, fontcolor="${MUTED.text}"];`,
@@ -261,15 +261,14 @@ const drawEdge = (
   if (!status) {
     return `  ${child.id} -> ${parent.id} [${tail}, ${head}];`
   }
-  // The columns of the foreign key; a removed line has its old ones. A tail label at the
-  // child's end ran into the labels of neighbouring lines, so Graphviz places an
-  // external label where it overlaps nothing.
+  // The columns of the foreign key; a removed line has its old ones. A label, unlike a
+  // tail or external label, gets room of its own in the layout.
   const [column, ...otherColumns] = fk.columns
   const style = [
     `color="${COLORS[status].line}"`,
     'penwidth=2.2',
     ...(status === STATUS.REMOVED ? ['style=dashed'] : []),
-    `xlabel="${escapeDotString(otherColumns.length > 0 ? `(${fk.columns.join(', ')})` : (column ?? ''))}"`,
+    `label="${escapeDotString(otherColumns.length > 0 ? `(${fk.columns.join(', ')})` : (column ?? ''))}"`,
     `fontcolor="${COLORS[status].line}"`,
     'fontsize=9',
   ].join(', ')
