@@ -5,6 +5,7 @@ import {
   FIRST_SEQUENCE,
   OTHER_KIND,
   PAREN_PADDING,
+  PLAIN_NAME,
   QUOTED_IDENTIFIER,
   RENAME_KIND,
   SINGLE_COLUMN_KEY,
@@ -17,7 +18,6 @@ import {
   SQLITE_INDEX_ORIGIN,
   SQLITE_INDEX_WHERE,
   SQLITE_LEADING_FILLER,
-  SQLITE_PLAIN_NAME,
   SQLITE_RENAME_KEYWORD,
   SQLITE_ROWID_TYPE,
   SQLITE_SCHEMA_TYPE,
@@ -223,14 +223,13 @@ const isSameList = (a: readonly string[], b: readonly string[]) =>
  * rewrites quoted when the rename or the old name quoted it, and bare
  * otherwise. So the base gets the name quoted when a rename of the migrations
  * quoted it (isQuoted). A name goes in bare only when it is all identifier
- * characters (SQLITE_PLAIN_NAME), and otherwise quoted with its quotes doubled
+ * characters (PLAIN_NAME), and otherwise quoted with its quotes doubled
  * (quoteName), so no name can end the statement or add another.
  * A rename that SQLite refuses on the base (a view there that no longer
  * resolves, for example) is left out: the column stays a removed and an added one.
  */
 const renameColumn = (db: DatabaseSync, rename: ColumnRename) => {
-  const to =
-    rename.isQuoted || !SQLITE_PLAIN_NAME.test(rename.to) ? quoteName(rename.to) : rename.to
+  const to = rename.isQuoted || !PLAIN_NAME.test(rename.to) ? quoteName(rename.to) : rename.to
 
   try {
     db.prepare(

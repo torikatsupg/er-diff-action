@@ -69,6 +69,80 @@ export const RENAME_KIND = {
   COLUMN: 'column',
 } as const
 
+/** The characters that open a quoted name in each dialect; PostgreSQL reads [ ] as array subscripts. */
+export const NAME_QUOTES = {
+  [DIALECT.SQLITE]: new Set<string>([
+    SQL_CHAR.DOUBLE_QUOTE,
+    SQL_CHAR.BACKTICK,
+    SQL_CHAR.OPEN_BRACKET,
+  ]),
+  [DIALECT.POSTGRES]: new Set<string>([SQL_CHAR.DOUBLE_QUOTE]),
+} as const
+
+/** The character that closes a quoted name, by the one that opens it. */
+export const NAME_CLOSE_QUOTE = new Map<string, string>([
+  [SQL_CHAR.DOUBLE_QUOTE, SQL_CHAR.DOUBLE_QUOTE],
+  [SQL_CHAR.BACKTICK, SQL_CHAR.BACKTICK],
+  [SQL_CHAR.OPEN_BRACKET, SQL_CHAR.CLOSE_BRACKET],
+])
+
+/**
+ * A character that would join an unquoted name to the text next to it, as in
+ * `"a"COLLATE NOCASE`, which SQLite reads as the name a and COLLATE, or
+ * PostgreSQL's `U&"..."`.
+ */
+export const NAME_NEIGHBOR = /[A-Za-z0-9_$&\u0080-\uffff"'`[\]]/
+
+/**
+ * Words that SQL reads as a value or as part of an expression when they stand
+ * bare, so a name spelled like one keeps its quotes: `"user"` is a column,
+ * `user` the current user.
+ */
+export const EXPRESSION_KEYWORDS = new Set([
+  'NULL',
+  'TRUE',
+  'FALSE',
+  'CURRENT_DATE',
+  'CURRENT_TIME',
+  'CURRENT_TIMESTAMP',
+  'LOCALTIME',
+  'LOCALTIMESTAMP',
+  'CURRENT_USER',
+  'CURRENT_ROLE',
+  'CURRENT_CATALOG',
+  'CURRENT_SCHEMA',
+  'SESSION_USER',
+  'USER',
+  'AND',
+  'OR',
+  'NOT',
+  'IS',
+  'ISNULL',
+  'NOTNULL',
+  'IN',
+  'LIKE',
+  'ILIKE',
+  'GLOB',
+  'REGEXP',
+  'MATCH',
+  'SIMILAR',
+  'BETWEEN',
+  'ESCAPE',
+  'EXISTS',
+  'COLLATE',
+  'ASC',
+  'DESC',
+  'NULLS',
+  'CASE',
+  'WHEN',
+  'THEN',
+  'ELSE',
+  'END',
+  'CAST',
+  'DISTINCT',
+  'WHERE',
+])
+
 export const SQL_QUOTED = /('(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])/
 export const PAREN_PADDING = /\s*([(),])\s*/g
 export const QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g
@@ -76,8 +150,8 @@ export const QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]
 /** The words of the statements that write a file: ATTACH and VACUUM INTO. */
 export const SQLITE_FILE_KEYWORD = /ATTACH|VACUUM/i
 export const SQLITE_RENAME_KEYWORD = /RENAME/i
-/** A name of identifier characters only, which SQLite reads as one name without quotes. */
-export const SQLITE_PLAIN_NAME = /^[A-Za-z_\u0080-\uffff][A-Za-z0-9_$\u0080-\uffff]*$/
+/** A name of identifier characters only, which SQLite and PostgreSQL read as one name without quotes. */
+export const PLAIN_NAME = /^[A-Za-z_\u0080-\uffff][A-Za-z0-9_$\u0080-\uffff]*$/
 export const SQLITE_FILE_WRITE = /^(?:ATTACH\b|VACUUM\b[\s\S]*\bINTO\b)/i
 export const SQLITE_LEADING_FILLER = /^(?:\s+|;|--[^\n]*(?:\n|$)|\/\*[\s\S]*?(?:\*\/|$))*/
 

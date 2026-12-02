@@ -1,5 +1,6 @@
 import { deriveRelationEnds } from '../diff/cardinality.ts'
 import { EMPTY_MARK, STATUS } from '../diff/const.ts'
+import { describeIndexKeys, formatIndexParts } from '../diff/diff.ts'
 import type { Status, TableDiff } from '../diff/type.ts'
 import { ACTION } from '../schema/const.ts'
 import { compareNames, createNameRules } from '../schema/name.ts'
@@ -448,14 +449,15 @@ const drawFooter = ({ before, after, diff }: TableNode, names: NameRules) => {
       ? []
       : (diff?.indexes.removed ?? [])
           .filter((index) => !changedIndexes.some((change) => change.before === index))
-          .map((index) => drawFooterRow(listIndexLines(index), STATUS.REMOVED))
+          .map((index) => drawFooterRow(listIndexLines(index, names), STATUS.REMOVED))
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
     const change = changedIndexes.find((candidate) => candidate.after === index)
     // The columns tell the index apart, unless they are what stayed the same.
     if (change) {
+      const { keys } = formatIndexParts(index, names)
       const name =
-        change.before.keys === index.keys
-          ? `${toIndexLabel(index)} (${index.keys})`
+        formatIndexParts(change.before, names).keys === keys
+          ? `${toIndexLabel(index)} (${keys})`
           : toIndexLabel(index)
 
       return [
@@ -466,7 +468,7 @@ const drawFooter = ({ before, after, diff }: TableNode, names: NameRules) => {
       ]
     }
 
-    const lines = listIndexLines(index)
+    const lines = listIndexLines(index, names)
     if (diff?.indexes.added.includes(index)) {
       return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(lines, STATUS.ADDED)]
     }
@@ -503,11 +505,14 @@ const listForeignKeyLines = (fk: ForeignKey) =>
     ...listActions(fk),
   ])
 
-const listIndexLines = (index: Index) =>
-  fitLines(`${toIndexLabel(index)} ${describeKeys(index)}`, [
-    `${toIndexLabel(index)} (${index.keys})`,
-    ...(index.where ? [`WHERE ${index.where}`] : []),
+const listIndexLines = (index: Index, names: NameRules) => {
+  const { keys, where } = formatIndexParts(index, names)
+
+  return fitLines(`${toIndexLabel(index)} ${describeIndexKeys(index, names)}`, [
+    `${toIndexLabel(index)} (${keys})`,
+    ...(where ? [`WHERE ${where}`] : []),
   ])
+}
 
 // The key cells mark the primary key per column, so the whole key, in its order,
 // is written here when it was added, dropped or moved to other columns. A whole
@@ -578,9 +583,6 @@ const splitAtArrow = (line: string) => {
     ? [line]
     : [line.slice(0, at), `${FOOTER_INDENT}${line.slice(at + 1)}`]
 }
-
-const describeKeys = (index: Index) =>
-  `(${index.keys})${index.where ? ` WHERE ${index.where}` : ''}`
 
 const describeAttributes = ({ diff, before, after, current }: Row) => {
   if (diff?.status !== STATUS.CHANGED || !before || !after) {

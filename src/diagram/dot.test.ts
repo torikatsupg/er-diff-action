@@ -8,6 +8,7 @@ import type { SchemaDiff } from '../diff/type.ts'
 import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
 import type { Schema } from '../schema/type.ts'
+import { identity } from '../utils/function.ts'
 import { BORDER, COLORS, KEY_CHANGE_TEXT, MUTED, TEXT } from './const.ts'
 import { buildDot } from './dot.ts'
 import { createRenderer } from './render.ts'
@@ -529,9 +530,10 @@ describe('buildDot', () => {
          CREATE UNIQUE INDEX t_u ON t (b, ${expression}); CREATE INDEX t_h ON t (${huge}) WHERE a > 0;`,
         't',
       )
-      const quoted = expression.replaceAll('"', '&quot;').replaceAll("'", '&#39;')
+      // The names lose their quotes; the string literal keeps its own.
+      const shown = `coalesce(nullif(admin_name, &#39;&#39;), display_name)`
 
-      expect(text).toContain(`~ UQ<BR/>   columns (a, ${quoted})<BR/>      → (b, ${quoted}) `)
+      expect(text).toContain(`~ UQ<BR/>   columns (a, ${shown})<BR/>      → (b, ${shown}) `)
       // The partial index is listed with its WHERE clause on its own line, its name cut.
       expect(text).toMatch(/IX\* \(xy+\.\.\.<BR\/> {3}WHERE a &gt; 0/)
     })
@@ -572,6 +574,45 @@ describe('buildDot', () => {
     expect(items).not.toContain('+ IX (org, store)')
     expect(items).toContain('- IX (note)')
     expect(items).toContain('+ IX (sku)')
+  })
+
+  it('writes index columns without the quotes the database wrote, drawing the same keys', async () => {
+    const drawQuoted = async (quote: (name: string) => string) => {
+      const create = (keys: string[], extra: string) => `
+        CREATE TABLE items (id INTEGER PRIMARY KEY, org TEXT, store TEXT, "first name" TEXT);
+        CREATE INDEX items_org ON items (${keys.map(quote).join(',')}); ${extra}`
+      const prev = await loadSqlite(create(['org'], ''))
+      const next = await loadSqlite(
+        create(
+          ['org', 'store'],
+          `CREATE UNIQUE INDEX items_name ON items (${quote('store')}, "first name");`,
+        ),
+      )
+      const text = buildDot({
+        before: prev,
+        after: next,
+        diff: diffSchemas(prev, next),
+        selected: new Set(['items']),
+        title: 'T',
+        collapse: false,
+      })
+
+      return {
+        rows: listRows(text, 'items').join(''),
+        keys: ['org', 'store', 'first name'].map((column) =>
+          findKeyCell(findRow(text, 'items', column)),
+        ),
+      }
+    }
+    const quoted = await drawQuoted((name) => `\`${name}\``)
+    const bare = await drawQuoted(identity)
+
+    expect(quoted.rows).toContain('~ IX: columns (org) → (org, store)')
+    // A name with a space keeps its quotes.
+    expect(quoted.rows).toContain('+ UQ (store, &quot;first name&quot;)')
+    expect(quoted.rows).toBe(bare.rows)
+    expect(quoted.keys).toEqual(['IX', '+UQ +IX', '+UQ'])
+    expect(quoted.keys).toEqual(bare.keys)
   })
 
   it('names a paired index by its kind, adding its columns when only its WHERE clause changed', async () => {
