@@ -8,7 +8,7 @@ import type { SchemaDiff } from '../diff/type.ts'
 import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
 import type { Schema } from '../schema/type.ts'
-import { COLORS, KEY_CHANGE_TEXT, MUTED, TEXT } from './const.ts'
+import { BORDER, COLORS, KEY_CHANGE_TEXT, MUTED, TEXT } from './const.ts'
 import { buildDot } from './dot.ts'
 import { createRenderer } from './render.ts'
 
@@ -467,6 +467,22 @@ describe('buildDot', () => {
     )
     expect(books).toContain('- FK (pub_id) to publishers')
     expect(books).toContain('+ FK (pub_id) to imprints')
+  })
+
+  it('sets the footer rows apart with a rule and a heading, and only on tables that have them', () => {
+    const books = listRows(dot, 'books')
+    const rule = books.findIndex((row) =>
+      row.includes(`HEIGHT="2" CELLPADDING="0" BGCOLOR="${BORDER}"`),
+    )
+
+    // Row 7 is pub_id, the last column.
+    expect(rule).toBe(8)
+    expect(books[rule + 1]).toContain('>constraints<')
+    // Only footer rows set BALIGN.
+    expect(books.slice(rule + 2).every((row) => row.includes('BALIGN="LEFT"'))).toBe(true)
+    expect(books.slice(rule + 2).join('')).toContain('- IX (title)')
+    expect(listRows(dot, 'wide').join('')).not.toContain('constraints')
+    expect(listRows(dot, 'wide').join('')).not.toContain('HEIGHT=')
   })
 
   describe('long footer rows', () => {

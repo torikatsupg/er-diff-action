@@ -15,7 +15,10 @@ import {
   DOT_SPECIAL_CHAR,
   ELLIPSIS,
   FONT,
+  FOOTER_HEADING,
+  FOOTER_HEADING_FONT_SIZE,
   FOOTER_INDENT,
+  FOOTER_RULE_WIDTH,
   HEADER,
   KEY_CHANGE_TEXT,
   KEY_LABEL,
@@ -28,6 +31,7 @@ import {
   MUTED,
   NON_ASCII,
   ROW_FONT_SIZE,
+  SMALL_FONT_SIZE,
   SYMBOL,
   TEXT,
 } from './const.ts'
@@ -311,16 +315,23 @@ const drawTable = (node: TableNode, names: NameRules) => {
   const mark = headStatus ? `${COLORS[headStatus].mark} ` : ''
   const title = diff?.renamedFrom ? `${table.name} (renamed from ${diff.renamedFrom})` : table.name
   const hidden = rows.length - visible.size
+  const footer = drawFooter(node, names)
 
   const lines = [
     `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeLabel(mark + title)}</B>`, diff ? TEXT : undefined)}</TD></TR>`,
     ...rows.flatMap((row, i) => (visible.has(i) ? [drawRow(node, row, i, names)] : [])),
     ...(hidden > 0
       ? [
-          `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="9"><I>+${hidden} unchanged column${hidden > 1 ? 's' : ''}</I></FONT></TD></TR>`,
+          `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="${SMALL_FONT_SIZE}"><I>+${hidden} unchanged column${hidden > 1 ? 's' : ''}</I></FONT></TD></TR>`,
         ]
       : []),
-    ...drawFooter(node, names),
+    ...(footer.length > 0
+      ? [
+          `<TR><TD COLSPAN="4" HEIGHT="${FOOTER_RULE_WIDTH}" CELLPADDING="0" BGCOLOR="${border}"></TD></TR>`,
+          `<TR><TD COLSPAN="4" ALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="${FOOTER_HEADING_FONT_SIZE}">${FOOTER_HEADING}</FONT>`, MUTED.text)}</TD></TR>`,
+          ...footer,
+        ]
+      : []),
   ]
 
   return (
@@ -560,7 +571,7 @@ const drawFooterRow = ([first = '', ...rest]: readonly string[], status: Status 
     .map((line) => escapeLabel(truncate(line, MAX_FOOTER_LINE_LENGTH)))
     .join('<BR/>')
 
-  return `<TR><TD COLSPAN="4"${background} ALIGN="LEFT" BALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="9">${text}</FONT>`, status ? TEXT : undefined)}</TD></TR>`
+  return `<TR><TD COLSPAN="4"${background} ALIGN="LEFT" BALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="${SMALL_FONT_SIZE}">${text}</FONT>`, status ? TEXT : undefined)}</TD></TR>`
 }
 
 const splitAtArrow = (line: string) => {
@@ -622,7 +633,8 @@ const describeDefault = (column: Column) =>
 const shortenDefault = (value: string | null) =>
   value === null ? EMPTY_MARK : truncate(value, MAX_DEFAULT_LENGTH)
 
-const drawSmall = (text: string) => `<FONT POINT-SIZE="9">${escapeLabel(truncate(text))}</FONT>`
+const drawSmall = (text: string) =>
+  `<FONT POINT-SIZE="${SMALL_FONT_SIZE}">${escapeLabel(truncate(text))}</FONT>`
 
 /**
  * Wraps content in a FONT element. Graphviz rejects empty elements, so empty
