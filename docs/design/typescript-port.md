@@ -17,13 +17,13 @@ pair_reason: The only behavior visible from outside is the revised list of risky
 Dependencies run in one direction: `index.ts → run.ts → github, git, comment, diagram → diff → schema → utils`. `.dependency-cruiser.cjs` holds the detailed rules.
 
 - `src/schema` runs the migrations on a database and reads the result into a common shape (`src/schema/type.ts`). `createNameRules` in `src/schema/name.ts` says how a dialect compares names. A module that compares names creates the rules from the schema's dialect and passes them to the helpers that need them; nothing keeps the dialect in module state.
-- `src/diff` compares two schemas and finds the changes and the risky changes. A `TableDiff` and a `ColumnDiff` hold both versions of what they compare, so their users do not look the tables and columns up again. It decides whether a column's keys changed (`buildKeySignature`) but knows nothing about how keys or relationships are drawn.
+- `src/diff` compares two schemas and finds the changes and the risky changes. A `TableDiff` and a `ColumnDiff` hold both versions of what they compare, so their users do not look the tables and columns up again. A column changes only with its own definition (type, NULL, default, name); its keys are compared as foreign keys, indexes and the primary key of the table. It knows nothing about how keys or relationships are drawn.
   - `diffRelations` in `src/diff/diff.ts` pairs the foreign keys of a table on both sides, in this order: unchanged; the same constraint changed (same name, or unnamed with the same columns, to the same table); the only one on each side to a table. Anything left is a key removed and one added, unless it is a move.
   - The only key removed and the only key added are a move (`relations.moved`) when all of these hold:
     - the new key holds all the old key's columns, and every column it adds is NOT NULL in the head;
     - the new parent's own foreign key takes the old columns, with the same referenced columns, on to the old parent;
     - both the new key and that key of the new parent have the old key's ON DELETE and ON UPDATE.
-  - A move keeps every row reaching the old parent, with the same delete and update behaviour, so the diagram draws one yellow line to the new parent, labelled "moved from" the old one.
+  - A move keeps every row reaching the old parent, with the same delete and update behaviour, so the diagram draws one amber line to the new parent, labelled "moved from" the old one.
   - `compareMigrations` in `src/diff/compare.ts` is the whole comparison: it applies each side's migrations, matches renamed tables and columns, diffs the schemas and finds the risks. A migration that fails to apply comes back as a `COMPARISON.FAILED` result with its side instead of being thrown. `src/run.ts` and `scripts/renderLocal.ts` both use it.
 - `src/diagram` chooses what the diagram covers, builds the DOT, and renders it to PNG. It owns everything about how the diagram looks, including the crow's foot arrow shapes (`SYMBOL`) and the key markers in the boxes (`KEY_LABEL`, `buildKeyLabels`).
   - `planDiagram` in `src/diagram/diagram.ts` returns the DOT, or why the diagram is left out (no table to draw, more than `max-tables`). `renderDiagram` returns the PNG with its size, or why it is left out (more than `MAX_PIXELS`). Each result carries a `kind` from `DIAGRAM`.
@@ -41,15 +41,17 @@ A failed migration is one branch: it publishes the error comment and then fails 
 
 ## 3. List of risky changes
 
-`findRisks` in `src/diff/risk.ts` returns the list of risky changes. It reports:
+`findRisks` in `src/diff/risk.ts` returns the list of risky changes, one `Risk` per object with its kind (`RISK_KIND`) and the object as the comment names it. The comment writes a nested list: each kind is an item with the count of objects, with its objects as items under it, in the order of `RISK_KIND`, which is the order of severity: data loss (dropped tables and columns), then changes that can fail on existing rows (new NOT NULL columns without a default, columns made NOT NULL, type changes, primary key changes, new foreign keys, new or changed unique keys, new or changed CHECK constraints), then the rest (renames, ON DELETE changed to CASCADE, dropped unique keys, and views, triggers and other objects). The `risky-changes` output is the number of objects, which is the sum of the counts of the kinds. It reports:
 
 - A change that makes an existing column NOT NULL is reported even when it has a default value. A default value does not fill the NULLs in existing rows.
 - A change of the primary key (the set of columns changes) is reported.
 - A renamed table or column is reported, because code that uses the old name breaks. A rename is not a removal, so it is not reported as one.
 - A foreign key whose columns changed is reported as an added foreign key, even when the diagram draws it as one changed line or as a moved one. Existing rows may not satisfy the new columns.
-- A removed index and an added one on the same table are reported as one change ("Changes unique index (a, b) on t to (c, b)") when the pairing is unique: the same kind (unique or not, partial or not), at least one key column or expression in common, and no other such candidate on either side. Otherwise they stay separate lines.
-- A paired unique key is still a risk ("unique changed"), because the new key can fail on existing rows. A paired non-unique index is reported as "index changed", in place of the dropped index.
-- A change to the definition of things the diagram does not draw, such as CHECK constraints, views, and triggers, is reported.
+- A removed unique key and an added one on the same table are reported as one change ("unique changed") when the pairing is unique: the same kind (partial or not), at least one key column or expression in common, and no other such candidate on either side. Otherwise they stay separate.
+- A new unique key whose columns hold every primary key column of the table after the change is not reported: the primary key already makes those rows unique, so it cannot fail. A unique key changed into such a key is reported as a dropped unique key. Only plain columns count, so an expression index is always reported. A dropped unique key is always reported, because a foreign key may reference it.
+- Non-unique indexes are not reported, whether added, dropped or changed: they cannot fail on existing rows.
+- How long a change locks a table is not judged, so creating an index in PostgreSQL without `CONCURRENTLY` is not reported.
+- A new or changed CHECK constraint can fail on existing rows, so it is its own kind. A change to the definition of other things the diagram does not draw, such as views and triggers, is reported in the rest.
 
 ## 4. Out of scope
 

@@ -18,7 +18,7 @@ const listRisks = async (
 ) => {
   const before = await loadFrom(dialect, [beforeSql])
   const after = await loadFrom(dialect, [afterSql])
-  return findRisks(diffSchemas(before, after), dialect).map((r) => `${r.kind}: ${r.text}`)
+  return findRisks(diffSchemas(before, after), dialect).map((r) => `${r.kind}: ${r.object}`)
 }
 
 const BASE = `
@@ -27,13 +27,12 @@ const BASE = `
   CREATE INDEX posts_title ON posts (title);`
 
 describe('findRisks', () => {
-  it('lists drops and removals', async () => {
+  it('lists dropped tables and columns, but not a dropped index', async () => {
     const after = `${BASE.replace(', title TEXT', '').replace('CREATE INDEX posts_title ON posts (title);', '')}DROP TABLE users;`
 
     expect(await listRisks(BASE, after)).toEqual([
-      'column removed: Drops column posts.title',
-      'index removed: Drops index (title) on posts',
-      'table removed: Drops table users',
+      'column removed: posts.title',
+      'table removed: users',
     ])
   })
 
@@ -47,20 +46,18 @@ describe('findRisks', () => {
     ).toEqual([])
     expect(await listRisks(BASE, `${BASE} ALTER TABLE posts ADD COLUMN body TEXT;`)).toEqual([])
     expect(await listRisks(BASE, `${BASE} ALTER TABLE users ADD COLUMN age INT NOT NULL;`)).toEqual(
-      ['not null: Adds NOT NULL column users.age without a default'],
+      ['not null added: users.age'],
     )
   })
 
   it('lists an existing column made NOT NULL, with or without a default', async () => {
     expect(await listRisks(BASE, BASE.replace('email TEXT', 'email TEXT NOT NULL'))).toEqual([
-      'not null: Makes column NOT NULL users.email without a default',
+      'not null set: users.email',
     ])
     // A default does not fill the NULLs the column already holds.
     expect(
       await listRisks(BASE, BASE.replace('email TEXT', "email TEXT NOT NULL DEFAULT ''")),
-    ).toEqual([
-      'not null: Makes column NOT NULL users.email; its default does not fill existing NULLs',
-    ])
+    ).toEqual(['not null set: users.email'])
   })
 
   it('does not list a column made nullable', async () => {
@@ -71,9 +68,9 @@ describe('findRisks', () => {
     const after = `${BASE.replace('name TEXT)', 'name INTEGER, team_id INT REFERENCES users)')}CREATE UNIQUE INDEX users_email ON users (email);`
 
     expect(await listRisks(BASE, after)).toEqual([
-      'type changed: Changes the type of users.name: TEXT → INTEGER',
-      'unique added: Adds a unique constraint on users (email)',
-      'foreign key added: Adds a foreign key users(team_id) → users(id)',
+      'type changed: users.name: TEXT → INTEGER',
+      'unique added: users(email)',
+      'foreign key added: users(team_id) to users',
     ])
   })
 
@@ -84,20 +81,16 @@ describe('findRisks', () => {
           'CREATE TABLE t (org_id INT, store_id INT, name TEXT, UNIQUE (org_id, name));',
           'CREATE TABLE t (org_id INT, store_id INT, name TEXT, UNIQUE (store_id, name));',
         ),
-      ).toEqual(['unique changed: Changes unique index (org_id, name) on t to (store_id, name)'])
+      ).toEqual(['unique changed: t: (org_id, name) → (store_id, name)'])
     })
 
-    it('lists an index whose columns changed once, where the drop was listed', async () => {
+    it('lists a unique key changed to one that holds the primary key as dropped', async () => {
       expect(
         await listRisks(
-          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_ab ON t (a, b); CREATE INDEX t_c ON t (c);',
-          'CREATE TABLE t (a INT, b INT, c INT, UNIQUE (b)); CREATE INDEX t_a ON t (a);',
+          'CREATE TABLE t (id INT PRIMARY KEY, org_id INT, name TEXT, UNIQUE (org_id, name));',
+          'CREATE TABLE t (id INT PRIMARY KEY, org_id INT, name TEXT, UNIQUE (org_id, name, id));',
         ),
-      ).toEqual([
-        'unique added: Adds a unique constraint on t (b)',
-        'index removed: Drops index (c) on t',
-        'index changed: Changes index (a, b) on t to (a)',
-      ])
+      ).toEqual(['unique removed: t(org_id, name)'])
     })
 
     it('keeps the drop and the new unique key when the pairing is ambiguous', async () => {
@@ -106,20 +99,85 @@ describe('findRisks', () => {
           'CREATE TABLE t (a INT, b INT, c INT, UNIQUE (a, b));',
           'CREATE TABLE t (a INT, b INT, c INT, UNIQUE (a, c), UNIQUE (b, c));',
         ),
-      ).toEqual([
-        'unique added: Adds a unique constraint on t (a, c)',
-        'unique added: Adds a unique constraint on t (b, c)',
-        'index removed: Drops unique index (a, b) on t',
+      ).toEqual(['unique added: t(a, c)', 'unique added: t(b, c)', 'unique removed: t(a, b)'])
+    })
+  })
+
+  describe('changes that cannot fail on existing rows', () => {
+    it('leaves out non-unique indexes that are added, dropped or changed', async () => {
+      expect(
+        await listRisks(
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_a ON t (a); CREATE INDEX t_bc ON t (b, c);',
+          'CREATE TABLE t (a INT, b INT, c INT); CREATE INDEX t_b ON t (b); CREATE INDEX t_ac ON t (a, c);',
+        ),
+      ).toEqual([])
+    })
+
+    it.each([DIALECT.SQLITE, DIALECT.POSTGRES])(
+      '%s: leaves out a new unique key on the primary key, alone or with other columns',
+      async (dialect) => {
+        const before = 'CREATE TABLE t (store_id int, id int, name text, PRIMARY KEY (id));'
+
+        expect(
+          await listRisks(
+            before,
+            `${before} CREATE UNIQUE INDEX t_id ON t (id); CREATE UNIQUE INDEX t_store_id ON t (store_id, id);`,
+            dialect,
+          ),
+        ).toEqual([])
+        expect(
+          await listRisks(
+            before,
+            `${before} CREATE UNIQUE INDEX t_store_name ON t (store_id, name);`,
+            dialect,
+          ),
+        ).toEqual(['unique added: t(store_id, name)'])
+      },
+    )
+
+    it('needs every column of a composite primary key', async () => {
+      const before = 'CREATE TABLE t (a INT, b INT, c INT, PRIMARY KEY (a, b));'
+
+      expect(
+        await listRisks(before, `${before} CREATE UNIQUE INDEX t_bac ON t (b, a, c);`),
+      ).toEqual([])
+      expect(await listRisks(before, `${before} CREATE UNIQUE INDEX t_ac ON t (a, c);`)).toEqual([
+        'unique added: t(a, c)',
       ])
+    })
+
+    it('reads the primary key of the table after the change', async () => {
+      expect(
+        await listRisks(
+          'CREATE TABLE t (id INT, a INT, b INT, PRIMARY KEY (id));',
+          'CREATE TABLE t (id INT, a INT, b INT, PRIMARY KEY (id, a), UNIQUE (id, b), UNIQUE (id, a, b));',
+        ),
+      ).toEqual(['primary key changed: t: (id) → (id, a)', 'unique added: t(id, b)'])
+    })
+
+    it('lists a new unique key on a table without a primary key', async () => {
+      expect(
+        await listRisks(
+          'CREATE TABLE t (a INT, b INT);',
+          'CREATE TABLE t (a INT, b INT, UNIQUE (a, b));',
+        ),
+      ).toEqual(['unique added: t(a, b)'])
+    })
+
+    it('lists a dropped unique key even when it holds the primary key, as a foreign key may use it', async () => {
+      expect(
+        await listRisks(
+          'CREATE TABLE t (id INT PRIMARY KEY, s INT, UNIQUE (s, id));',
+          'CREATE TABLE t (id INT PRIMARY KEY, s INT);',
+        ),
+      ).toEqual(['unique removed: t(s, id)'])
     })
   })
 
   it('reports ON DELETE changed to CASCADE once, not as a new foreign key', async () => {
     expect(
       await listRisks(BASE, BASE.replace('REFERENCES users', 'REFERENCES users ON DELETE CASCADE')),
-    ).toEqual([
-      'on delete cascade: Changes ON DELETE of posts(user_id) → users to CASCADE (was NO ACTION)',
-    ])
+    ).toEqual(['on delete cascade: posts(user_id) to users (was NO ACTION)'])
   })
 
   it('lists a foreign key whose columns changed as added, though it is drawn as one line', async () => {
@@ -132,9 +190,7 @@ describe('findRisks', () => {
         sql('FOREIGN KEY (option_id) REFERENCES options (id)'),
         sql('FOREIGN KEY (store_id, option_id) REFERENCES options (store_id, id)'),
       ),
-    ).toEqual([
-      'foreign key added: Adds a foreign key product_options(store_id, option_id) → options(store_id, id)',
-    ])
+    ).toEqual(['foreign key added: product_options(store_id, option_id) to options'])
   })
 
   it('lists views, triggers and checks when added or removed', async () => {
@@ -143,11 +199,7 @@ describe('findRisks', () => {
         `${BASE} CREATE VIEW v AS SELECT 1;`,
         `${BASE} CREATE VIEW w AS SELECT 1; CREATE TRIGGER t AFTER INSERT ON users BEGIN SELECT 1; END;`,
       ),
-    ).toEqual([
-      'other removed: Drops view v',
-      'other added: Adds trigger t',
-      'other added: Adds view w',
-    ])
+    ).toEqual(['other removed: view v', 'other added: trigger t', 'other added: view w'])
   })
 
   it('lists a view or a check whose definition changed', async () => {
@@ -157,23 +209,9 @@ describe('findRisks', () => {
         'CREATE TABLE t (a INT CHECK (a > 10)); CREATE VIEW v AS SELECT 2;',
       ),
     ).toEqual([
-      'other removed: Drops check constraint t: CHECK (a > 0)',
-      'other added: Adds check constraint t: CHECK (a > 10)',
-      'other changed: Changes view v',
-    ])
-  })
-
-  it('keeps tables first and others last, in the order of removed, added and changed', async () => {
-    const risks = await listRisks(
-      'CREATE TABLE t (a INT, b INT); CREATE VIEW v AS SELECT 1; CREATE VIEW x AS SELECT 1;',
-      'CREATE TABLE t (a INT); CREATE VIEW v AS SELECT 2; CREATE VIEW w AS SELECT 1;',
-    )
-
-    expect(risks).toEqual([
-      'column removed: Drops column t.b',
-      'other removed: Drops view x',
-      'other added: Adds view w',
-      'other changed: Changes view v',
+      'other removed: check constraint t: CHECK (a > 0)',
+      'check added: t: CHECK (a > 10)',
+      'other changed: view v',
     ])
   })
 
@@ -184,32 +222,20 @@ describe('findRisks', () => {
           'CREATE TABLE t (a INT, b INT, c INT, PRIMARY KEY (a));',
           'CREATE TABLE t (a INT, b INT, c INT, PRIMARY KEY (a, b));',
         ),
-      ).toEqual(['primary key changed: Changes the primary key of t: (a) → (a, b)'])
+      ).toEqual(['primary key changed: t: (a) → (a, b)'])
     })
 
     it('lists a key added to or dropped from a table without one', async () => {
       expect(
         await listRisks('CREATE TABLE t (a INT);', 'CREATE TABLE t (a INT PRIMARY KEY);'),
-      ).toEqual(['primary key changed: Changes the primary key of t: — → (a)'])
+      ).toEqual(['primary key changed: t: — → (a)'])
       expect(
         await listRisks('CREATE TABLE t (a INT PRIMARY KEY);', 'CREATE TABLE t (a INT);'),
-      ).toEqual(['primary key changed: Changes the primary key of t: (a) → —'])
+      ).toEqual(['primary key changed: t: (a) → —'])
     })
 
     it('does not list a new table or an unchanged key', async () => {
       expect(await listRisks(BASE, `${BASE} CREATE TABLE fresh (id INT PRIMARY KEY);`)).toEqual([])
-    })
-
-    it('comes first among the risks of its table', async () => {
-      const risks = await listRisks(
-        'CREATE TABLE t (a INT, b INT, c INT, PRIMARY KEY (a));',
-        'CREATE TABLE t (a INT, b INT, c INT NOT NULL, PRIMARY KEY (a, b));',
-      )
-
-      expect(risks).toEqual([
-        'primary key changed: Changes the primary key of t: (a) → (a, b)',
-        'not null: Makes column NOT NULL t.c without a default',
-      ])
     })
   })
 
@@ -222,9 +248,9 @@ describe('findRisks', () => {
         DIALECT.POSTGRES,
       ),
     ).toEqual([
-      'on delete cascade: Changes ON DELETE of posts(user_id) → users to CASCADE (was NO ACTION)',
-      'not null: Makes column NOT NULL users.email without a default',
-      'unique added: Adds a unique constraint on users (email)',
+      'on delete cascade: posts(user_id) to users (was NO ACTION)',
+      'not null set: users.email',
+      'unique added: users(email)',
     ])
   })
 
@@ -236,8 +262,8 @@ describe('findRisks', () => {
       columns: [],
     })
 
-    expect(findRisks(diffSchemas(renamed, after), DIALECT.SQLITE).map((r) => r.text)).toEqual([
-      'Renames table staff to employees',
+    expect(findRisks(diffSchemas(renamed, after), DIALECT.SQLITE).map((r) => r.object)).toEqual([
+      'staff → employees',
     ])
   })
 })

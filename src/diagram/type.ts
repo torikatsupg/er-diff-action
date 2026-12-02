@@ -1,7 +1,7 @@
 import type { ColumnDiff, SchemaDiff, Status, TableDiff } from '../diff/type.ts'
 import type { Column, Dialect, ForeignKey, Schema, Table } from '../schema/type.ts'
 import type { ValueOf } from '../utils/types.ts'
-import type { DIAGRAM, SCOPE } from './const.ts'
+import type { DIAGRAM, KEY_LABEL, SCOPE } from './const.ts'
 
 export type Scope = ValueOf<typeof SCOPE>
 
@@ -66,12 +66,19 @@ export type Renderer = {
   renderPng: (svg: string) => Uint8Array
 }
 
-/** Key markers of a table as drawn: PK, FK, UQ, IX, numbered when needed (FK1, UQ2*). */
+type KeyKind = ValueOf<typeof KEY_LABEL>
+
+/** One key marker of a column. */
+export type KeyMark = {
+  kind: KeyKind
+  /** As drawn: PK, FK, UQ, UQ*, IX or IX*. */
+  label: string
+}
+
+/** Key markers of a table: PK, FK, UQ and IX, one mark per key a column takes part in. */
 export type KeyLabels = {
   /** Markers per NameRules.toKey(column name). */
-  columns: Map<string, string[]>
-  foreignKeys: string[]
-  indexes: string[]
+  columns: Map<string, KeyMark[]>
 }
 
 /** A column of a table as drawn: its state before and after, merged into one row. */

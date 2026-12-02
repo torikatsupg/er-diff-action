@@ -36,33 +36,30 @@ export const MULTIPLICITY = {
   [CARDINALITY.ZERO_OR_MORE]: '0..*',
 } as const
 
+/**
+ * The kinds of risky changes, in the order of severity the comment lists them in:
+ * data loss, then changes that can fail on existing rows, then the rest.
+ */
 export const RISK_KIND = {
   TABLE_REMOVED: 'table removed',
-  TABLE_RENAMED: 'table renamed',
-  COLUMN_RENAMED: 'column renamed',
   COLUMN_REMOVED: 'column removed',
-  NOT_NULL: 'not null',
+  NOT_NULL_ADDED: 'not null added',
+  NOT_NULL_SET: 'not null set',
   TYPE_CHANGED: 'type changed',
   PRIMARY_KEY_CHANGED: 'primary key changed',
+  FOREIGN_KEY_ADDED: 'foreign key added',
   UNIQUE_ADDED: 'unique added',
   UNIQUE_CHANGED: 'unique changed',
-  FOREIGN_KEY_ADDED: 'foreign key added',
+  CHECK_ADDED: 'check added',
+  CHECK_CHANGED: 'check changed',
+  TABLE_RENAMED: 'table renamed',
+  COLUMN_RENAMED: 'column renamed',
   ON_DELETE_CASCADE: 'on delete cascade',
-  INDEX_REMOVED: 'index removed',
-  INDEX_CHANGED: 'index changed',
-  OTHER_ADDED: 'other added',
+  UNIQUE_REMOVED: 'unique removed',
   OTHER_REMOVED: 'other removed',
+  OTHER_ADDED: 'other added',
   OTHER_CHANGED: 'other changed',
 } as const
-
-/** How a column's key signature names each key, as in "keys — → UQ*(email)". */
-export const KEY_KIND = {
-  PRIMARY_KEY: 'PK',
-  FOREIGN_KEY: 'FK',
-  UNIQUE: 'UQ',
-} as const
-
-export const PARTIAL_MARK = '*'
 
 /** Stands for "nothing" in "old → new" texts. */
 export const EMPTY_MARK = '—'

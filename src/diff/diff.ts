@@ -13,12 +13,12 @@ import type {
 } from '../schema/type.ts'
 import { deriveRelationEnds } from './cardinality.ts'
 import { EMPTY_MARK, IDENTIFIER_QUOTE, MULTIPLICITY, STATUS } from './const.ts'
-import { buildKeySignature } from './keys.ts'
 import type {
   ColumnDiff,
   ColumnResult,
   ForeignKeyPair,
   IndexChange,
+  IndexPair,
   OthersDiff,
   RelationChange,
   SchemaDiff,
@@ -104,15 +104,30 @@ export const applyRenames = (before: Schema, renames: Renames): Schema => {
   }
 }
 
-export const describeIndex = (index: Index) => {
-  const kind = index.unique ? 'unique index' : 'index'
-
-  return `${index.partial ? 'partial ' : ''}${kind} ${describeIndexKeys(index)}`
-}
+/** The columns of a table's primary key, in the key's order. */
+export const listPrimaryKey = (table: Table) =>
+  table.columns
+    .filter((c) => c.pk > 0)
+    .sort((a, b) => a.pk - b.pk)
+    .map((c) => c.name)
 
 /** The keys of an index and its WHERE clause: "(a, b) WHERE c". */
-export const describeIndexKeys = (index: Index) =>
-  `(${index.keys})${index.where ? ` WHERE ${index.where}` : ''}`
+export const describeIndexKeys = (index: Index, names: NameRules) => {
+  const { keys, where } = formatIndexParts(index, names)
+
+  return `(${keys})${where ? ` WHERE ${where}` : ''}`
+}
+
+/**
+ * The keys and the WHERE clause of an index as shown, which only the display
+ * reads: the database's own quotes taken off the names that do not need them,
+ * and the keys separated by ", ", as in the other rows. The signature, the
+ * pairing and the key markers keep reading the text as the database wrote it.
+ */
+export const formatIndexParts = (index: Index, names: NameRules) => ({
+  keys: splitList(index.keys).map(names.unquote).join(', '),
+  where: index.where === null ? null : names.unquote(index.where),
+})
 
 const diffTable = (
   before: Table | undefined,
@@ -189,9 +204,16 @@ const diffTable = (
 
   const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : []
   const columns = diffColumns(before, after, names)
+  const primaryKeyNotes = describePrimaryKeyChange(before, after, names)
   const relations = diffRelations(before, after, names, afterTables)
   const indexes = diffIndexes(before, after, names)
-  const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes]
+  const notes = [
+    ...renamedNotes,
+    ...columns.notes,
+    ...primaryKeyNotes,
+    ...relations.notes,
+    ...indexes.notes,
+  ]
   if (notes.length === 0) {
     return undefined
   }
@@ -230,7 +252,7 @@ const diffColumns = (before: Table, after: Table, names: NameRules) => {
       ]
     }
 
-    const { diff, what } = compareColumn(before, bc, after, ac, names)
+    const { diff, what } = compareColumn(bc, ac)
     return what.length > 0
       ? [
           {
@@ -268,14 +290,15 @@ const diffColumns = (before: Table, after: Table, names: NameRules) => {
   }
 }
 
-const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, names: NameRules) => {
+/**
+ * Only the column's own definition: the keys it takes part in are written in the
+ * notes of the foreign keys, indexes and primary key instead.
+ */
+const compareColumn = (bc: Column, ac: Column) => {
   const isRenamed = bc.renamedFrom !== undefined
   const isTypeChanged = bc.type !== ac.type
   const isNotNullChanged = bc.notNull !== ac.notNull
   const isDefaultChanged = bc.default !== ac.default
-  const beforeKeys = buildKeySignature(before, bc, names)
-  const afterKeys = buildKeySignature(after, ac, names)
-  const areKeysChanged = beforeKeys !== afterKeys
   const what = [
     ...(bc.renamedFrom === undefined ? [] : [`renamed from ${bc.renamedFrom}`]),
     ...(isTypeChanged ? [`type ${bc.type || EMPTY_MARK} → ${ac.type || EMPTY_MARK}`] : []),
@@ -283,7 +306,6 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, name
     ...(isDefaultChanged
       ? [`default ${bc.default ?? EMPTY_MARK} → ${ac.default ?? EMPTY_MARK}`]
       : []),
-    ...(areKeysChanged ? [`keys ${beforeKeys || EMPTY_MARK} → ${afterKeys || EMPTY_MARK}`] : []),
   ]
   const diff = {
     status: STATUS.CHANGED,
@@ -294,11 +316,30 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, name
       ...(isTypeChanged ? { type: true as const } : {}),
       ...(isNotNullChanged ? { notNull: true as const } : {}),
       ...(isDefaultChanged ? { default: true as const } : {}),
-      ...(areKeysChanged ? { keys: true as const } : {}),
     },
   } satisfies ColumnDiff
 
   return { diff, what }
+}
+
+/** The primary key, in its order, when it was added, dropped or moved to other columns. */
+const describePrimaryKeyChange = (before: Table, after: Table, names: NameRules) => {
+  const old = listPrimaryKey(before)
+  const now = listPrimaryKey(after)
+  const toText = (columns: readonly string[]) => `(${columns.join(', ')})`
+  if (names.toKey(old.join(',')) === names.toKey(now.join(','))) {
+    return []
+  }
+
+  if (old.length === 0) {
+    return [`primary key ${toText(now)} added`]
+  }
+
+  if (now.length === 0) {
+    return [`primary key ${toText(old)} removed`]
+  }
+
+  return [`primary key: columns ${toText(old)} → ${toText(now)}`]
 }
 
 /**
@@ -353,7 +394,7 @@ const diffRelations = (
       what: describeRelationChanges(before, pair.before, after, pair.after, names),
     }),
   )
-  const describeKey = (fk: ForeignKey) => `(${fk.columns.join(', ')}) → ${fk.refTable}`
+  const describeKey = (fk: ForeignKey) => `(${fk.columns.join(', ')}) to ${fk.refTable}`
   const notes = [
     ...changed.map((c) => `foreign key ${describeKey(c.after)}: ${c.what.join('; ')}`),
     ...moved.map((m) => `foreign key ${describeKey(m.before)} moved to ${describeKey(m.after)}`),
@@ -483,7 +524,7 @@ const describeRelationChanges = (
   // and how many child rows per parent row ("from <child>").
   return [
     ...(isNameChanged ? [`name ${old.name ?? EMPTY_MARK} → ${now.name ?? EMPTY_MARK}`] : []),
-    ...(areColumnsChanged ? [`(${list(old.columns)}) → (${list(now.columns)})`] : []),
+    ...(areColumnsChanged ? [`columns (${list(old.columns)}) → (${list(now.columns)})`] : []),
     ...(areRefColumnsChanged
       ? [`${now.refTable}(${list(old.refColumns)}) → ${now.refTable}(${list(now.refColumns)})`]
       : []),
@@ -503,7 +544,12 @@ const diffIndexes = (before: Table, after: Table, names: NameRules) => {
   const afterSignatures = new Set(after.indexes.map((i) => i.signature))
   const removed = before.indexes.filter((i) => !afterSignatures.has(i.signature))
   const added = after.indexes.filter((i) => !beforeSignatures.has(i.signature))
-  const changed = pairIndexes(removed, added, names)
+  const changed = pairIndexes(removed, added, names).map(
+    (pair): IndexChange => ({
+      ...pair,
+      what: describeIndexChanges(pair.before, pair.after, names),
+    }),
+  )
   const isPaired = (index: Index) => changed.some((c) => c.before === index || c.after === index)
 
   return {
@@ -513,9 +559,9 @@ const diffIndexes = (before: Table, after: Table, names: NameRules) => {
       changed,
     },
     notes: [
-      ...changed.map((c) => `${describeIndex(c.before)} → ${describeIndexKeys(c.after)}`),
-      ...removed.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i)} removed`),
-      ...added.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i)} added`),
+      ...changed.map((c) => `${describeIndex(c.after, names)}: ${c.what.join('; ')}`),
+      ...removed.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i, names)} removed`),
+      ...added.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i, names)} added`),
     ],
   }
 }
@@ -537,7 +583,7 @@ const pairIndexes = (removed: readonly Index[], added: readonly Index[], names: 
     old.partial === now.partial &&
     listKeyParts(old).some((part) => listKeyParts(now).includes(part))
 
-  return removed.flatMap((old): IndexChange[] => {
+  return removed.flatMap((old): IndexPair[] => {
     const [now, ...otherNews] = added.filter((n) => isCandidate(old, n))
     if (!now || otherNews.length > 0) {
       return []
@@ -546,6 +592,26 @@ const pairIndexes = (removed: readonly Index[], added: readonly Index[], names: 
     const [, ...otherOlds] = removed.filter((o) => isCandidate(o, now))
     return otherOlds.length === 0 ? [{ before: old, after: now }] : []
   })
+}
+
+const describeIndexChanges = (old: Index, now: Index, names: NameRules) => {
+  const oldParts = formatIndexParts(old, names)
+  const nowParts = formatIndexParts(now, names)
+  const what = [
+    ...(oldParts.keys === nowParts.keys ? [] : [`columns (${oldParts.keys}) → (${nowParts.keys})`]),
+    ...(oldParts.where === nowParts.where
+      ? []
+      : [`WHERE ${oldParts.where ?? EMPTY_MARK} → ${nowParts.where ?? EMPTY_MARK}`]),
+  ]
+
+  // Anything else, such as the method of a PostgreSQL index, is only in the definition.
+  return what.length > 0 ? what : [`definition ${old.definition} → ${now.definition}`]
+}
+
+const describeIndex = (index: Index, names: NameRules) => {
+  const kind = index.unique ? 'unique index' : 'index'
+
+  return `${index.partial ? 'partial ' : ''}${kind} ${describeIndexKeys(index, names)}`
 }
 
 const diffOthers = (

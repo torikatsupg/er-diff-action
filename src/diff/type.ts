@@ -17,7 +17,7 @@ export type Side = ValueOf<typeof SIDE>
 
 type Cardinality = ValueOf<typeof CARDINALITY>
 
-type RiskKind = ValueOf<typeof RISK_KIND>
+export type RiskKind = ValueOf<typeof RISK_KIND>
 
 /** Both ends of the relationship a foreign key expresses. */
 export type RelationEnds = {
@@ -33,7 +33,6 @@ type ColumnChanges = {
   type?: true
   notNull?: true
   default?: true
-  keys?: true
 }
 
 export type ColumnDiff = {
@@ -46,7 +45,7 @@ export type ColumnDiff = {
   changed: ColumnChanges
 }
 
-/** The same constraint on both sides that changed; drawn as one yellow line. */
+/** The same constraint on both sides that changed; drawn as one amber line. */
 export type RelationChange = {
   before: ForeignKey
   after: ForeignKey
@@ -55,9 +54,14 @@ export type RelationChange = {
 }
 
 /** A removed index and the added one that took its place, with the same kind. */
-export type IndexChange = {
+export type IndexPair = {
   before: Index
   after: Index
+}
+
+export type IndexChange = IndexPair & {
+  /** Each change as "old → new". */
+  what: string[]
 }
 
 export type TableDiff = {
@@ -102,10 +106,12 @@ export type SchemaDiff = {
   hasChanges: boolean
 }
 
+/** One risky object; the comment lists the objects of each kind on one line. */
 export type Risk = {
   kind: RiskKind
   table: string | null
-  text: string
+  /** The object as the comment names it, such as `categories.store_id`. */
+  object: string
 }
 
 /** A foreign key of the base paired with the one of the head that is the same constraint, or that it moved to. */

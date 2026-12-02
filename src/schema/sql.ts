@@ -1,7 +1,12 @@
 import {
   BALANCED_DEPTH,
+  EXPRESSION_KEYWORDS,
   IDENTIFIER_PART,
   IDENTIFIER_START,
+  NAME_CLOSE_QUOTE,
+  NAME_NEIGHBOR,
+  NAME_QUOTES,
+  PLAIN_NAME,
   QUOTE_CHARS,
   SQL_CHAR,
   SQL_KEYWORD,
@@ -9,6 +14,7 @@ import {
   WHITESPACE,
   WHITESPACE_RUN,
 } from './const.ts'
+import type { Dialect } from './type.ts'
 
 export const findChecks = (sql: string) => [...scanChecks(sql)]
 
@@ -79,6 +85,16 @@ export const isLastNameQuoted = (sql: string) => {
 
   return isQuoted
 }
+
+/**
+ * SQL text for display, with the quotes taken off the names that read the same
+ * without them: a name of identifier characters only, not spelled like a value
+ * or an operator (EXPRESSION_KEYWORDS), and not touching the text next to it.
+ * Any other name keeps its quotes, and string literals and comments stay as
+ * written.
+ */
+export const unquoteNames = (sql: string, dialect: Dialect) =>
+  [...scanDisplayParts(sql, NAME_QUOTES[dialect])].join('')
 
 function* scanChecks(sql: string) {
   let i = 0
@@ -184,4 +200,50 @@ function* scanListCommas(sql: string) {
       i += 1
     }
   }
+}
+
+function* scanDisplayParts(sql: string, quotes: ReadonlySet<string>) {
+  let i = 0
+
+  while (i < sql.length) {
+    const ch = sql.charAt(i)
+    const end = findVerbatimEnd(sql, i, quotes)
+
+    if (end !== undefined) {
+      yield sql.slice(i, end)
+      i = end
+    } else if (quotes.has(ch)) {
+      const close = ch === SQL_CHAR.OPEN_BRACKET ? skipBracketed(sql, i) : skipQuoted(sql, i, ch)
+      yield unquoteName(sql, i, close)
+      i = close
+    } else {
+      yield ch
+      i += 1
+    }
+  }
+}
+
+/** The end of a string literal, a comment, or a quote character this dialect does not quote names with. */
+const findVerbatimEnd = (sql: string, i: number, quotes: ReadonlySet<string>) => {
+  const ch = sql.charAt(i)
+  if (isCommentStart(sql, i)) {
+    return skipComment(sql, i)
+  }
+
+  return QUOTE_CHARS.has(ch) && !quotes.has(ch) ? skipQuoted(sql, i, ch) : undefined
+}
+
+const unquoteName = (sql: string, start: number, end: number) => {
+  const quoted = sql.slice(start, end)
+  const name = quoted.slice(1, -1)
+  const isClosed =
+    quoted.length > 1 && quoted.endsWith(NAME_CLOSE_QUOTE.get(quoted.charAt(0)) ?? '')
+  const isAlone = !NAME_NEIGHBOR.test(sql.charAt(start - 1)) && !NAME_NEIGHBOR.test(sql.charAt(end))
+
+  return isClosed &&
+    isAlone &&
+    PLAIN_NAME.test(name) &&
+    !EXPRESSION_KEYWORDS.has(name.toUpperCase())
+    ? name
+    : quoted
 }

@@ -1,4 +1,4 @@
-import { CARDINALITY, KEY_KIND, STATUS } from '../diff/const.ts'
+import { CARDINALITY, STATUS } from '../diff/const.ts'
 
 /** How far a diagram got: planned as DOT, rendered as PNG, or left out. */
 export const DIAGRAM = {
@@ -25,8 +25,9 @@ export const COLORS = {
     mark: '+',
   },
   [STATUS.CHANGED]: {
-    fill: '#fff0a8',
-    line: '#bf8700',
+    fill: '#fff8c5',
+    // Amber dark enough for the line and its label on white (4.9:1).
+    line: '#9a6700',
     mark: '~',
   },
 } as const
@@ -39,10 +40,29 @@ export const SYMBOL = {
   [CARDINALITY.ZERO_OR_MORE]: 'crowodot',
 } as const
 
-/** Key markers in the boxes, in the same words the notes use for key changes. */
+/** Key markers in the boxes. */
 export const KEY_LABEL = {
-  ...KEY_KIND,
+  PRIMARY_KEY: 'PK',
+  FOREIGN_KEY: 'FK',
+  UNIQUE: 'UQ',
   INDEX: 'IX',
+} as const
+
+/** Follows UQ or IX for a partial index. */
+export const PARTIAL_MARK = '*'
+
+/** The order of the markers in a key cell. */
+export const KEY_ORDER = Object.values(KEY_LABEL)
+
+/**
+ * The "?" of a column that became NOT NULL (removed) or nullable (added). The line
+ * colours are only just readable as small text on the changed row (5.0:1 and 4.7:1),
+ * so these are the next darker shades of the same red and green (7.3:1 and 6.9:1 on
+ * the changed row).
+ */
+export const NULL_CHANGE_TEXT = {
+  [STATUS.REMOVED]: '#a40e26',
+  [STATUS.ADDED]: '#116329',
 } as const
 
 /** Unchanged things are drawn in muted colours so the changes stand out. */
@@ -57,12 +77,39 @@ export const TEXT = '#1f2328'
 export const BORDER = '#57606a'
 export const HEADER = '#dde3ea'
 
+/** The size of the text in the rows, which the labels on the lines match. */
+export const ROW_FONT_SIZE = 11
+
+/** Footer rows, the `+N unchanged columns` row and defaults, a step below the rows. */
+export const SMALL_FONT_SIZE = ROW_FONT_SIZE - 2
+
+/**
+ * The rule that closes the columns off from the footer rows, in points: thicker
+ * than the table's border, so the footer reads as a section of its own.
+ */
+export const FOOTER_RULE_WIDTH = 2
+
 /** Rendered with Liberation Sans, which has the same metrics. */
 export const FONT = 'Helvetica'
 
 /** Texts longer than this are cut, so one long default does not widen a whole table. */
 export const MAX_TEXT_LENGTH = 80
 export const ELLIPSIS = '...'
+
+/**
+ * A footer row wraps a part longer than MAX_TEXT_LENGTH onto lines of its own, so a
+ * line is cut only past this length, for pathological text such as a long expression.
+ */
+export const MAX_FOOTER_LINE_LENGTH = 160
+
+/** A footer row of at most this many lines, its name and one part, is joined into one line when it fits. */
+export const MAX_JOINED_FOOTER_LINES = 2
+
+/** Indents the lines of a footer row after its first, under the name of the key. */
+export const FOOTER_INDENT = '   '
+
+/** Where a footer part too long for one line breaks: old on one line, `→ new` on the next. */
+export const ARROW = ' →'
 
 /**
  * A default is cut at this length in a row. Real schemas mostly use literals of up to
@@ -116,3 +163,36 @@ export const DOT_ESCAPE = new Map([
   ['\\', '\\\\'],
   ['"', '\\"'],
 ])
+
+/** The first bytes of every PNG file. */
+export const PNG_SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+
+export const PNG_CHUNK = {
+  HEADER: 'IHDR',
+  DATA: 'IDAT',
+  END: 'IEND',
+} as const
+
+/**
+ * IHDR holds the width and height, then 1 byte each for the bit depth, the colour type,
+ * and the compression, filter and interlace methods, which are all 0.
+ */
+export const PNG_HEADER = {
+  LENGTH: 13,
+  BIT_DEPTH: 8,
+  /** Truecolour without alpha. */
+  COLOR_TYPE_RGB: 2,
+} as const
+
+/**
+ * Filter type 0 (None) on every row. On diagrams it compressed smaller than Sub, Up,
+ * Average, Paeth and choosing a filter per row, and it costs nothing to apply.
+ */
+export const PNG_FILTER_NONE = 0
+
+/** zlib's default. Levels 8 and 9 save about 5% more and take two to five times longer. */
+export const PNG_DEFLATE_LEVEL = 6
+
+export const RGBA_CHANNELS = 4
+export const RGB_CHANNELS = 3
+export const UINT32_BYTES = 4

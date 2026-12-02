@@ -65,12 +65,12 @@ const risks = [
   {
     kind: RISK_KIND.COLUMN_REMOVED,
     table: 'a',
-    text: 'Drops column a.x',
+    object: 'a.x',
   },
   {
     kind: RISK_KIND.TABLE_REMOVED,
     table: 'gone',
-    text: 'Drops table gone',
+    object: 'gone',
   },
 ] satisfies Risk[]
 
@@ -120,9 +120,84 @@ describe('buildChangesBody', () => {
 
     expect(riskAt).toBeGreaterThan(0)
     expect(imageAt).toBeGreaterThan(riskAt)
-    expect(body).toContain('- Drops column a.x')
-    expect(body).toContain('- Drops table gone')
+    expect(body).toContain('- Drops columns (1)\n  - a.x\n')
+    expect(body).toContain('- Drops tables (1)\n  - gone\n')
     expect(body).not.toMatch(/dashed red|available until/)
+  })
+
+  it('groups the risks by kind in order of severity, with the count and the objects', () => {
+    const body = buildChangesBody({
+      ...input,
+      risks: [
+        {
+          kind: RISK_KIND.UNIQUE_CHANGED,
+          table: 'categories',
+          object: 'categories: (organization_id, name) → (store_id, name)',
+        },
+        {
+          kind: RISK_KIND.FOREIGN_KEY_ADDED,
+          table: 'categories',
+          object: 'categories(organization_id, store_id) to stores',
+        },
+        {
+          kind: RISK_KIND.NOT_NULL_ADDED,
+          table: 'categories',
+          object: 'categories.store_id',
+        },
+        {
+          kind: RISK_KIND.NOT_NULL_ADDED,
+          table: 'options',
+          object: 'options.store_id',
+        },
+        {
+          kind: RISK_KIND.TABLE_RENAMED,
+          table: 'employees',
+          object: 'staff → employees',
+        },
+        {
+          kind: RISK_KIND.TABLE_REMOVED,
+          table: 'store_products',
+          object: 'store_products',
+        },
+      ],
+    })
+
+    expect(body).toContain(
+      [
+        '**Changes to review**',
+        '',
+        '- Drops tables (1)',
+        '  - store\\_products',
+        '- Adds NOT NULL columns without a default (2)',
+        '  - categories.store\\_id',
+        '  - options.store\\_id',
+        '- Adds foreign keys (1)',
+        '  - categories(organization\\_id, store\\_id) to stores',
+        '- Changes unique keys (1)',
+        '  - categories: (organization\\_id, name) → (store\\_id, name)',
+        '- Renames tables (1)',
+        '  - staff → employees',
+        '',
+      ].join('\n'),
+    )
+  })
+
+  it('counts each risky object once, as the risky-changes output does', () => {
+    const body = buildChangesBody({
+      ...input,
+      risks: [
+        ...risks,
+        {
+          kind: RISK_KIND.COLUMN_REMOVED,
+          table: 'b',
+          object: 'b.y',
+        },
+      ],
+    })
+    const counts = [...body.matchAll(/^- [^(\n]+ \((\d+)\)/gm)].map((m) => Number(m[1]))
+
+    expect(counts).toEqual([1, 2])
+    expect(counts.reduce((sum, n) => sum + n, 0)).toBe(risks.length + 1)
   })
 
   it('image-ref/AC-13 says in one line that the workflow needs contents: write', () => {
@@ -262,7 +337,7 @@ describe('buildChangesBody', () => {
     const many = Array.from({ length: 5000 }, (_, i) => ({
       kind: RISK_KIND.COLUMN_REMOVED,
       table: 't',
-      text: `Drops column t.column_number_${i}`,
+      object: `t.column_number_${i}`,
     }))
     const body = buildChangesBody({
       ...input,
@@ -271,7 +346,41 @@ describe('buildChangesBody', () => {
     })
 
     expect(body.length).toBeLessThanOrEqual(20000)
-    expect(body).toMatch(/- and \d+ more/)
+    expect(body).toMatch(
+      /\n- Drops columns \(5000\)\n {2}- t.column\\_number\\_0\n(?: {2}- .*\n)* {2}- and \d+ more\n\n/,
+    )
+    expect(body).toMatch(/- and \d+ more\n\n<\/details>/)
+  })
+
+  it('cuts the objects of the last kinds first, and keeps every kind with its count', () => {
+    const removeColumns = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        kind: RISK_KIND.COLUMN_REMOVED,
+        table: 't',
+        object: `t.column_number_${i}`,
+      }))
+    const body = buildChangesBody({
+      ...input,
+      risks: [
+        ...removeColumns(3000),
+        {
+          kind: RISK_KIND.FOREIGN_KEY_ADDED,
+          table: 't',
+          object: 't(a) to u',
+        },
+        {
+          kind: RISK_KIND.FOREIGN_KEY_ADDED,
+          table: 't',
+          object: 't(b) to v',
+        },
+      ],
+      maxLength: 20000,
+    })
+
+    expect(body.length).toBeLessThanOrEqual(20000)
+    expect(body).toMatch(
+      /\n- Drops columns \(3000\)\n {2}- t.column\\_number\\_0\n(?: {2}- .*\n)* {2}- and \d+ more\n- Adds foreign keys \(2\)\n {2}- and 2 more\n\n/,
+    )
   })
 
   it('cuts the full list before the risks', () => {
@@ -286,7 +395,7 @@ describe('buildChangesBody', () => {
     })
 
     expect(body.length).toBeLessThanOrEqual(5000)
-    expect(body).toContain('- Drops column a.x\n- Drops table gone\n\n')
+    expect(body).toContain('- Drops tables (1)\n  - gone\n- Drops columns (1)\n  - a.x\n\n')
     expect(body.match(/- and \d+ more/g)).toHaveLength(1)
     expect(body).toMatch(/- and \d+ more\n\n<\/details>/)
   })
