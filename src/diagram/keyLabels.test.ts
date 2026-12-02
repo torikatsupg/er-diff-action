@@ -57,11 +57,6 @@ describe('buildKeyLabels', () => {
       x: ['UQ', 'IX*'],
       y: ['UQ'],
     })
-    expect(labels.columns.get('a')?.map((m) => m.meaning)).toEqual([
-      'FK(a,b) to p',
-      'FK(a) to u',
-      'UQ(a)',
-    ])
     expect(listLabels(buildKeyLabels(getTable(schema, 'p'), sqliteNames))).toEqual({
       a: ['PK'],
       b: ['PK'],

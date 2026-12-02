@@ -91,7 +91,7 @@ describe('diffSchemas', () => {
     expect(diff.tables.has('publishers')).toBe(false)
   })
 
-  it('marks type, NULL, default and key changes on the column and says what changed', async () => {
+  it('marks type, NULL and default changes on the column and says what changed', async () => {
     const before = await loadSqlite(
       'CREATE TABLE u (id INTEGER PRIMARY KEY); CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER, b TEXT, c INT DEFAULT 1, d TEXT, e VARCHAR(10), g INT, f INT);',
     )
@@ -103,9 +103,9 @@ describe('diffSchemas', () => {
     expect(summarizeColumn(t, 'a')).toEqual({ status: STATUS.CHANGED, changed: { type: true } })
     expect(summarizeColumn(t, 'b')).toEqual({ status: STATUS.CHANGED, changed: { notNull: true } })
     expect(summarizeColumn(t, 'c')).toEqual({ status: STATUS.CHANGED, changed: { default: true } })
-    expect(summarizeColumn(t, 'd')).toEqual({ status: STATUS.CHANGED, changed: { keys: true } })
-    // No key before, a foreign key after.
-    expect(summarizeColumn(t, 'f')).toEqual({ status: STATUS.CHANGED, changed: { keys: true } })
+    // A key is not part of the column: the notes of the index and the foreign key say what changed.
+    expect(t.columns.has('d')).toBe(false)
+    expect(t.columns.has('f')).toBe(false)
     // The declared type is compared as SQLite reports it.
     expect(summarizeColumn(t, 'e')).toEqual({ status: STATUS.CHANGED, changed: { type: true } })
     // SQLite itself reports both INT and int as INT.
@@ -113,7 +113,9 @@ describe('diffSchemas', () => {
     expect(t.notes).toContain('column a: type INTEGER → TEXT')
     expect(t.notes).toContain('column b: NULL → NOT NULL')
     expect(t.notes).toContain('column c: default 1 → 2')
-    expect(t.notes).toContain('column d: keys — → UQ(d)')
+    expect(t.notes).toContain('unique index (d) added')
+    expect(t.notes).toContain('foreign key (f) to u added')
+    expect(t.notes.filter((note) => note.includes('keys'))).toEqual([])
   })
 
   it('keeps both versions of a changed table and column', async () => {
@@ -140,15 +142,10 @@ describe('diffSchemas', () => {
     expect(listRelations(books.relations.added)).toEqual(['imprint_id->imprints'])
     expect(books.relations.changed).toEqual([])
     expect(books.notes).toContain('foreign key (imprint_id): now references imprints')
-    // The column is a foreign key on both sides, but to another table.
-    expect([...books.columns.keys()]).toEqual(['imprint_id'])
-    expect(summarizeColumn(books, 'imprint_id')).toEqual({
-      status: STATUS.CHANGED,
-      changed: { keys: true },
-    })
-    expect(books.notes).toContain(
-      'column imprint_id: keys FK(imprint_id) to publishers → FK(imprint_id) to imprints',
-    )
+    // Only the foreign key changed, so the table is changed and the column is not.
+    expect(books.status).toBe(STATUS.CHANGED)
+    expect(books.columns.size).toBe(0)
+    expect(books.notes).toEqual(['foreign key (imprint_id): now references imprints'])
   })
 
   it('does not mark a column whose foreign key only got another number', async () => {
@@ -293,8 +290,6 @@ describe('diffSchemas', () => {
       'branch,no->copies: columns (branch) → (branch, no)',
     ])
     expect(loans.notes).toEqual([
-      'column branch: keys FK(branch) to copies → FK(branch,no) to copies',
-      'column no: keys — → FK(branch,no) to copies',
       'foreign key (branch, no) to copies: columns (branch) → (branch, no)',
     ])
   })
@@ -411,6 +406,27 @@ describe('diffSchemas', () => {
     expect(listChanges(diff, 'p')).toEqual(['updated_by->u: ON DELETE NO ACTION → SET NULL'])
   })
 
+  it('notes a primary key that was added, dropped or moved, with the table changed for it alone', async () => {
+    const diffKeys = async (old: string, now: string) => {
+      const table = (key: string) =>
+        `CREATE TABLE t (id INT NOT NULL, s INT NOT NULL${key ? `, PRIMARY KEY (${key})` : ''});`
+      const t = getTableDiff(
+        diffSchemas(await loadPostgres(table(old)), await loadPostgres(table(now))),
+        't',
+      )
+
+      return { status: t.status, columns: t.columns.size, notes: t.notes }
+    }
+    const changed = (note: string) => ({ status: STATUS.CHANGED, columns: 0, notes: [note] })
+
+    expect(await diffKeys('', 'id')).toEqual(changed('primary key (id) added'))
+    expect(await diffKeys('id', '')).toEqual(changed('primary key (id) removed'))
+    expect(await diffKeys('id', 's, id')).toEqual(changed('primary key: columns (id) → (s, id)'))
+    expect(await diffKeys('id, s', 's, id')).toEqual(
+      changed('primary key: columns (id, s) → (s, id)'),
+    )
+  })
+
   it('lists unchanged relationships nowhere', async () => {
     const diff = diffSchemas(
       await loadSqlite(BASE),
@@ -436,10 +452,9 @@ describe('diffSchemas', () => {
 
     expect(t.indexes.removed.map((i) => i.columns?.join(','))).toEqual(['a,b', 'c'])
     expect(t.indexes.added.map((i) => i.columns?.join(','))).toEqual(['a,c', 'b'])
-    // b left the unique key, c joined it, and a is UQ on both sides but in another key.
-    expect(t.columns.get('b')?.changed.keys).toBe(true)
-    expect(t.columns.get('c')?.changed.keys).toBe(true)
-    expect(t.columns.get('a')?.changed.keys).toBe(true)
+    // Only the keys changed, so the table is changed and no column is.
+    expect(t.status).toBe(STATUS.CHANGED)
+    expect(t.columns.size).toBe(0)
   })
 
   it('does not report an index that only has another name', async () => {

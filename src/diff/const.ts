@@ -55,15 +55,6 @@ export const RISK_KIND = {
   OTHER_CHANGED: 'other changed',
 } as const
 
-/** How a column's key signature names each key, as in "keys — → UQ*(email)". */
-export const KEY_KIND = {
-  PRIMARY_KEY: 'PK',
-  FOREIGN_KEY: 'FK',
-  UNIQUE: 'UQ',
-} as const
-
-export const PARTIAL_MARK = '*'
-
 /** Stands for "nothing" in "old → new" texts. */
 export const EMPTY_MARK = '—'
 

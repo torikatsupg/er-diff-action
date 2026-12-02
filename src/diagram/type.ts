@@ -73,11 +73,6 @@ export type KeyMark = {
   kind: KeyKind
   /** As drawn: PK, FK, UQ, UQ*, IX or IX*. */
   label: string
-  /**
-   * Which key it is, as buildKeySignature names it (`FK(a,b) to stores`), so the same
-   * key has the same meaning in both versions of a table.
-   */
-  meaning: string
 }
 
 /** Key markers of a table: PK, FK, UQ and IX, one mark per key a column takes part in. */
