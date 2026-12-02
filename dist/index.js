@@ -32794,7 +32794,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 24;
+var FORMAT = 25;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -32919,12 +32919,6 @@ var RISK_KIND = {
   OTHER_REMOVED: "other removed",
   OTHER_CHANGED: "other changed"
 };
-var KEY_KIND = {
-  PRIMARY_KEY: "PK",
-  FOREIGN_KEY: "FK",
-  UNIQUE: "UQ"
-};
-var PARTIAL_MARK = "*";
 var EMPTY_MARK = "\u2014";
 var IDENTIFIER_QUOTE = /["`[\]]/g;
 
@@ -32964,11 +32958,14 @@ var SYMBOL = {
   [CARDINALITY.ZERO_OR_MORE]: "crowodot"
 };
 var KEY_LABEL = {
-  ...KEY_KIND,
+  PRIMARY_KEY: "PK",
+  FOREIGN_KEY: "FK",
+  UNIQUE: "UQ",
   INDEX: "IX"
 };
+var PARTIAL_MARK = "*";
 var KEY_ORDER = Object.values(KEY_LABEL);
-var KEY_CHANGE_TEXT = {
+var NULL_CHANGE_TEXT = {
   [STATUS.REMOVED]: "#a40e26",
   [STATUS.ADDED]: "#116329"
 };
@@ -33428,20 +33425,6 @@ var compareNames = (a3, b4) => {
   return a3 > b4 ? 1 : 0;
 };
 
-// src/diff/keys.ts
-var buildKeySignature = (table, column, names) => {
-  const parts = [
-    ...column.pk > 0 ? [KEY_KIND.PRIMARY_KEY] : [],
-    ...table.foreignKeys.filter((fk) => fk.columns.some((c4) => names.isSame(c4, column.name))).map((fk) => toForeignKeyMeaning(fk, names)),
-    ...table.indexes.flatMap(
-      (idx) => idx.unique && idx.columns?.some((c4) => names.isSame(c4, column.name)) ? [toIndexMeaning(KEY_KIND.UNIQUE, idx, names)] : []
-    )
-  ];
-  return parts.sort().join(", ");
-};
-var toForeignKeyMeaning = (fk, names) => `${KEY_KIND.FOREIGN_KEY}(${fk.columns.map(names.toKey).sort().join(",")}) to ${names.toKey(fk.refTable)}`;
-var toIndexMeaning = (kind, index, names) => `${kind}${index.partial ? PARTIAL_MARK : ""}(${(index.columns ?? []).map(names.toKey).sort().join(",")})`;
-
 // src/diff/diff.ts
 var diffSchemas = (before, after) => {
   const names = createNameRules(after.dialect);
@@ -33504,6 +33487,7 @@ var describeIndex = (index, names) => {
   const kind = index.unique ? "unique index" : "index";
   return `${index.partial ? "partial " : ""}${kind} ${describeIndexKeys(index, names)}`;
 };
+var listPrimaryKey = (table) => table.columns.filter((c4) => c4.pk > 0).sort((a3, b4) => a3.pk - b4.pk).map((c4) => c4.name);
 var describeIndexKeys = (index, names) => {
   const { keys, where } = formatIndexParts(index, names);
   return `(${keys})${where ? ` WHERE ${where}` : ""}`;
@@ -33580,9 +33564,16 @@ var diffTable = (before, after, displayName, names, afterTables) => {
   }
   const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : [];
   const columns = diffColumns(before, after, names);
+  const primaryKeyNotes = describePrimaryKeyChange(before, after, names);
   const relations = diffRelations(before, after, names, afterTables);
   const indexes = diffIndexes(before, after, names);
-  const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes];
+  const notes = [
+    ...renamedNotes,
+    ...columns.notes,
+    ...primaryKeyNotes,
+    ...relations.notes,
+    ...indexes.notes
+  ];
   if (notes.length === 0) {
     return void 0;
   }
@@ -33618,7 +33609,7 @@ var diffColumns = (before, after, names) => {
         }
       ];
     }
-    const { diff, what } = compareColumn(before, bc, after, ac, names);
+    const { diff, what } = compareColumn(bc, ac);
     return what.length > 0 ? [
       {
         key,
@@ -33651,20 +33642,16 @@ var diffColumns = (before, after, names) => {
     ]
   };
 };
-var compareColumn = (before, bc, after, ac, names) => {
+var compareColumn = (bc, ac) => {
   const isRenamed = bc.renamedFrom !== void 0;
   const isTypeChanged = bc.type !== ac.type;
   const isNotNullChanged = bc.notNull !== ac.notNull;
   const isDefaultChanged = bc.default !== ac.default;
-  const beforeKeys = buildKeySignature(before, bc, names);
-  const afterKeys = buildKeySignature(after, ac, names);
-  const areKeysChanged = beforeKeys !== afterKeys;
   const what = [
     ...bc.renamedFrom === void 0 ? [] : [`renamed from ${bc.renamedFrom}`],
     ...isTypeChanged ? [`type ${bc.type || EMPTY_MARK} \u2192 ${ac.type || EMPTY_MARK}`] : [],
     ...isNotNullChanged ? [ac.notNull ? "NULL \u2192 NOT NULL" : "NOT NULL \u2192 NULL"] : [],
-    ...isDefaultChanged ? [`default ${bc.default ?? EMPTY_MARK} \u2192 ${ac.default ?? EMPTY_MARK}`] : [],
-    ...areKeysChanged ? [`keys ${beforeKeys || EMPTY_MARK} \u2192 ${afterKeys || EMPTY_MARK}`] : []
+    ...isDefaultChanged ? [`default ${bc.default ?? EMPTY_MARK} \u2192 ${ac.default ?? EMPTY_MARK}`] : []
   ];
   const diff = {
     status: STATUS.CHANGED,
@@ -33674,11 +33661,25 @@ var compareColumn = (before, bc, after, ac, names) => {
       ...isRenamed ? { name: true } : {},
       ...isTypeChanged ? { type: true } : {},
       ...isNotNullChanged ? { notNull: true } : {},
-      ...isDefaultChanged ? { default: true } : {},
-      ...areKeysChanged ? { keys: true } : {}
+      ...isDefaultChanged ? { default: true } : {}
     }
   };
   return { diff, what };
+};
+var describePrimaryKeyChange = (before, after, names) => {
+  const old = listPrimaryKey(before);
+  const now = listPrimaryKey(after);
+  const toText = (columns) => `(${columns.join(", ")})`;
+  if (names.toKey(old.join(",")) === names.toKey(now.join(","))) {
+    return [];
+  }
+  if (old.length === 0) {
+    return [`primary key ${toText(now)} added`];
+  }
+  if (now.length === 0) {
+    return [`primary key ${toText(old)} removed`];
+  }
+  return [`primary key: columns ${toText(old)} \u2192 ${toText(now)}`];
 };
 var diffRelations = (before, after, names, afterTables) => {
   const unchanged = pairForeignKeys(
@@ -33858,15 +33859,13 @@ var buildKeyLabels = (table, names) => {
   const primaryKeyMarks = table.columns.filter((c4) => c4.pk > 0).map((c4) => ({
     column: c4.name,
     kind: KEY_LABEL.PRIMARY_KEY,
-    label: KEY_LABEL.PRIMARY_KEY,
-    meaning: KEY_LABEL.PRIMARY_KEY
+    label: KEY_LABEL.PRIMARY_KEY
   }));
   const foreignKeyMarks = table.foreignKeys.flatMap(
     (fk) => fk.columns.map((column) => ({
       column,
       kind: KEY_LABEL.FOREIGN_KEY,
-      label: KEY_LABEL.FOREIGN_KEY,
-      meaning: toForeignKeyMeaning(fk, names)
+      label: KEY_LABEL.FOREIGN_KEY
     }))
   );
   const indexMarks = table.indexes.flatMap((idx) => {
@@ -33874,8 +33873,7 @@ var buildKeyLabels = (table, names) => {
     return (idx.columns ?? []).map((column) => ({
       column,
       kind,
-      label: toIndexLabel(idx),
-      meaning: toIndexMeaning(kind, idx, names)
+      label: toIndexLabel(idx)
     }));
   });
   const marks = [...primaryKeyMarks, ...foreignKeyMarks, ...indexMarks];
@@ -34095,8 +34093,8 @@ var drawRow = ({ labelsBefore, labelsAfter }, row, i2, names) => {
   const status = row.diff?.status;
   const color = status ? TEXT : void 0;
   const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
-  const listMarks = (labels) => labels?.columns.get(names.toKey(row.name)) ?? [];
-  const keys = status === STATUS.CHANGED ? drawKeyChanges(listMarks(labelsBefore), listMarks(labelsAfter)) : escapeLabel(listLabels(listMarks(row.after ? labelsAfter : labelsBefore)).join(" "));
+  const marks = (row.after ? labelsAfter : labelsBefore)?.columns.get(names.toKey(row.name)) ?? [];
+  const keys = escapeLabel(listLabels(marks).join(" "));
   const renamedFrom = row.diff?.changed.name ? row.diff.before?.renamedFrom : void 0;
   const label = renamedFrom ? `${row.name} (renamed from ${renamedFrom})` : row.name;
   const name2 = row.current.pk > 0 ? `<B>${escapeLabel(label)}</B>` : escapeLabel(label);
@@ -34105,22 +34103,6 @@ var drawRow = ({ labelsBefore, labelsAfter }, row, i2, names) => {
 var listLabels = (marks) => [...new Map(marks.map((mark) => [mark.label, mark.kind]))].toSorted(
   ([labelA, kindA], [labelB, kindB]) => KEY_ORDER.indexOf(kindA) - KEY_ORDER.indexOf(kindB) || labelA.localeCompare(labelB)
 ).map(([label]) => label);
-var drawKeyChanges = (marksBefore, marksAfter) => listLabels([...marksBefore, ...marksAfter]).flatMap((label) => {
-  const before = marksBefore.filter((mark) => mark.label === label);
-  const after = marksAfter.filter((mark) => mark.label === label);
-  const kept = before.reduce((matched, mark) => {
-    const match = after.find((other) => other.meaning === mark.meaning && !matched.has(other));
-    return match ? new Set(matched).add(match) : matched;
-  }, /* @__PURE__ */ new Set());
-  const text = escapeLabel(label);
-  const lost = escapeLabel(`${COLORS[STATUS.REMOVED].mark}${label}`);
-  const gained = escapeLabel(`${COLORS[STATUS.ADDED].mark}${label}`);
-  return [
-    ...kept.size > 0 ? [text] : [],
-    ...before.length > kept.size ? [drawFont(lost, KEY_CHANGE_TEXT[STATUS.REMOVED])] : [],
-    ...after.length > kept.size ? [drawFont(gained, KEY_CHANGE_TEXT[STATUS.ADDED])] : []
-  ];
-}).join(" ");
 var drawFooter = ({ before, after, diff }, names) => {
   const tableStatus = diff?.status;
   const removedForeignKeys = (diff?.relations.removed ?? []).flatMap((fk) => {
@@ -34196,9 +34178,8 @@ var drawPrimaryKeyRows = (before, after, tableStatus, names) => {
   if (!before || !after || tableStatus === STATUS.ADDED || tableStatus === STATUS.REMOVED) {
     return [];
   }
-  const listColumns = (table) => table.columns.filter((column) => column.pk > 0).sort((a3, b4) => a3.pk - b4.pk).map((column) => column.name);
-  const columnsBefore = listColumns(before);
-  const columnsAfter = listColumns(after);
+  const columnsBefore = listPrimaryKey(before);
+  const columnsAfter = listPrimaryKey(after);
   const toText = (columns) => `(${columns.join(", ")})`;
   if (columnsBefore.length === 0 && columnsAfter.length === 0) {
     return [];
@@ -34241,7 +34222,7 @@ var describeAttributes = ({ diff, before, after, current }) => {
 };
 var drawNullabilityChange = (before, after, isTypeChanged) => {
   const type = isTypeChanged ? `${before.type || EMPTY_MARK} \u2192 ${after.type || EMPTY_MARK}` : after.type;
-  const mark = after.notNull ? drawFont("?", KEY_CHANGE_TEXT[STATUS.REMOVED]) : drawFont("?", KEY_CHANGE_TEXT[STATUS.ADDED]);
+  const mark = after.notNull ? drawFont("?", NULL_CHANGE_TEXT[STATUS.REMOVED]) : drawFont("?", NULL_CHANGE_TEXT[STATUS.ADDED]);
   const text = escapeLabel(type);
   const label = text.trimEnd();
   return `${label}<B>${mark}</B>${text.slice(label.length)}`;
@@ -38966,7 +38947,6 @@ var listForeignKeyRisks = (td, before, after, names) => {
   });
   return [...added, ...cascading];
 };
-var listPrimaryKey = (table) => table.columns.filter((c4) => c4.pk > 0).sort((x8, y6) => x8.pk - y6.pk).map((c4) => c4.name);
 var formatKey = (columns) => columns.length === 0 ? EMPTY_MARK : `(${columns.join(", ")})`;
 var hasSameColumns = (x8, y6, names) => x8.columns.length === y6.columns.length && x8.columns.every((c4, i2) => names.isSame(c4, y6.columns[i2] ?? ""));
 
