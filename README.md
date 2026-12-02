@@ -25,7 +25,7 @@ products. Red is removed, green is added, and amber is changed.
 
 <img src="docs/images/demo-minimal.png" alt="ER diagram of the small demo schema: the added table order_items in green, the removed columns orders.product_id and users.phone in red, the changed type of orders.total and the changed ON DELETE of orders.user_id in amber" width="420">
 
-The comment on the [demo pull request](DEMO_PR_URL) lists these changes to
+The comment on the [demo pull request](https://github.com/torikatsupg/er-diff-action/pull/80) lists these changes to
 review:
 
 - Drops columns (2)
@@ -441,7 +441,7 @@ PGlite and libpg-query, and the font. The coding standards are in
 pull requests to this repository, once for each demo schema:
 
 - [`demo/minimal/migrations`](demo/minimal/migrations): the small SQLite schema
-  of the README example. The [demo pull request](DEMO_PR_URL) adds
+  of the README example. The [demo pull request](https://github.com/torikatsupg/er-diff-action/pull/80) adds
   `002_add_order_items.sql` on the branch `demo/minimal`.
 - [`demo/sqlite/migrations`](demo/sqlite/migrations) and
   [`demo/postgres/migrations`](demo/postgres/migrations): a fictional lending
