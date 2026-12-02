@@ -45,21 +45,25 @@ The diagram uses crow's foot notation and has no legend.
   one, zero or one, one or more, zero or more), derived from the foreign key's
   NOT NULL and uniqueness. Which columns take part is shown by the markers in
   the boxes: `PK`, `FK`, `UQ` (unique index or constraint) and `IX` (index).
-  `UQ*` / `IX*` mark a partial index (with a WHERE clause); partial and
-  expression indexes are also listed under the columns with their keys and
-  WHERE clause.
+  `UQ*` / `IX*` mark a partial index (with a WHERE clause). An expression
+  index marks no column; when it is added, removed or changed, its row under
+  the columns shows its keys, as a partial index's row shows its WHERE clause.
   Keys are not numbered: a column shows each marker once, even when it takes
   part in two foreign keys. Which columns a key spans is written under the
   columns and on its line, by column name.
-- The rows about keys, indexes and constraints sit under the columns,
-  separated from them by a thicker line.
+- The rows about keys, indexes and constraints that were added, removed or
+  changed sit under the columns, separated from them by a thicker line. A
+  foreign key or index that did not change has no row, and a table without
+  such rows has no line.
 - `?` after a type means the column allows NULL. `→` always means old → new,
   and the text before it says what changed. Defaults are shown after the type only on added, removed and changed columns, cut to 20 characters with `...` (the notes keep the full text of a changed default).
 - A primary key that was added, dropped or moved to other columns is written
   under the columns too: `+ PK (store_id, id)`, `- PK (id)`,
   `~ PK: columns (id) → (store_id, id)`. An unchanged primary key has no row.
-- Referential actions other than `NO ACTION` are listed under the columns
-  (`FK (member_id) to members ON DELETE CASCADE`).
+- The row of an added or removed foreign key names its referential actions
+  other than `NO ACTION` (`+ FK (member_id) to members ON DELETE CASCADE`). An
+  added or removed table lists only the foreign keys that have them, and no
+  indexes.
 - **Red**: removed tables, columns and indexes. **Green**: added ones. A removed
   or added table has its header in the same color.
 - **Amber**: columns whose type, NULL or default changed, and renamed tables
