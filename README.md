@@ -45,40 +45,38 @@ The diagram uses crow's foot notation and has no legend.
   one, zero or one, one or more, zero or more), derived from the foreign key's
   NOT NULL and uniqueness. Which columns take part is shown by the markers in
   the boxes: `PK`, `FK`, `UQ` (unique index or constraint) and `IX` (index).
-  `UQ*` / `IX*` mark a partial index (with a WHERE clause); partial and
-  expression indexes are also listed under the columns with their keys and
-  WHERE clause.
+  `UQ*` / `IX*` mark a partial index (with a WHERE clause). An expression
+  index marks no column; when it is added, removed or changed, its row under
+  the columns shows its keys, as a partial index's row shows its WHERE clause.
   Keys are not numbered: a column shows each marker once, even when it takes
   part in two foreign keys. Which columns a key spans is written under the
   columns and on its line, by column name.
-- The rows about keys, indexes and constraints sit under the columns,
-  separated from them by a thicker line.
+- The rows about keys, indexes and constraints that were added, removed or
+  changed sit under the columns, separated from them by a thicker line. A
+  foreign key or index that did not change has no row, and a table without
+  such rows has no line.
 - `?` after a type means the column allows NULL. `→` always means old → new,
   and the text before it says what changed. Defaults are shown after the type only on added, removed and changed columns, cut to 20 characters with `...` (the notes keep the full text of a changed default).
 - A primary key that was added, dropped or moved to other columns is written
   under the columns too: `+ PK (store_id, id)`, `- PK (id)`,
   `~ PK: columns (id) → (store_id, id)`. An unchanged primary key has no row.
-- Referential actions other than `NO ACTION` are listed under the columns
-  (`FK (member_id) to members ON DELETE CASCADE`).
+- The row of an added or removed foreign key names its referential actions
+  other than `NO ACTION` (`+ FK (member_id) to members ON DELETE CASCADE`). An
+  added or removed table lists only the foreign keys that have them, and no
+  indexes.
 - **Red**: removed tables, columns and indexes. **Green**: added ones. A removed
   or added table has its header in the same color.
-- **Amber**: columns whose type, NULL, default or keys (PK, FK, UQ) changed,
-  and renamed tables and columns.
+- **Amber**: columns whose type, NULL or default changed, and renamed tables
+  and columns. A column whose only change is the keys it takes part in is not
+  amber: the rows under the columns and the lines already say which keys
+  changed, and its table still counts as changed.
   The row shows a type or default change as `old → new`, e.g.
   `INTEGER → NUMERIC(10, 2)`. A NULL change is a bold `?` after the type, in
-  the colors of the key cell: dark red when the column became NOT NULL, dark
-  green when it became nullable. With a type change it follows `old → new`:
-  `INTEGER → TEXT` and the red `?`. A renamed column reads
-  `author_id (renamed from author)`. The key cell shows the markers of both
-  versions, with keys matched by what they are: a foreign key
-  by its columns and the table it points at, `UQ` and `IX` by their columns,
-  `PK` as `PK`. Per marker, it is plain when a key with it is still there,
-  `-` in dark red when the column lost a key with it, and `+` in dark green
-  when it gained one, so an amber row always shows what changed, also without
-  color: at most `FK -FK +FK`. A column whose foreign key now points at
-  another table shows `-FK +FK`. What changed in
-  the keys is written under the columns (see below). Other rows show only
-  their current markers; a removed column keeps its old ones.
+  dark red when the column became NOT NULL and dark green when it became
+  nullable. With a type change it follows `old → new`: `INTEGER → TEXT` and the
+  red `?`. A renamed column reads `author_id (renamed from author)`. The key
+  cell always shows the column's current markers, in the same style as the rest
+  of the row; a removed column keeps its old ones.
 - A relationship that now points at **another table** is drawn twice: the old
   line dashed red and the new line green.
 - A foreign key that **moved** to a parent that leads back to the old one is
@@ -214,7 +212,12 @@ pasted by a person cannot take over or suppress the comment.
 - **Changes**: the list of changes to review (when there are any), the
   diagram (scaled down to fit 800 × 360 pixels; click it for the full size),
   and all changes in a collapsed section. Very long lists are cut with
-  "and N more" to stay under GitHub's size limit.
+  "and N more" to stay under GitHub's size limit. A column is listed there only
+  for its own changes (`books: column isbn: NULL → NOT NULL`). The keys it takes
+  part in are listed as foreign keys, indexes and the primary key of the table:
+  `books: foreign key (imprint_id): now references imprints`,
+  `authors: unique index (name) added`,
+  `orders: primary key: columns (id) → (store_id, id)`.
 - **No changes**: when a later push removes the schema changes, the comment is
   replaced with "No schema changes". If there is no comment yet, none is created.
 - **A migration fails**: the comment names the file and shows the database's

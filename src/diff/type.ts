@@ -33,7 +33,6 @@ type ColumnChanges = {
   type?: true
   notNull?: true
   default?: true
-  keys?: true
 }
 
 export type ColumnDiff = {

@@ -2,7 +2,7 @@ import { ACTION } from '../schema/const.ts'
 import { createNameRules } from '../schema/name.ts'
 import type { Column, Dialect, ForeignKey, NameRules, Table } from '../schema/type.ts'
 import { EMPTY_MARK, RISK_KIND, STATUS } from './const.ts'
-import { describeIndex, describeIndexKeys } from './diff.ts'
+import { describeIndex, describeIndexKeys, listPrimaryKey } from './diff.ts'
 import type { ColumnDiff, IndexChange, Risk, SchemaDiff, TableDiff } from './type.ts'
 
 /**
@@ -227,12 +227,6 @@ const listForeignKeyRisks = (
 
   return [...added, ...cascading]
 }
-
-const listPrimaryKey = (table: Table) =>
-  table.columns
-    .filter((c) => c.pk > 0)
-    .sort((x, y) => x.pk - y.pk)
-    .map((c) => c.name)
 
 const formatKey = (columns: readonly string[]) =>
   columns.length === 0 ? EMPTY_MARK : `(${columns.join(', ')})`

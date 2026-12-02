@@ -1,4 +1,4 @@
-import { CARDINALITY, KEY_KIND, STATUS } from '../diff/const.ts'
+import { CARDINALITY, STATUS } from '../diff/const.ts'
 
 /** How far a diagram got: planned as DOT, rendered as PNG, or left out. */
 export const DIAGRAM = {
@@ -40,22 +40,27 @@ export const SYMBOL = {
   [CARDINALITY.ZERO_OR_MORE]: 'crowodot',
 } as const
 
-/** Key markers in the boxes, in the same words the notes use for key changes. */
+/** Key markers in the boxes. */
 export const KEY_LABEL = {
-  ...KEY_KIND,
+  PRIMARY_KEY: 'PK',
+  FOREIGN_KEY: 'FK',
+  UNIQUE: 'UQ',
   INDEX: 'IX',
 } as const
+
+/** Follows UQ or IX for a partial index. */
+export const PARTIAL_MARK = '*'
 
 /** The order of the markers in a key cell. */
 export const KEY_ORDER = Object.values(KEY_LABEL)
 
 /**
- * Key markers a changed column lost or gained, and the "?" of a column that became
- * NOT NULL or nullable. The line colours are only just readable as small text on
- * the changed row (5.0:1 and 4.7:1), so these are the next darker shades of the
- * same red and green (7.3:1 and 6.9:1 on the changed row).
+ * The "?" of a column that became NOT NULL (removed) or nullable (added). The line
+ * colours are only just readable as small text on the changed row (5.0:1 and 4.7:1),
+ * so these are the next darker shades of the same red and green (7.3:1 and 6.9:1 on
+ * the changed row).
  */
-export const KEY_CHANGE_TEXT = {
+export const NULL_CHANGE_TEXT = {
   [STATUS.REMOVED]: '#a40e26',
   [STATUS.ADDED]: '#116329',
 } as const

@@ -13,7 +13,6 @@ import type {
 } from '../schema/type.ts'
 import { deriveRelationEnds } from './cardinality.ts'
 import { EMPTY_MARK, IDENTIFIER_QUOTE, MULTIPLICITY, STATUS } from './const.ts'
-import { buildKeySignature } from './keys.ts'
 import type {
   ColumnDiff,
   ColumnResult,
@@ -111,6 +110,13 @@ export const describeIndex = (index: Index, names: NameRules) => {
   return `${index.partial ? 'partial ' : ''}${kind} ${describeIndexKeys(index, names)}`
 }
 
+/** The columns of a table's primary key, in the key's order. */
+export const listPrimaryKey = (table: Table) =>
+  table.columns
+    .filter((c) => c.pk > 0)
+    .sort((a, b) => a.pk - b.pk)
+    .map((c) => c.name)
+
 /** The keys of an index and its WHERE clause: "(a, b) WHERE c". */
 export const describeIndexKeys = (index: Index, names: NameRules) => {
   const { keys, where } = formatIndexParts(index, names)
@@ -204,9 +210,16 @@ const diffTable = (
 
   const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : []
   const columns = diffColumns(before, after, names)
+  const primaryKeyNotes = describePrimaryKeyChange(before, after, names)
   const relations = diffRelations(before, after, names, afterTables)
   const indexes = diffIndexes(before, after, names)
-  const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes]
+  const notes = [
+    ...renamedNotes,
+    ...columns.notes,
+    ...primaryKeyNotes,
+    ...relations.notes,
+    ...indexes.notes,
+  ]
   if (notes.length === 0) {
     return undefined
   }
@@ -245,7 +258,7 @@ const diffColumns = (before: Table, after: Table, names: NameRules) => {
       ]
     }
 
-    const { diff, what } = compareColumn(before, bc, after, ac, names)
+    const { diff, what } = compareColumn(bc, ac)
     return what.length > 0
       ? [
           {
@@ -283,14 +296,15 @@ const diffColumns = (before: Table, after: Table, names: NameRules) => {
   }
 }
 
-const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, names: NameRules) => {
+/**
+ * Only the column's own definition: the keys it takes part in are written in the
+ * notes of the foreign keys, indexes and primary key instead.
+ */
+const compareColumn = (bc: Column, ac: Column) => {
   const isRenamed = bc.renamedFrom !== undefined
   const isTypeChanged = bc.type !== ac.type
   const isNotNullChanged = bc.notNull !== ac.notNull
   const isDefaultChanged = bc.default !== ac.default
-  const beforeKeys = buildKeySignature(before, bc, names)
-  const afterKeys = buildKeySignature(after, ac, names)
-  const areKeysChanged = beforeKeys !== afterKeys
   const what = [
     ...(bc.renamedFrom === undefined ? [] : [`renamed from ${bc.renamedFrom}`]),
     ...(isTypeChanged ? [`type ${bc.type || EMPTY_MARK} → ${ac.type || EMPTY_MARK}`] : []),
@@ -298,7 +312,6 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, name
     ...(isDefaultChanged
       ? [`default ${bc.default ?? EMPTY_MARK} → ${ac.default ?? EMPTY_MARK}`]
       : []),
-    ...(areKeysChanged ? [`keys ${beforeKeys || EMPTY_MARK} → ${afterKeys || EMPTY_MARK}`] : []),
   ]
   const diff = {
     status: STATUS.CHANGED,
@@ -309,11 +322,30 @@ const compareColumn = (before: Table, bc: Column, after: Table, ac: Column, name
       ...(isTypeChanged ? { type: true as const } : {}),
       ...(isNotNullChanged ? { notNull: true as const } : {}),
       ...(isDefaultChanged ? { default: true as const } : {}),
-      ...(areKeysChanged ? { keys: true as const } : {}),
     },
   } satisfies ColumnDiff
 
   return { diff, what }
+}
+
+/** The primary key, in its order, when it was added, dropped or moved to other columns. */
+const describePrimaryKeyChange = (before: Table, after: Table, names: NameRules) => {
+  const old = listPrimaryKey(before)
+  const now = listPrimaryKey(after)
+  const toText = (columns: readonly string[]) => `(${columns.join(', ')})`
+  if (names.toKey(old.join(',')) === names.toKey(now.join(','))) {
+    return []
+  }
+
+  if (old.length === 0) {
+    return [`primary key ${toText(now)} added`]
+  }
+
+  if (now.length === 0) {
+    return [`primary key ${toText(old)} removed`]
+  }
+
+  return [`primary key: columns ${toText(old)} → ${toText(now)}`]
 }
 
 /**
