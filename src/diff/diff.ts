@@ -105,15 +105,29 @@ export const applyRenames = (before: Schema, renames: Renames): Schema => {
   }
 }
 
-export const describeIndex = (index: Index) => {
+export const describeIndex = (index: Index, names: NameRules) => {
   const kind = index.unique ? 'unique index' : 'index'
 
-  return `${index.partial ? 'partial ' : ''}${kind} ${describeIndexKeys(index)}`
+  return `${index.partial ? 'partial ' : ''}${kind} ${describeIndexKeys(index, names)}`
 }
 
 /** The keys of an index and its WHERE clause: "(a, b) WHERE c". */
-export const describeIndexKeys = (index: Index) =>
-  `(${index.keys})${index.where ? ` WHERE ${index.where}` : ''}`
+export const describeIndexKeys = (index: Index, names: NameRules) => {
+  const { keys, where } = formatIndexParts(index, names)
+
+  return `(${keys})${where ? ` WHERE ${where}` : ''}`
+}
+
+/**
+ * The keys and the WHERE clause of an index as shown, which only the display
+ * reads: the database's own quotes taken off the names that do not need them,
+ * and the keys separated by ", ", as in the other rows. The signature, the
+ * pairing and the key markers keep reading the text as the database wrote it.
+ */
+export const formatIndexParts = (index: Index, names: NameRules) => ({
+  keys: splitList(index.keys).map(names.unquote).join(', '),
+  where: index.where === null ? null : names.unquote(index.where),
+})
 
 const diffTable = (
   before: Table | undefined,
@@ -507,7 +521,7 @@ const diffIndexes = (before: Table, after: Table, names: NameRules) => {
   const changed = pairIndexes(removed, added, names).map(
     (pair): IndexChange => ({
       ...pair,
-      what: describeIndexChanges(pair.before, pair.after),
+      what: describeIndexChanges(pair.before, pair.after, names),
     }),
   )
   const isPaired = (index: Index) => changed.some((c) => c.before === index || c.after === index)
@@ -519,9 +533,9 @@ const diffIndexes = (before: Table, after: Table, names: NameRules) => {
       changed,
     },
     notes: [
-      ...changed.map((c) => `${describeIndex(c.after)}: ${c.what.join('; ')}`),
-      ...removed.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i)} removed`),
-      ...added.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i)} added`),
+      ...changed.map((c) => `${describeIndex(c.after, names)}: ${c.what.join('; ')}`),
+      ...removed.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i, names)} removed`),
+      ...added.filter((i) => !isPaired(i)).map((i) => `${describeIndex(i, names)} added`),
     ],
   }
 }
@@ -554,12 +568,14 @@ const pairIndexes = (removed: readonly Index[], added: readonly Index[], names: 
   })
 }
 
-const describeIndexChanges = (old: Index, now: Index) => {
+const describeIndexChanges = (old: Index, now: Index, names: NameRules) => {
+  const oldParts = formatIndexParts(old, names)
+  const nowParts = formatIndexParts(now, names)
   const what = [
-    ...(old.keys === now.keys ? [] : [`columns (${old.keys}) → (${now.keys})`]),
-    ...(old.where === now.where
+    ...(oldParts.keys === nowParts.keys ? [] : [`columns (${oldParts.keys}) → (${nowParts.keys})`]),
+    ...(oldParts.where === nowParts.where
       ? []
-      : [`WHERE ${old.where ?? EMPTY_MARK} → ${now.where ?? EMPTY_MARK}`]),
+      : [`WHERE ${oldParts.where ?? EMPTY_MARK} → ${nowParts.where ?? EMPTY_MARK}`]),
   ]
 
   // Anything else, such as the method of a PostgreSQL index, is only in the definition.

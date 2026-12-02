@@ -23,7 +23,7 @@ Dependencies run in one direction: `index.ts → run.ts → github, git, comment
     - the new key holds all the old key's columns, and every column it adds is NOT NULL in the head;
     - the new parent's own foreign key takes the old columns, with the same referenced columns, on to the old parent;
     - both the new key and that key of the new parent have the old key's ON DELETE and ON UPDATE.
-  - A move keeps every row reaching the old parent, with the same delete and update behaviour, so the diagram draws one yellow line to the new parent, labelled "moved from" the old one.
+  - A move keeps every row reaching the old parent, with the same delete and update behaviour, so the diagram draws one amber line to the new parent, labelled "moved from" the old one.
   - `compareMigrations` in `src/diff/compare.ts` is the whole comparison: it applies each side's migrations, matches renamed tables and columns, diffs the schemas and finds the risks. A migration that fails to apply comes back as a `COMPARISON.FAILED` result with its side instead of being thrown. `src/run.ts` and `scripts/renderLocal.ts` both use it.
 - `src/diagram` chooses what the diagram covers, builds the DOT, and renders it to PNG. It owns everything about how the diagram looks, including the crow's foot arrow shapes (`SYMBOL`) and the key markers in the boxes (`KEY_LABEL`, `buildKeyLabels`).
   - `planDiagram` in `src/diagram/diagram.ts` returns the DOT, or why the diagram is left out (no table to draw, more than `max-tables`). `renderDiagram` returns the PNG with its size, or why it is left out (more than `MAX_PIXELS`). Each result carries a `kind` from `DIAGRAM`.

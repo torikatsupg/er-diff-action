@@ -32794,7 +32794,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 23;
+var FORMAT = 24;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -33104,12 +33104,70 @@ var RENAME_KIND = {
   TABLE: "table",
   COLUMN: "column"
 };
+var NAME_QUOTES = {
+  [DIALECT.SQLITE]: /* @__PURE__ */ new Set([
+    SQL_CHAR.DOUBLE_QUOTE,
+    SQL_CHAR.BACKTICK,
+    SQL_CHAR.OPEN_BRACKET
+  ]),
+  [DIALECT.POSTGRES]: /* @__PURE__ */ new Set([SQL_CHAR.DOUBLE_QUOTE])
+};
+var NAME_CLOSE_QUOTE = /* @__PURE__ */ new Map([
+  [SQL_CHAR.DOUBLE_QUOTE, SQL_CHAR.DOUBLE_QUOTE],
+  [SQL_CHAR.BACKTICK, SQL_CHAR.BACKTICK],
+  [SQL_CHAR.OPEN_BRACKET, SQL_CHAR.CLOSE_BRACKET]
+]);
+var NAME_NEIGHBOR = /[A-Za-z0-9_$&\u0080-\uffff"'`[\]]/;
+var EXPRESSION_KEYWORDS = /* @__PURE__ */ new Set([
+  "NULL",
+  "TRUE",
+  "FALSE",
+  "CURRENT_DATE",
+  "CURRENT_TIME",
+  "CURRENT_TIMESTAMP",
+  "LOCALTIME",
+  "LOCALTIMESTAMP",
+  "CURRENT_USER",
+  "CURRENT_ROLE",
+  "CURRENT_CATALOG",
+  "CURRENT_SCHEMA",
+  "SESSION_USER",
+  "USER",
+  "AND",
+  "OR",
+  "NOT",
+  "IS",
+  "ISNULL",
+  "NOTNULL",
+  "IN",
+  "LIKE",
+  "ILIKE",
+  "GLOB",
+  "REGEXP",
+  "MATCH",
+  "SIMILAR",
+  "BETWEEN",
+  "ESCAPE",
+  "EXISTS",
+  "COLLATE",
+  "ASC",
+  "DESC",
+  "NULLS",
+  "CASE",
+  "WHEN",
+  "THEN",
+  "ELSE",
+  "END",
+  "CAST",
+  "DISTINCT",
+  "WHERE"
+]);
 var SQL_QUOTED = /('(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])/;
 var PAREN_PADDING = /\s*([(),])\s*/g;
 var QUOTED_IDENTIFIER = /"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g;
 var SQLITE_FILE_KEYWORD = /ATTACH|VACUUM/i;
 var SQLITE_RENAME_KEYWORD = /RENAME/i;
-var SQLITE_PLAIN_NAME = /^[A-Za-z_\u0080-\uffff][A-Za-z0-9_$\u0080-\uffff]*$/;
+var PLAIN_NAME = /^[A-Za-z_\u0080-\uffff][A-Za-z0-9_$\u0080-\uffff]*$/;
 var SQLITE_FILE_WRITE = /^(?:ATTACH\b|VACUUM\b[\s\S]*\bINTO\b)/i;
 var SQLITE_LEADING_FILLER = /^(?:\s+|;|--[^\n]*(?:\n|$)|\/\*[\s\S]*?(?:\*\/|$))*/;
 var SQLITE_TABLE_TYPE = {
@@ -33174,6 +33232,176 @@ var PG_OBJECT_TYPE = {
 var PG_INDEX_USING = / USING \w+ \(/;
 var PG_INDEX_WHERE = / WHERE \(?([\s\S]*?)\)?$/;
 
+// src/schema/sql.ts
+var findChecks = (sql) => [...scanChecks(sql)];
+var matchParen = (sql, open2) => {
+  let depth = 0;
+  let i2 = open2;
+  while (i2 < sql.length) {
+    const ch = sql.charAt(i2);
+    if (QUOTE_CHARS.has(ch)) {
+      i2 = skipQuoted(sql, i2, ch);
+      continue;
+    }
+    if (ch === SQL_CHAR.OPEN_PAREN) {
+      depth += 1;
+    }
+    if (ch === SQL_CHAR.CLOSE_PAREN) {
+      depth -= 1;
+      if (depth === BALANCED_DEPTH) {
+        return i2;
+      }
+    }
+    i2 += 1;
+  }
+  return sql.length;
+};
+var collapseWhitespace = (text) => text.replace(WHITESPACE_RUN, " ").trim();
+var splitList = (sql) => {
+  const commas = [...scanListCommas(sql)];
+  const starts = [0, ...commas.map((comma) => comma + 1)];
+  return starts.map((start2, i2) => sql.slice(start2, commas[i2] ?? sql.length).trim());
+};
+var isLastNameQuoted = (sql) => {
+  let i2 = 0;
+  let isQuoted = false;
+  while (i2 < sql.length) {
+    const ch = sql.charAt(i2);
+    if (QUOTE_CHARS.has(ch)) {
+      isQuoted = true;
+      i2 = skipQuoted(sql, i2, ch);
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      isQuoted = true;
+      i2 = skipBracketed(sql, i2);
+    } else if (isCommentStart(sql, i2)) {
+      i2 = skipComment(sql, i2);
+    } else if (WHITESPACE.test(ch) || ch === SQL_CHAR.SEMICOLON) {
+      i2 += 1;
+    } else {
+      isQuoted = false;
+      i2 = IDENTIFIER_START.test(ch) ? skipWord(sql, i2) : i2 + 1;
+    }
+  }
+  return isQuoted;
+};
+var unquoteNames = (sql, dialect) => [...scanDisplayParts(sql, NAME_QUOTES[dialect])].join("");
+function* scanChecks(sql) {
+  let i2 = 0;
+  while (i2 < sql.length) {
+    const ch = sql.charAt(i2);
+    if (QUOTE_CHARS.has(ch)) {
+      i2 = skipQuoted(sql, i2, ch);
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      i2 = skipBracketed(sql, i2);
+    } else if (isCommentStart(sql, i2)) {
+      i2 = skipComment(sql, i2);
+    } else if (IDENTIFIER_START.test(ch)) {
+      const wordEnd = skipWord(sql, i2);
+      const word = sql.slice(i2, wordEnd);
+      const open2 = skipWhitespace(sql, wordEnd);
+      if (word.toUpperCase() === SQL_KEYWORD.CHECK && sql.charAt(open2) === SQL_CHAR.OPEN_PAREN) {
+        const close = matchParen(sql, open2);
+        yield collapseWhitespace(sql.slice(open2 + 1, close));
+        i2 = close + 1;
+      } else {
+        i2 = wordEnd;
+      }
+    } else {
+      i2 += 1;
+    }
+  }
+}
+var isCommentStart = (sql, i2) => sql.startsWith(SQL_TOKEN.LINE_COMMENT, i2) || sql.startsWith(SQL_TOKEN.BLOCK_COMMENT_START, i2);
+var skipComment = (sql, start2) => {
+  if (sql.startsWith(SQL_TOKEN.LINE_COMMENT, start2)) {
+    const end2 = sql.indexOf("\n", start2);
+    return end2 < 0 ? sql.length : end2 + 1;
+  }
+  const end = sql.indexOf(SQL_TOKEN.BLOCK_COMMENT_END, start2 + SQL_TOKEN.BLOCK_COMMENT_START.length);
+  return end < 0 ? sql.length : end + SQL_TOKEN.BLOCK_COMMENT_END.length;
+};
+var skipQuoted = (sql, start2, quote) => {
+  let i2 = start2 + 1;
+  while (i2 < sql.length) {
+    if (sql.charAt(i2) !== quote) {
+      i2 += 1;
+    } else if (sql.charAt(i2 + 1) === quote) {
+      i2 += 2;
+    } else {
+      return i2 + 1;
+    }
+  }
+  return sql.length;
+};
+var skipBracketed = (sql, start2) => {
+  const end = sql.indexOf(SQL_CHAR.CLOSE_BRACKET, start2 + 1);
+  return end < 0 ? sql.length : end + 1;
+};
+var skipWord = (sql, start2) => {
+  let i2 = start2;
+  while (i2 < sql.length && IDENTIFIER_PART.test(sql.charAt(i2))) {
+    i2 += 1;
+  }
+  return i2;
+};
+var skipWhitespace = (sql, start2) => {
+  let i2 = start2;
+  while (i2 < sql.length && WHITESPACE.test(sql.charAt(i2))) {
+    i2 += 1;
+  }
+  return i2;
+};
+function* scanListCommas(sql) {
+  let i2 = 0;
+  while (i2 < sql.length) {
+    const ch = sql.charAt(i2);
+    if (QUOTE_CHARS.has(ch)) {
+      i2 = skipQuoted(sql, i2, ch);
+    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
+      i2 = skipBracketed(sql, i2);
+    } else if (ch === SQL_CHAR.OPEN_PAREN) {
+      i2 = matchParen(sql, i2) + 1;
+    } else {
+      if (ch === SQL_CHAR.COMMA) {
+        yield i2;
+      }
+      i2 += 1;
+    }
+  }
+}
+function* scanDisplayParts(sql, quotes) {
+  let i2 = 0;
+  while (i2 < sql.length) {
+    const ch = sql.charAt(i2);
+    const end = findVerbatimEnd(sql, i2, quotes);
+    if (end !== void 0) {
+      yield sql.slice(i2, end);
+      i2 = end;
+    } else if (quotes.has(ch)) {
+      const close = ch === SQL_CHAR.OPEN_BRACKET ? skipBracketed(sql, i2) : skipQuoted(sql, i2, ch);
+      yield unquoteName(sql, i2, close);
+      i2 = close;
+    } else {
+      yield ch;
+      i2 += 1;
+    }
+  }
+}
+var findVerbatimEnd = (sql, i2, quotes) => {
+  const ch = sql.charAt(i2);
+  if (isCommentStart(sql, i2)) {
+    return skipComment(sql, i2);
+  }
+  return QUOTE_CHARS.has(ch) && !quotes.has(ch) ? skipQuoted(sql, i2, ch) : void 0;
+};
+var unquoteName = (sql, start2, end) => {
+  const quoted = sql.slice(start2, end);
+  const name2 = quoted.slice(1, -1);
+  const isClosed = quoted.length > 1 && quoted.endsWith(NAME_CLOSE_QUOTE.get(quoted.charAt(0)) ?? "");
+  const isAlone = !NAME_NEIGHBOR.test(sql.charAt(start2 - 1)) && !NAME_NEIGHBOR.test(sql.charAt(end));
+  return isClosed && isAlone && PLAIN_NAME.test(name2) && !EXPRESSION_KEYWORDS.has(name2.toUpperCase()) ? name2 : quoted;
+};
+
 // src/schema/name.ts
 var createNameRules = (dialect) => {
   const isCaseSensitive = dialect === DIALECT.POSTGRES;
@@ -33189,7 +33417,8 @@ var createNameRules = (dialect) => {
       const keys = new Set(a3.map(toKey));
       return b4.every((x8) => keys.has(toKey(x8)));
     },
-    findTable: (tables, name2) => tables.get(name2) ?? [...tables.values()].find((t2) => isSame(t2.name, name2))
+    findTable: (tables, name2) => tables.get(name2) ?? [...tables.values()].find((t2) => isSame(t2.name, name2)),
+    unquote: (sql) => unquoteNames(sql, dialect)
   };
 };
 var compareNames = (a3, b4) => {
@@ -33198,9 +33427,6 @@ var compareNames = (a3, b4) => {
   }
   return a3 > b4 ? 1 : 0;
 };
-
-// src/utils/escapeHtml.ts
-var escapeHtml = (text) => text.replace(HTML_SPECIAL_CHAR, (char) => HTML_ESCAPE.get(char) ?? char);
 
 // src/diff/keys.ts
 var buildKeySignature = (table, column, names) => {
@@ -33215,6 +33441,417 @@ var buildKeySignature = (table, column, names) => {
 };
 var toForeignKeyMeaning = (fk, names) => `${KEY_KIND.FOREIGN_KEY}(${fk.columns.map(names.toKey).sort().join(",")}) to ${names.toKey(fk.refTable)}`;
 var toIndexMeaning = (kind, index, names) => `${kind}${index.partial ? PARTIAL_MARK : ""}(${(index.columns ?? []).map(names.toKey).sort().join(",")})`;
+
+// src/diff/diff.ts
+var diffSchemas = (before, after) => {
+  const names = createNameRules(after.dialect);
+  const displayNameByKey = new Map(
+    [...before.tables.values(), ...after.tables.values()].map((t2) => [names.toKey(t2.name), t2.name])
+  );
+  const tables = new Map(
+    [...displayNameByKey.entries()].sort((a3, b4) => compareNames(a3[0], b4[0])).flatMap(([key, displayName]) => {
+      const diff = diffTable(
+        names.findTable(before.tables, displayName),
+        names.findTable(after.tables, displayName),
+        displayName,
+        names,
+        after.tables
+      );
+      return diff ? [[key, diff]] : [];
+    })
+  );
+  const others = diffOthers(before.others, after.others, names);
+  return {
+    tables,
+    others,
+    hasChanges: tables.size > 0 || others.added.length + others.removed.length + others.changed.length > 0
+  };
+};
+var applyRenames = (before, renames) => {
+  if (renames.tables.length === 0 && renames.columns.length === 0) {
+    return before;
+  }
+  const names = createNameRules(before.dialect);
+  const renameTable = (name2) => renames.tables.find((r3) => names.isSame(r3.from, name2))?.to ?? name2;
+  const findColumnRename2 = (table, column) => renames.columns.find((r3) => names.isSame(r3.table, table) && names.isSame(r3.to, column));
+  const entries = [...before.tables.values()].map((t2) => {
+    const name2 = renameTable(t2.name);
+    const { renamedFrom: _earlier, ...rest } = t2;
+    return [
+      name2,
+      {
+        ...rest,
+        name: name2,
+        ...name2 === t2.name ? {} : { renamedFrom: t2.name },
+        columns: t2.columns.map((c4) => {
+          const rename2 = findColumnRename2(t2.name, c4.name);
+          return rename2 ? { ...c4, renamedFrom: rename2.from } : c4;
+        }),
+        foreignKeys: t2.foreignKeys.map((fk) => ({ ...fk, refTable: renameTable(fk.refTable) }))
+      }
+    ];
+  });
+  return {
+    ...before,
+    tables: new Map(entries.sort((a3, b4) => compareNames(a3[0], b4[0]))),
+    others: before.others.map((o5) => ({
+      ...o5,
+      table: o5.table === null ? null : renameTable(o5.table)
+    }))
+  };
+};
+var describeIndex = (index, names) => {
+  const kind = index.unique ? "unique index" : "index";
+  return `${index.partial ? "partial " : ""}${kind} ${describeIndexKeys(index, names)}`;
+};
+var describeIndexKeys = (index, names) => {
+  const { keys, where } = formatIndexParts(index, names);
+  return `(${keys})${where ? ` WHERE ${where}` : ""}`;
+};
+var formatIndexParts = (index, names) => ({
+  keys: splitList(index.keys).map(names.unquote).join(", "),
+  where: index.where === null ? null : names.unquote(index.where)
+});
+var diffTable = (before, after, displayName, names, afterTables) => {
+  if (before && !after) {
+    return {
+      name: displayName,
+      status: STATUS.REMOVED,
+      before,
+      after: null,
+      columns: new Map(
+        before.columns.map((c4) => [
+          names.toKey(c4.name),
+          {
+            status: STATUS.REMOVED,
+            before: c4,
+            after: null,
+            changed: {}
+          }
+        ])
+      ),
+      relations: {
+        removed: [...before.foreignKeys],
+        added: [],
+        changed: [],
+        moved: []
+      },
+      indexes: {
+        removed: [...before.indexes],
+        added: [],
+        changed: []
+      },
+      notes: ["table removed"]
+    };
+  }
+  if (after && !before) {
+    return {
+      name: after.name,
+      status: STATUS.ADDED,
+      before: null,
+      after,
+      columns: new Map(
+        after.columns.map((c4) => [
+          names.toKey(c4.name),
+          {
+            status: STATUS.ADDED,
+            before: null,
+            after: c4,
+            changed: {}
+          }
+        ])
+      ),
+      relations: {
+        removed: [],
+        added: [...after.foreignKeys],
+        changed: [],
+        moved: []
+      },
+      indexes: {
+        removed: [],
+        added: [...after.indexes],
+        changed: []
+      },
+      notes: ["table added"]
+    };
+  }
+  if (!before || !after) {
+    return void 0;
+  }
+  const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : [];
+  const columns = diffColumns(before, after, names);
+  const relations = diffRelations(before, after, names, afterTables);
+  const indexes = diffIndexes(before, after, names);
+  const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes];
+  if (notes.length === 0) {
+    return void 0;
+  }
+  return {
+    name: after.name,
+    status: STATUS.CHANGED,
+    before,
+    after,
+    columns: columns.diffs,
+    relations: relations.diff,
+    indexes: indexes.diff,
+    ...before.renamedFrom ? { renamedFrom: before.renamedFrom } : {},
+    notes
+  };
+};
+var diffColumns = (before, after, names) => {
+  const results = before.columns.flatMap((bc) => {
+    const key = names.toKey(bc.name);
+    const ac = after.columns.find((c4) => names.isSame(c4.name, bc.name));
+    if (!ac) {
+      const diff2 = {
+        status: STATUS.REMOVED,
+        before: bc,
+        after: null,
+        changed: {}
+      };
+      return [
+        {
+          key,
+          diff: diff2,
+          note: `column ${bc.name} removed`,
+          isRemoved: true
+        }
+      ];
+    }
+    const { diff, what } = compareColumn(before, bc, after, ac, names);
+    return what.length > 0 ? [
+      {
+        key,
+        diff,
+        note: `column ${ac.name}: ${what.join("; ")}`,
+        isRemoved: false
+      }
+    ] : [];
+  });
+  const added = after.columns.filter(
+    (ac) => !before.columns.some((c4) => names.isSame(c4.name, ac.name))
+  );
+  return {
+    diffs: new Map([
+      ...results.map((r3) => [r3.key, r3.diff]),
+      ...added.map((c4) => [
+        names.toKey(c4.name),
+        {
+          status: STATUS.ADDED,
+          before: null,
+          after: c4,
+          changed: {}
+        }
+      ])
+    ]),
+    notes: [
+      ...results.filter((r3) => !r3.isRemoved).map((r3) => r3.note),
+      ...results.filter((r3) => r3.isRemoved).map((r3) => r3.note),
+      ...added.map((c4) => `column ${c4.name} added`)
+    ]
+  };
+};
+var compareColumn = (before, bc, after, ac, names) => {
+  const isRenamed = bc.renamedFrom !== void 0;
+  const isTypeChanged = bc.type !== ac.type;
+  const isNotNullChanged = bc.notNull !== ac.notNull;
+  const isDefaultChanged = bc.default !== ac.default;
+  const beforeKeys = buildKeySignature(before, bc, names);
+  const afterKeys = buildKeySignature(after, ac, names);
+  const areKeysChanged = beforeKeys !== afterKeys;
+  const what = [
+    ...bc.renamedFrom === void 0 ? [] : [`renamed from ${bc.renamedFrom}`],
+    ...isTypeChanged ? [`type ${bc.type || EMPTY_MARK} \u2192 ${ac.type || EMPTY_MARK}`] : [],
+    ...isNotNullChanged ? [ac.notNull ? "NULL \u2192 NOT NULL" : "NOT NULL \u2192 NULL"] : [],
+    ...isDefaultChanged ? [`default ${bc.default ?? EMPTY_MARK} \u2192 ${ac.default ?? EMPTY_MARK}`] : [],
+    ...areKeysChanged ? [`keys ${beforeKeys || EMPTY_MARK} \u2192 ${afterKeys || EMPTY_MARK}`] : []
+  ];
+  const diff = {
+    status: STATUS.CHANGED,
+    before: bc,
+    after: ac,
+    changed: {
+      ...isRenamed ? { name: true } : {},
+      ...isTypeChanged ? { type: true } : {},
+      ...isNotNullChanged ? { notNull: true } : {},
+      ...isDefaultChanged ? { default: true } : {},
+      ...areKeysChanged ? { keys: true } : {}
+    }
+  };
+  return { diff, what };
+};
+var diffRelations = (before, after, names, afterTables) => {
+  const unchanged = pairForeignKeys(
+    before.foreignKeys,
+    after.foreignKeys,
+    (o5, n3) => describeLine(before, o5, names) === describeLine(after, n3, names)
+  );
+  const joinColumns = (fk) => fk.columns.map(names.toKey).join(",");
+  const same = pairForeignKeys(unchanged.removed, unchanged.added, (o5, n3) => {
+    if (!names.isSame(o5.refTable, n3.refTable)) {
+      return false;
+    }
+    if (o5.name && n3.name) {
+      return o5.name === n3.name;
+    }
+    return !o5.name && !n3.name && joinColumns(o5) === joinColumns(n3);
+  });
+  const isAloneToTable = (fk, list) => list.every((other) => other === fk || !names.isSame(other.refTable, fk.refTable));
+  const alone = pairForeignKeys(
+    same.removed,
+    same.added,
+    (o5, n3) => names.isSame(o5.refTable, n3.refTable) && isAloneToTable(o5, same.removed) && isAloneToTable(n3, same.added)
+  );
+  const moved = findMove(after, alone.removed, alone.added, afterTables, names);
+  const removed = alone.removed.filter((old) => !moved.some((m7) => m7.before === old));
+  const added = alone.added.filter((n3) => !moved.some((m7) => m7.after === n3));
+  const changed = [...same.pairs, ...alone.pairs].map(
+    (pair) => ({
+      ...pair,
+      what: describeRelationChanges(before, pair.before, after, pair.after, names)
+    })
+  );
+  const describeKey = (fk) => `(${fk.columns.join(", ")}) to ${fk.refTable}`;
+  const notes = [
+    ...changed.map((c4) => `foreign key ${describeKey(c4.after)}: ${c4.what.join("; ")}`),
+    ...moved.map((m7) => `foreign key ${describeKey(m7.before)} moved to ${describeKey(m7.after)}`),
+    ...removed.flatMap((old) => {
+      const replacement = added.find((n3) => joinColumns(n3) === joinColumns(old));
+      return replacement ? [`foreign key (${old.columns.join(", ")}): now references ${replacement.refTable}`] : [`foreign key ${describeKey(old)} removed`];
+    }),
+    ...added.filter((fk) => !removed.some((o5) => joinColumns(o5) === joinColumns(fk))).map((fk) => `foreign key ${describeKey(fk)} added`)
+  ];
+  return {
+    diff: {
+      removed,
+      added,
+      changed,
+      moved
+    },
+    notes
+  };
+};
+var pairForeignKeys = (removed, added, isMatch) => {
+  const taken = /* @__PURE__ */ new Set();
+  const pairs = removed.flatMap((old) => {
+    const match = added.find((n3) => !taken.has(n3) && isMatch(old, n3));
+    if (!match) {
+      return [];
+    }
+    taken.add(match);
+    return [{ before: old, after: match }];
+  });
+  return {
+    pairs,
+    removed: removed.filter((old) => !pairs.some((p5) => p5.before === old)),
+    added: added.filter((n3) => !taken.has(n3))
+  };
+};
+var describeLine = (table, fk, names) => {
+  const ends = deriveRelationEnds(table, fk, names);
+  const line = [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join("|");
+  return `${names.toKey(line)}#${names.toKey(`${fk.columns.join(",")}>${fk.refColumns.join(",")}`)}`;
+};
+var findMove = (after, removed, added, afterTables, names) => {
+  const [old, ...otherRemoved] = removed;
+  const [now, ...otherAdded] = added;
+  if (!old || !now || otherRemoved.length > 0 || otherAdded.length > 0) {
+    return [];
+  }
+  const refColumnByColumn = new Map(
+    now.columns.map((column, i2) => [names.toKey(column), now.refColumns[i2] ?? ""])
+  );
+  const carried = old.columns.flatMap((column) => refColumnByColumn.get(names.toKey(column)) ?? []);
+  const toPairs = (columns, refColumns) => columns.map((column, i2) => names.toKey(`${column}>${refColumns[i2] ?? ""}`)).sort().join(",");
+  const hasSameActions = (fk) => fk.onDelete === old.onDelete && fk.onUpdate === old.onUpdate;
+  const isCarriedOn = (fk) => names.isSame(fk.refTable, old.refTable) && toPairs(fk.columns, fk.refColumns) === toPairs(carried, old.refColumns) && hasSameActions(fk);
+  const areAddedNotNull = now.columns.filter((column) => !old.columns.some((c4) => names.isSame(c4, column))).every((column) => after.columns.some((c4) => names.isSame(c4.name, column) && c4.notNull));
+  const isMove = carried.length === old.columns.length && areAddedNotNull && hasSameActions(now) && (names.findTable(afterTables, now.refTable)?.foreignKeys.some(isCarriedOn) ?? false);
+  return isMove ? [{ before: old, after: now }] : [];
+};
+var describeRelationChanges = (before, old, after, now, names) => {
+  const list = (columns) => columns.join(", ");
+  const areColumnsChanged = names.toKey(list(old.columns)) !== names.toKey(list(now.columns));
+  const areRefColumnsChanged = !areColumnsChanged && names.toKey(list(old.refColumns)) !== names.toKey(list(now.refColumns));
+  const isNameChanged = !areColumnsChanged && old.name !== now.name;
+  const oldEnds = deriveRelationEnds(before, old, names);
+  const nowEnds = deriveRelationEnds(after, now, names);
+  return [
+    ...isNameChanged ? [`name ${old.name ?? EMPTY_MARK} \u2192 ${now.name ?? EMPTY_MARK}`] : [],
+    ...areColumnsChanged ? [`columns (${list(old.columns)}) \u2192 (${list(now.columns)})`] : [],
+    ...areRefColumnsChanged ? [`${now.refTable}(${list(old.refColumns)}) \u2192 ${now.refTable}(${list(now.refColumns)})`] : [],
+    ...old.onDelete === now.onDelete ? [] : [`ON DELETE ${old.onDelete} \u2192 ${now.onDelete}`],
+    ...old.onUpdate === now.onUpdate ? [] : [`ON UPDATE ${old.onUpdate} \u2192 ${now.onUpdate}`],
+    ...oldEnds.parent === nowEnds.parent ? [] : [`to ${now.refTable} ${MULTIPLICITY[oldEnds.parent]} \u2192 ${MULTIPLICITY[nowEnds.parent]}`],
+    ...oldEnds.child === nowEnds.child ? [] : [`from ${after.name} ${MULTIPLICITY[oldEnds.child]} \u2192 ${MULTIPLICITY[nowEnds.child]}`]
+  ];
+};
+var diffIndexes = (before, after, names) => {
+  const beforeSignatures = new Set(before.indexes.map((i2) => i2.signature));
+  const afterSignatures = new Set(after.indexes.map((i2) => i2.signature));
+  const removed = before.indexes.filter((i2) => !afterSignatures.has(i2.signature));
+  const added = after.indexes.filter((i2) => !beforeSignatures.has(i2.signature));
+  const changed = pairIndexes(removed, added, names).map(
+    (pair) => ({
+      ...pair,
+      what: describeIndexChanges(pair.before, pair.after, names)
+    })
+  );
+  const isPaired = (index) => changed.some((c4) => c4.before === index || c4.after === index);
+  return {
+    diff: {
+      removed,
+      added,
+      changed
+    },
+    notes: [
+      ...changed.map((c4) => `${describeIndex(c4.after, names)}: ${c4.what.join("; ")}`),
+      ...removed.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2, names)} removed`),
+      ...added.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2, names)} added`)
+    ]
+  };
+};
+var pairIndexes = (removed, added, names) => {
+  const listKeyParts = (index) => splitList(index.keys).map(
+    (part) => names.toKey(
+      collapseWhitespace(part.replace(IDENTIFIER_QUOTE, "").replace(PAREN_PADDING, "$1"))
+    )
+  );
+  const isCandidate = (old, now) => old.unique === now.unique && old.partial === now.partial && listKeyParts(old).some((part) => listKeyParts(now).includes(part));
+  return removed.flatMap((old) => {
+    const [now, ...otherNews] = added.filter((n3) => isCandidate(old, n3));
+    if (!now || otherNews.length > 0) {
+      return [];
+    }
+    const [, ...otherOlds] = removed.filter((o5) => isCandidate(o5, now));
+    return otherOlds.length === 0 ? [{ before: old, after: now }] : [];
+  });
+};
+var describeIndexChanges = (old, now, names) => {
+  const oldParts = formatIndexParts(old, names);
+  const nowParts = formatIndexParts(now, names);
+  const what = [
+    ...oldParts.keys === nowParts.keys ? [] : [`columns (${oldParts.keys}) \u2192 (${nowParts.keys})`],
+    ...oldParts.where === nowParts.where ? [] : [`WHERE ${oldParts.where ?? EMPTY_MARK} \u2192 ${nowParts.where ?? EMPTY_MARK}`]
+  ];
+  return what.length > 0 ? what : [`definition ${old.definition} \u2192 ${now.definition}`];
+};
+var diffOthers = (before, after, names) => {
+  const toKey = (o5) => names.toKey(`${o5.kind}|${o5.table ?? ""}|${o5.name}`);
+  const beforeByKey = new Map(before.map((o5) => [toKey(o5), o5]));
+  const afterKeys = new Set(after.map(toKey));
+  return {
+    added: after.filter((o5) => !beforeByKey.has(toKey(o5))),
+    removed: before.filter((o5) => !afterKeys.has(toKey(o5))),
+    changed: after.filter((o5) => {
+      const old = beforeByKey.get(toKey(o5));
+      return old !== void 0 && old.definition !== o5.definition;
+    })
+  };
+};
+
+// src/utils/escapeHtml.ts
+var escapeHtml = (text) => text.replace(HTML_SPECIAL_CHAR, (char) => HTML_ESCAPE.get(char) ?? char);
 
 // src/diagram/keyLabels.ts
 var buildKeyLabels = (table, names) => {
@@ -33476,10 +34113,12 @@ var drawKeyChanges = (marksBefore, marksAfter) => listLabels([...marksBefore, ..
     return match ? new Set(matched).add(match) : matched;
   }, /* @__PURE__ */ new Set());
   const text = escapeLabel(label);
+  const lost = escapeLabel(`${COLORS[STATUS.REMOVED].mark}${label}`);
+  const gained = escapeLabel(`${COLORS[STATUS.ADDED].mark}${label}`);
   return [
     ...kept.size > 0 ? [text] : [],
-    ...before.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.REMOVED])] : [],
-    ...after.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.ADDED])] : []
+    ...before.length > kept.size ? [drawFont(lost, KEY_CHANGE_TEXT[STATUS.REMOVED])] : [],
+    ...after.length > kept.size ? [drawFont(gained, KEY_CHANGE_TEXT[STATUS.ADDED])] : []
   ];
 }).join(" ");
 var drawFooter = ({ before, after, diff }, names) => {
@@ -33513,11 +34152,12 @@ var drawFooter = ({ before, after, diff }, names) => {
     return hasActions ? [drawFooterRow(listForeignKeyLines(fk), void 0)] : [];
   });
   const changedIndexes = diff?.indexes.changed ?? [];
-  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).filter((index) => !changedIndexes.some((change) => change.before === index)).map((index) => drawFooterRow(listIndexLines(index), STATUS.REMOVED));
+  const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).filter((index) => !changedIndexes.some((change) => change.before === index)).map((index) => drawFooterRow(listIndexLines(index, names), STATUS.REMOVED));
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
     const change = changedIndexes.find((candidate) => candidate.after === index);
     if (change) {
-      const name2 = change.before.keys === index.keys ? `${toIndexLabel(index)} (${index.keys})` : toIndexLabel(index);
+      const { keys } = formatIndexParts(index, names);
+      const name2 = formatIndexParts(change.before, names).keys === keys ? `${toIndexLabel(index)} (${keys})` : toIndexLabel(index);
       return [
         drawFooterRow(
           fitLines(`${name2}: ${change.what.join("; ")}`, [name2, ...change.what]),
@@ -33525,7 +34165,7 @@ var drawFooter = ({ before, after, diff }, names) => {
         )
       ];
     }
-    const lines = listIndexLines(index);
+    const lines = listIndexLines(index, names);
     if (diff?.indexes.added.includes(index)) {
       return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(lines, STATUS.ADDED)];
     }
@@ -33545,10 +34185,13 @@ var listForeignKeyLines = (fk) => fitLines([nameForeignKey(fk), ...listActions(f
   nameForeignKey(fk),
   ...listActions(fk)
 ]);
-var listIndexLines = (index) => fitLines(`${toIndexLabel(index)} ${describeKeys(index)}`, [
-  `${toIndexLabel(index)} (${index.keys})`,
-  ...index.where ? [`WHERE ${index.where}`] : []
-]);
+var listIndexLines = (index, names) => {
+  const { keys, where } = formatIndexParts(index, names);
+  return fitLines(`${toIndexLabel(index)} ${describeIndexKeys(index, names)}`, [
+    `${toIndexLabel(index)} (${keys})`,
+    ...where ? [`WHERE ${where}`] : []
+  ]);
+};
 var drawPrimaryKeyRows = (before, after, tableStatus, names) => {
   if (!before || !after || tableStatus === STATUS.ADDED || tableStatus === STATUS.REMOVED) {
     return [];
@@ -33587,7 +34230,6 @@ var splitAtArrow = (line) => {
   const at3 = line.indexOf(ARROW);
   return [...line].length <= MAX_TEXT_LENGTH || at3 < 0 ? [line] : [line.slice(0, at3), `${FOOTER_INDENT}${line.slice(at3 + 1)}`];
 };
-var describeKeys = (index) => `(${index.keys})${index.where ? ` WHERE ${index.where}` : ""}`;
 var describeAttributes = ({ diff, before, after, current }) => {
   if (diff?.status !== STATUS.CHANGED || !before || !after) {
     return [...describeType(current), ...diff ? describeDefault(current) : []].join(" ");
@@ -37465,143 +38107,6 @@ var listUniqueColumnSets = (table, indexes, names) => {
   );
 };
 
-// src/schema/sql.ts
-var findChecks = (sql) => [...scanChecks(sql)];
-var matchParen = (sql, open2) => {
-  let depth = 0;
-  let i2 = open2;
-  while (i2 < sql.length) {
-    const ch = sql.charAt(i2);
-    if (QUOTE_CHARS.has(ch)) {
-      i2 = skipQuoted(sql, i2, ch);
-      continue;
-    }
-    if (ch === SQL_CHAR.OPEN_PAREN) {
-      depth += 1;
-    }
-    if (ch === SQL_CHAR.CLOSE_PAREN) {
-      depth -= 1;
-      if (depth === BALANCED_DEPTH) {
-        return i2;
-      }
-    }
-    i2 += 1;
-  }
-  return sql.length;
-};
-var collapseWhitespace = (text) => text.replace(WHITESPACE_RUN, " ").trim();
-var splitList = (sql) => {
-  const commas = [...scanListCommas(sql)];
-  const starts = [0, ...commas.map((comma) => comma + 1)];
-  return starts.map((start2, i2) => sql.slice(start2, commas[i2] ?? sql.length).trim());
-};
-var isLastNameQuoted = (sql) => {
-  let i2 = 0;
-  let isQuoted = false;
-  while (i2 < sql.length) {
-    const ch = sql.charAt(i2);
-    if (QUOTE_CHARS.has(ch)) {
-      isQuoted = true;
-      i2 = skipQuoted(sql, i2, ch);
-    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
-      isQuoted = true;
-      i2 = skipBracketed(sql, i2);
-    } else if (isCommentStart(sql, i2)) {
-      i2 = skipComment(sql, i2);
-    } else if (WHITESPACE.test(ch) || ch === SQL_CHAR.SEMICOLON) {
-      i2 += 1;
-    } else {
-      isQuoted = false;
-      i2 = IDENTIFIER_START.test(ch) ? skipWord(sql, i2) : i2 + 1;
-    }
-  }
-  return isQuoted;
-};
-function* scanChecks(sql) {
-  let i2 = 0;
-  while (i2 < sql.length) {
-    const ch = sql.charAt(i2);
-    if (QUOTE_CHARS.has(ch)) {
-      i2 = skipQuoted(sql, i2, ch);
-    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
-      i2 = skipBracketed(sql, i2);
-    } else if (isCommentStart(sql, i2)) {
-      i2 = skipComment(sql, i2);
-    } else if (IDENTIFIER_START.test(ch)) {
-      const wordEnd = skipWord(sql, i2);
-      const word = sql.slice(i2, wordEnd);
-      const open2 = skipWhitespace(sql, wordEnd);
-      if (word.toUpperCase() === SQL_KEYWORD.CHECK && sql.charAt(open2) === SQL_CHAR.OPEN_PAREN) {
-        const close = matchParen(sql, open2);
-        yield collapseWhitespace(sql.slice(open2 + 1, close));
-        i2 = close + 1;
-      } else {
-        i2 = wordEnd;
-      }
-    } else {
-      i2 += 1;
-    }
-  }
-}
-var isCommentStart = (sql, i2) => sql.startsWith(SQL_TOKEN.LINE_COMMENT, i2) || sql.startsWith(SQL_TOKEN.BLOCK_COMMENT_START, i2);
-var skipComment = (sql, start2) => {
-  if (sql.startsWith(SQL_TOKEN.LINE_COMMENT, start2)) {
-    const end2 = sql.indexOf("\n", start2);
-    return end2 < 0 ? sql.length : end2 + 1;
-  }
-  const end = sql.indexOf(SQL_TOKEN.BLOCK_COMMENT_END, start2 + SQL_TOKEN.BLOCK_COMMENT_START.length);
-  return end < 0 ? sql.length : end + SQL_TOKEN.BLOCK_COMMENT_END.length;
-};
-var skipQuoted = (sql, start2, quote) => {
-  let i2 = start2 + 1;
-  while (i2 < sql.length) {
-    if (sql.charAt(i2) !== quote) {
-      i2 += 1;
-    } else if (sql.charAt(i2 + 1) === quote) {
-      i2 += 2;
-    } else {
-      return i2 + 1;
-    }
-  }
-  return sql.length;
-};
-var skipBracketed = (sql, start2) => {
-  const end = sql.indexOf(SQL_CHAR.CLOSE_BRACKET, start2 + 1);
-  return end < 0 ? sql.length : end + 1;
-};
-var skipWord = (sql, start2) => {
-  let i2 = start2;
-  while (i2 < sql.length && IDENTIFIER_PART.test(sql.charAt(i2))) {
-    i2 += 1;
-  }
-  return i2;
-};
-var skipWhitespace = (sql, start2) => {
-  let i2 = start2;
-  while (i2 < sql.length && WHITESPACE.test(sql.charAt(i2))) {
-    i2 += 1;
-  }
-  return i2;
-};
-function* scanListCommas(sql) {
-  let i2 = 0;
-  while (i2 < sql.length) {
-    const ch = sql.charAt(i2);
-    if (QUOTE_CHARS.has(ch)) {
-      i2 = skipQuoted(sql, i2, ch);
-    } else if (ch === SQL_CHAR.OPEN_BRACKET) {
-      i2 = skipBracketed(sql, i2);
-    } else if (ch === SQL_CHAR.OPEN_PAREN) {
-      i2 = matchParen(sql, i2) + 1;
-    } else {
-      if (ch === SQL_CHAR.COMMA) {
-        yield i2;
-      }
-      i2 += 1;
-    }
-  }
-}
-
 // src/schema/postgres.ts
 var loadPostgres = async (files, findRenames = always([])) => {
   const db = await startEmptyPglite();
@@ -38088,7 +38593,7 @@ var findColumnRename = (before, after, statement) => {
 };
 var isSameList = (a3, b4) => a3.length === b4.length && a3.every((x8, i2) => x8 === b4[i2]);
 var renameColumn2 = (db, rename2) => {
-  const to = rename2.isQuoted || !SQLITE_PLAIN_NAME.test(rename2.to) ? quoteName(rename2.to) : rename2.to;
+  const to = rename2.isQuoted || !PLAIN_NAME.test(rename2.to) ? quoteName(rename2.to) : rename2.to;
   try {
     db.prepare(
       `ALTER TABLE ${quoteName(rename2.table)} RENAME COLUMN ${quoteName(rename2.from)} TO ${to}`
@@ -38298,405 +38803,6 @@ var loadRenamed = async (dialect, files, findRenames) => {
   return { schema, renamed };
 };
 
-// src/diff/diff.ts
-var diffSchemas = (before, after) => {
-  const names = createNameRules(after.dialect);
-  const displayNameByKey = new Map(
-    [...before.tables.values(), ...after.tables.values()].map((t2) => [names.toKey(t2.name), t2.name])
-  );
-  const tables = new Map(
-    [...displayNameByKey.entries()].sort((a3, b4) => compareNames(a3[0], b4[0])).flatMap(([key, displayName]) => {
-      const diff = diffTable(
-        names.findTable(before.tables, displayName),
-        names.findTable(after.tables, displayName),
-        displayName,
-        names,
-        after.tables
-      );
-      return diff ? [[key, diff]] : [];
-    })
-  );
-  const others = diffOthers(before.others, after.others, names);
-  return {
-    tables,
-    others,
-    hasChanges: tables.size > 0 || others.added.length + others.removed.length + others.changed.length > 0
-  };
-};
-var applyRenames = (before, renames) => {
-  if (renames.tables.length === 0 && renames.columns.length === 0) {
-    return before;
-  }
-  const names = createNameRules(before.dialect);
-  const renameTable = (name2) => renames.tables.find((r3) => names.isSame(r3.from, name2))?.to ?? name2;
-  const findColumnRename2 = (table, column) => renames.columns.find((r3) => names.isSame(r3.table, table) && names.isSame(r3.to, column));
-  const entries = [...before.tables.values()].map((t2) => {
-    const name2 = renameTable(t2.name);
-    const { renamedFrom: _earlier, ...rest } = t2;
-    return [
-      name2,
-      {
-        ...rest,
-        name: name2,
-        ...name2 === t2.name ? {} : { renamedFrom: t2.name },
-        columns: t2.columns.map((c4) => {
-          const rename2 = findColumnRename2(t2.name, c4.name);
-          return rename2 ? { ...c4, renamedFrom: rename2.from } : c4;
-        }),
-        foreignKeys: t2.foreignKeys.map((fk) => ({ ...fk, refTable: renameTable(fk.refTable) }))
-      }
-    ];
-  });
-  return {
-    ...before,
-    tables: new Map(entries.sort((a3, b4) => compareNames(a3[0], b4[0]))),
-    others: before.others.map((o5) => ({
-      ...o5,
-      table: o5.table === null ? null : renameTable(o5.table)
-    }))
-  };
-};
-var describeIndex = (index) => {
-  const kind = index.unique ? "unique index" : "index";
-  return `${index.partial ? "partial " : ""}${kind} ${describeIndexKeys(index)}`;
-};
-var describeIndexKeys = (index) => `(${index.keys})${index.where ? ` WHERE ${index.where}` : ""}`;
-var diffTable = (before, after, displayName, names, afterTables) => {
-  if (before && !after) {
-    return {
-      name: displayName,
-      status: STATUS.REMOVED,
-      before,
-      after: null,
-      columns: new Map(
-        before.columns.map((c4) => [
-          names.toKey(c4.name),
-          {
-            status: STATUS.REMOVED,
-            before: c4,
-            after: null,
-            changed: {}
-          }
-        ])
-      ),
-      relations: {
-        removed: [...before.foreignKeys],
-        added: [],
-        changed: [],
-        moved: []
-      },
-      indexes: {
-        removed: [...before.indexes],
-        added: [],
-        changed: []
-      },
-      notes: ["table removed"]
-    };
-  }
-  if (after && !before) {
-    return {
-      name: after.name,
-      status: STATUS.ADDED,
-      before: null,
-      after,
-      columns: new Map(
-        after.columns.map((c4) => [
-          names.toKey(c4.name),
-          {
-            status: STATUS.ADDED,
-            before: null,
-            after: c4,
-            changed: {}
-          }
-        ])
-      ),
-      relations: {
-        removed: [],
-        added: [...after.foreignKeys],
-        changed: [],
-        moved: []
-      },
-      indexes: {
-        removed: [],
-        added: [...after.indexes],
-        changed: []
-      },
-      notes: ["table added"]
-    };
-  }
-  if (!before || !after) {
-    return void 0;
-  }
-  const renamedNotes = before.renamedFrom ? [`table renamed from ${before.renamedFrom}`] : [];
-  const columns = diffColumns(before, after, names);
-  const relations = diffRelations(before, after, names, afterTables);
-  const indexes = diffIndexes(before, after, names);
-  const notes = [...renamedNotes, ...columns.notes, ...relations.notes, ...indexes.notes];
-  if (notes.length === 0) {
-    return void 0;
-  }
-  return {
-    name: after.name,
-    status: STATUS.CHANGED,
-    before,
-    after,
-    columns: columns.diffs,
-    relations: relations.diff,
-    indexes: indexes.diff,
-    ...before.renamedFrom ? { renamedFrom: before.renamedFrom } : {},
-    notes
-  };
-};
-var diffColumns = (before, after, names) => {
-  const results = before.columns.flatMap((bc) => {
-    const key = names.toKey(bc.name);
-    const ac = after.columns.find((c4) => names.isSame(c4.name, bc.name));
-    if (!ac) {
-      const diff2 = {
-        status: STATUS.REMOVED,
-        before: bc,
-        after: null,
-        changed: {}
-      };
-      return [
-        {
-          key,
-          diff: diff2,
-          note: `column ${bc.name} removed`,
-          isRemoved: true
-        }
-      ];
-    }
-    const { diff, what } = compareColumn(before, bc, after, ac, names);
-    return what.length > 0 ? [
-      {
-        key,
-        diff,
-        note: `column ${ac.name}: ${what.join("; ")}`,
-        isRemoved: false
-      }
-    ] : [];
-  });
-  const added = after.columns.filter(
-    (ac) => !before.columns.some((c4) => names.isSame(c4.name, ac.name))
-  );
-  return {
-    diffs: new Map([
-      ...results.map((r3) => [r3.key, r3.diff]),
-      ...added.map((c4) => [
-        names.toKey(c4.name),
-        {
-          status: STATUS.ADDED,
-          before: null,
-          after: c4,
-          changed: {}
-        }
-      ])
-    ]),
-    notes: [
-      ...results.filter((r3) => !r3.isRemoved).map((r3) => r3.note),
-      ...results.filter((r3) => r3.isRemoved).map((r3) => r3.note),
-      ...added.map((c4) => `column ${c4.name} added`)
-    ]
-  };
-};
-var compareColumn = (before, bc, after, ac, names) => {
-  const isRenamed = bc.renamedFrom !== void 0;
-  const isTypeChanged = bc.type !== ac.type;
-  const isNotNullChanged = bc.notNull !== ac.notNull;
-  const isDefaultChanged = bc.default !== ac.default;
-  const beforeKeys = buildKeySignature(before, bc, names);
-  const afterKeys = buildKeySignature(after, ac, names);
-  const areKeysChanged = beforeKeys !== afterKeys;
-  const what = [
-    ...bc.renamedFrom === void 0 ? [] : [`renamed from ${bc.renamedFrom}`],
-    ...isTypeChanged ? [`type ${bc.type || EMPTY_MARK} \u2192 ${ac.type || EMPTY_MARK}`] : [],
-    ...isNotNullChanged ? [ac.notNull ? "NULL \u2192 NOT NULL" : "NOT NULL \u2192 NULL"] : [],
-    ...isDefaultChanged ? [`default ${bc.default ?? EMPTY_MARK} \u2192 ${ac.default ?? EMPTY_MARK}`] : [],
-    ...areKeysChanged ? [`keys ${beforeKeys || EMPTY_MARK} \u2192 ${afterKeys || EMPTY_MARK}`] : []
-  ];
-  const diff = {
-    status: STATUS.CHANGED,
-    before: bc,
-    after: ac,
-    changed: {
-      ...isRenamed ? { name: true } : {},
-      ...isTypeChanged ? { type: true } : {},
-      ...isNotNullChanged ? { notNull: true } : {},
-      ...isDefaultChanged ? { default: true } : {},
-      ...areKeysChanged ? { keys: true } : {}
-    }
-  };
-  return { diff, what };
-};
-var diffRelations = (before, after, names, afterTables) => {
-  const unchanged = pairForeignKeys(
-    before.foreignKeys,
-    after.foreignKeys,
-    (o5, n3) => describeLine(before, o5, names) === describeLine(after, n3, names)
-  );
-  const joinColumns = (fk) => fk.columns.map(names.toKey).join(",");
-  const same = pairForeignKeys(unchanged.removed, unchanged.added, (o5, n3) => {
-    if (!names.isSame(o5.refTable, n3.refTable)) {
-      return false;
-    }
-    if (o5.name && n3.name) {
-      return o5.name === n3.name;
-    }
-    return !o5.name && !n3.name && joinColumns(o5) === joinColumns(n3);
-  });
-  const isAloneToTable = (fk, list) => list.every((other) => other === fk || !names.isSame(other.refTable, fk.refTable));
-  const alone = pairForeignKeys(
-    same.removed,
-    same.added,
-    (o5, n3) => names.isSame(o5.refTable, n3.refTable) && isAloneToTable(o5, same.removed) && isAloneToTable(n3, same.added)
-  );
-  const moved = findMove(after, alone.removed, alone.added, afterTables, names);
-  const removed = alone.removed.filter((old) => !moved.some((m7) => m7.before === old));
-  const added = alone.added.filter((n3) => !moved.some((m7) => m7.after === n3));
-  const changed = [...same.pairs, ...alone.pairs].map(
-    (pair) => ({
-      ...pair,
-      what: describeRelationChanges(before, pair.before, after, pair.after, names)
-    })
-  );
-  const describeKey = (fk) => `(${fk.columns.join(", ")}) to ${fk.refTable}`;
-  const notes = [
-    ...changed.map((c4) => `foreign key ${describeKey(c4.after)}: ${c4.what.join("; ")}`),
-    ...moved.map((m7) => `foreign key ${describeKey(m7.before)} moved to ${describeKey(m7.after)}`),
-    ...removed.flatMap((old) => {
-      const replacement = added.find((n3) => joinColumns(n3) === joinColumns(old));
-      return replacement ? [`foreign key (${old.columns.join(", ")}): now references ${replacement.refTable}`] : [`foreign key ${describeKey(old)} removed`];
-    }),
-    ...added.filter((fk) => !removed.some((o5) => joinColumns(o5) === joinColumns(fk))).map((fk) => `foreign key ${describeKey(fk)} added`)
-  ];
-  return {
-    diff: {
-      removed,
-      added,
-      changed,
-      moved
-    },
-    notes
-  };
-};
-var pairForeignKeys = (removed, added, isMatch) => {
-  const taken = /* @__PURE__ */ new Set();
-  const pairs = removed.flatMap((old) => {
-    const match = added.find((n3) => !taken.has(n3) && isMatch(old, n3));
-    if (!match) {
-      return [];
-    }
-    taken.add(match);
-    return [{ before: old, after: match }];
-  });
-  return {
-    pairs,
-    removed: removed.filter((old) => !pairs.some((p5) => p5.before === old)),
-    added: added.filter((n3) => !taken.has(n3))
-  };
-};
-var describeLine = (table, fk, names) => {
-  const ends = deriveRelationEnds(table, fk, names);
-  const line = [fk.refTable, ends.parent, ends.child, fk.onDelete, fk.onUpdate].join("|");
-  return `${names.toKey(line)}#${names.toKey(`${fk.columns.join(",")}>${fk.refColumns.join(",")}`)}`;
-};
-var findMove = (after, removed, added, afterTables, names) => {
-  const [old, ...otherRemoved] = removed;
-  const [now, ...otherAdded] = added;
-  if (!old || !now || otherRemoved.length > 0 || otherAdded.length > 0) {
-    return [];
-  }
-  const refColumnByColumn = new Map(
-    now.columns.map((column, i2) => [names.toKey(column), now.refColumns[i2] ?? ""])
-  );
-  const carried = old.columns.flatMap((column) => refColumnByColumn.get(names.toKey(column)) ?? []);
-  const toPairs = (columns, refColumns) => columns.map((column, i2) => names.toKey(`${column}>${refColumns[i2] ?? ""}`)).sort().join(",");
-  const hasSameActions = (fk) => fk.onDelete === old.onDelete && fk.onUpdate === old.onUpdate;
-  const isCarriedOn = (fk) => names.isSame(fk.refTable, old.refTable) && toPairs(fk.columns, fk.refColumns) === toPairs(carried, old.refColumns) && hasSameActions(fk);
-  const areAddedNotNull = now.columns.filter((column) => !old.columns.some((c4) => names.isSame(c4, column))).every((column) => after.columns.some((c4) => names.isSame(c4.name, column) && c4.notNull));
-  const isMove = carried.length === old.columns.length && areAddedNotNull && hasSameActions(now) && (names.findTable(afterTables, now.refTable)?.foreignKeys.some(isCarriedOn) ?? false);
-  return isMove ? [{ before: old, after: now }] : [];
-};
-var describeRelationChanges = (before, old, after, now, names) => {
-  const list = (columns) => columns.join(", ");
-  const areColumnsChanged = names.toKey(list(old.columns)) !== names.toKey(list(now.columns));
-  const areRefColumnsChanged = !areColumnsChanged && names.toKey(list(old.refColumns)) !== names.toKey(list(now.refColumns));
-  const isNameChanged = !areColumnsChanged && old.name !== now.name;
-  const oldEnds = deriveRelationEnds(before, old, names);
-  const nowEnds = deriveRelationEnds(after, now, names);
-  return [
-    ...isNameChanged ? [`name ${old.name ?? EMPTY_MARK} \u2192 ${now.name ?? EMPTY_MARK}`] : [],
-    ...areColumnsChanged ? [`columns (${list(old.columns)}) \u2192 (${list(now.columns)})`] : [],
-    ...areRefColumnsChanged ? [`${now.refTable}(${list(old.refColumns)}) \u2192 ${now.refTable}(${list(now.refColumns)})`] : [],
-    ...old.onDelete === now.onDelete ? [] : [`ON DELETE ${old.onDelete} \u2192 ${now.onDelete}`],
-    ...old.onUpdate === now.onUpdate ? [] : [`ON UPDATE ${old.onUpdate} \u2192 ${now.onUpdate}`],
-    ...oldEnds.parent === nowEnds.parent ? [] : [`to ${now.refTable} ${MULTIPLICITY[oldEnds.parent]} \u2192 ${MULTIPLICITY[nowEnds.parent]}`],
-    ...oldEnds.child === nowEnds.child ? [] : [`from ${after.name} ${MULTIPLICITY[oldEnds.child]} \u2192 ${MULTIPLICITY[nowEnds.child]}`]
-  ];
-};
-var diffIndexes = (before, after, names) => {
-  const beforeSignatures = new Set(before.indexes.map((i2) => i2.signature));
-  const afterSignatures = new Set(after.indexes.map((i2) => i2.signature));
-  const removed = before.indexes.filter((i2) => !afterSignatures.has(i2.signature));
-  const added = after.indexes.filter((i2) => !beforeSignatures.has(i2.signature));
-  const changed = pairIndexes(removed, added, names).map(
-    (pair) => ({
-      ...pair,
-      what: describeIndexChanges(pair.before, pair.after)
-    })
-  );
-  const isPaired = (index) => changed.some((c4) => c4.before === index || c4.after === index);
-  return {
-    diff: {
-      removed,
-      added,
-      changed
-    },
-    notes: [
-      ...changed.map((c4) => `${describeIndex(c4.after)}: ${c4.what.join("; ")}`),
-      ...removed.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2)} removed`),
-      ...added.filter((i2) => !isPaired(i2)).map((i2) => `${describeIndex(i2)} added`)
-    ]
-  };
-};
-var pairIndexes = (removed, added, names) => {
-  const listKeyParts = (index) => splitList(index.keys).map(
-    (part) => names.toKey(
-      collapseWhitespace(part.replace(IDENTIFIER_QUOTE, "").replace(PAREN_PADDING, "$1"))
-    )
-  );
-  const isCandidate = (old, now) => old.unique === now.unique && old.partial === now.partial && listKeyParts(old).some((part) => listKeyParts(now).includes(part));
-  return removed.flatMap((old) => {
-    const [now, ...otherNews] = added.filter((n3) => isCandidate(old, n3));
-    if (!now || otherNews.length > 0) {
-      return [];
-    }
-    const [, ...otherOlds] = removed.filter((o5) => isCandidate(o5, now));
-    return otherOlds.length === 0 ? [{ before: old, after: now }] : [];
-  });
-};
-var describeIndexChanges = (old, now) => {
-  const what = [
-    ...old.keys === now.keys ? [] : [`columns (${old.keys}) \u2192 (${now.keys})`],
-    ...old.where === now.where ? [] : [`WHERE ${old.where ?? EMPTY_MARK} \u2192 ${now.where ?? EMPTY_MARK}`]
-  ];
-  return what.length > 0 ? what : [`definition ${old.definition} \u2192 ${now.definition}`];
-};
-var diffOthers = (before, after, names) => {
-  const toKey = (o5) => names.toKey(`${o5.kind}|${o5.table ?? ""}|${o5.name}`);
-  const beforeByKey = new Map(before.map((o5) => [toKey(o5), o5]));
-  const afterKeys = new Set(after.map(toKey));
-  return {
-    added: after.filter((o5) => !beforeByKey.has(toKey(o5))),
-    removed: before.filter((o5) => !afterKeys.has(toKey(o5))),
-    changed: after.filter((o5) => {
-      const old = beforeByKey.get(toKey(o5));
-      return old !== void 0 && old.definition !== o5.definition;
-    })
-  };
-};
-
 // src/diff/risk.ts
 var findRisks = (diff, dialect) => {
   const names = createNameRules(dialect);
@@ -38746,7 +38852,7 @@ var listTableRisks = (td, names) => {
     return renamed;
   }
   const { changed } = td.indexes;
-  const describeChange = (c4) => `Changes ${describeIndex(c4.before)} on ${td.name} to ${describeIndexKeys(c4.after)}`;
+  const describeChange = (c4) => `Changes ${describeIndex(c4.before, names)} on ${td.name} to ${describeIndexKeys(c4.after, names)}`;
   return [
     ...renamed,
     ...listPrimaryKeyRisks(td, before, after, names),
@@ -38754,7 +38860,7 @@ var listTableRisks = (td, names) => {
     ...td.indexes.added.filter((idx) => idx.unique && !changed.some((c4) => c4.after === idx)).map((idx) => ({
       kind: RISK_KIND.UNIQUE_ADDED,
       table: td.name,
-      text: `Adds a unique constraint on ${td.name} ${describeIndexKeys(idx)}`
+      text: `Adds a unique constraint on ${td.name} ${describeIndexKeys(idx, names)}`
     })),
     ...changed.filter((c4) => c4.after.unique).map((c4) => ({
       kind: RISK_KIND.UNIQUE_CHANGED,
@@ -38765,7 +38871,7 @@ var listTableRisks = (td, names) => {
     ...td.indexes.removed.filter((idx) => !changed.some((c4) => c4.before === idx)).map((idx) => ({
       kind: RISK_KIND.INDEX_REMOVED,
       table: td.name,
-      text: `Drops ${describeIndex(idx)} on ${td.name}`
+      text: `Drops ${describeIndex(idx, names)} on ${td.name}`
     })),
     ...changed.filter((c4) => !c4.after.unique).map((c4) => ({
       kind: RISK_KIND.INDEX_CHANGED,

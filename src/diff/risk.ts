@@ -66,7 +66,7 @@ const listTableRisks = (td: TableDiff, names: NameRules): Risk[] => {
 
   const { changed } = td.indexes
   const describeChange = (c: IndexChange) =>
-    `Changes ${describeIndex(c.before)} on ${td.name} to ${describeIndexKeys(c.after)}`
+    `Changes ${describeIndex(c.before, names)} on ${td.name} to ${describeIndexKeys(c.after, names)}`
 
   // A paired index is one line: a new unique key can still fail on existing rows.
   return [
@@ -78,7 +78,7 @@ const listTableRisks = (td: TableDiff, names: NameRules): Risk[] => {
       .map((idx) => ({
         kind: RISK_KIND.UNIQUE_ADDED,
         table: td.name,
-        text: `Adds a unique constraint on ${td.name} ${describeIndexKeys(idx)}`,
+        text: `Adds a unique constraint on ${td.name} ${describeIndexKeys(idx, names)}`,
       })),
     ...changed
       .filter((c) => c.after.unique)
@@ -93,7 +93,7 @@ const listTableRisks = (td: TableDiff, names: NameRules): Risk[] => {
       .map((idx) => ({
         kind: RISK_KIND.INDEX_REMOVED,
         table: td.name,
-        text: `Drops ${describeIndex(idx)} on ${td.name}`,
+        text: `Drops ${describeIndex(idx, names)} on ${td.name}`,
       })),
     ...changed
       .filter((c) => !c.after.unique)

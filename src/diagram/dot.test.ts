@@ -8,6 +8,7 @@ import type { SchemaDiff } from '../diff/type.ts'
 import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
 import type { Schema } from '../schema/type.ts'
+import { identity } from '../utils/function.ts'
 import { BORDER, COLORS, KEY_CHANGE_TEXT, MUTED, TEXT } from './const.ts'
 import { buildDot } from './dot.ts'
 import { createRenderer } from './render.ts'
@@ -100,14 +101,27 @@ const findRow = (text: string, table: string, column: string) => {
   return found
 }
 
-/** The text of a row's key marker cell, the second cell, with removed markers as "-FK" and added ones as "+FK". */
-const findKeyCell = (row: string) =>
-  (row.split('<TD')[2] ?? '')
-    .replaceAll(`<FONT COLOR="${KEY_CHANGE_TEXT.removed}">`, '-')
-    .replaceAll(`<FONT COLOR="${KEY_CHANGE_TEXT.added}">`, '+')
+/**
+ * The text of a row's key marker cell, the second cell. A lost marker reads "-FK"
+ * and a gained one "+FK"; each sign must be drawn in its dark red or green.
+ */
+const findKeyCell = (row: string) => {
+  const cell = row.split('<TD')[2] ?? ''
+  const text = cell
     .replace(/<[^>]*>/g, '')
     .replace(/^[^>]*>/, '')
     .trim()
+  const countColored = (color: string, sign: string) =>
+    cell.split(`<FONT COLOR="${color}">${sign}`).length - 1
+  const lost = countColored(KEY_CHANGE_TEXT.removed, '-')
+  const gained = countColored(KEY_CHANGE_TEXT.added, '+')
+
+  expect(cell.split(KEY_CHANGE_TEXT.removed).length - 1).toBe(lost)
+  expect(cell.split(KEY_CHANGE_TEXT.added).length - 1).toBe(gained)
+  expect([...text.matchAll(/[-+]/g)]).toHaveLength(lost + gained)
+
+  return text
+}
 
 const findNodeId = (text: string, table: string) =>
   findNodeLine(text, table).trim().split(' ')[0] ?? ''
@@ -141,7 +155,7 @@ describe('buildDot', () => {
     expect(findRow(dot, 'books', 'new_col')).toContain(COLORS.added.fill)
   })
 
-  it('draws changed columns in yellow with old → new, and "?" for NULL', () => {
+  it('draws changed columns in amber with old → new, and "?" for NULL', () => {
     const price = findRow(dot, 'books', 'price')
 
     expect(price).toContain(COLORS.changed.fill)
@@ -246,7 +260,7 @@ describe('buildDot', () => {
 
     expect([findKeyCell(d), findKeyCell(e)]).toEqual(['FK', 'FK'])
     expect(d).not.toContain('BGCOLOR')
-    // e is yellow for its type, and its marker does not read as a key change.
+    // e is amber for its type, and its marker does not read as a key change.
     expect(e).toContain(COLORS.changed.fill)
     expect(e).toContain('INT? → TEXT?')
   })
@@ -380,8 +394,8 @@ describe('buildDot', () => {
         }),
       )
 
-      expect(svg).toMatch(new RegExp(`fill="${KEY_CHANGE_TEXT.removed}">UQ<`))
-      expect(svg).toMatch(new RegExp(`fill="${KEY_CHANGE_TEXT.added}">UQ<`))
+      expect(svg).toMatch(new RegExp(`fill="${KEY_CHANGE_TEXT.removed}">&#45;UQ<`))
+      expect(svg).toMatch(new RegExp(`fill="${KEY_CHANGE_TEXT.added}">\\+UQ<`))
       expect(svg).not.toContain('line-through')
     })
 
@@ -529,15 +543,16 @@ describe('buildDot', () => {
          CREATE UNIQUE INDEX t_u ON t (b, ${expression}); CREATE INDEX t_h ON t (${huge}) WHERE a > 0;`,
         't',
       )
-      const quoted = expression.replaceAll('"', '&quot;').replaceAll("'", '&#39;')
+      // The names lose their quotes; the string literal keeps its own.
+      const shown = `coalesce(nullif(admin_name, &#39;&#39;), display_name)`
 
-      expect(text).toContain(`~ UQ<BR/>   columns (a, ${quoted})<BR/>      → (b, ${quoted}) `)
+      expect(text).toContain(`~ UQ<BR/>   columns (a, ${shown})<BR/>      → (b, ${shown}) `)
       // The partial index is listed with its WHERE clause on its own line, its name cut.
       expect(text).toMatch(/IX\* \(xy+\.\.\.<BR\/> {3}WHERE a &gt; 0/)
     })
   })
 
-  it('draws a paired index as one yellow row and keeps the rows of unpaired indexes', async () => {
+  it('draws a paired index as one amber row and keeps the rows of unpaired indexes', async () => {
     const create = (
       extra: string,
     ) => `CREATE TABLE items (id INTEGER PRIMARY KEY, org TEXT, store TEXT, sku TEXT, note TEXT);
@@ -572,6 +587,45 @@ describe('buildDot', () => {
     expect(items).not.toContain('+ IX (org, store)')
     expect(items).toContain('- IX (note)')
     expect(items).toContain('+ IX (sku)')
+  })
+
+  it('writes index columns without the quotes the database wrote, drawing the same keys', async () => {
+    const drawQuoted = async (quote: (name: string) => string) => {
+      const create = (keys: string[], extra: string) => `
+        CREATE TABLE items (id INTEGER PRIMARY KEY, org TEXT, store TEXT, "first name" TEXT);
+        CREATE INDEX items_org ON items (${keys.map(quote).join(',')}); ${extra}`
+      const prev = await loadSqlite(create(['org'], ''))
+      const next = await loadSqlite(
+        create(
+          ['org', 'store'],
+          `CREATE UNIQUE INDEX items_name ON items (${quote('store')}, "first name");`,
+        ),
+      )
+      const text = buildDot({
+        before: prev,
+        after: next,
+        diff: diffSchemas(prev, next),
+        selected: new Set(['items']),
+        title: 'T',
+        collapse: false,
+      })
+
+      return {
+        rows: listRows(text, 'items').join(''),
+        keys: ['org', 'store', 'first name'].map((column) =>
+          findKeyCell(findRow(text, 'items', column)),
+        ),
+      }
+    }
+    const quoted = await drawQuoted((name) => `\`${name}\``)
+    const bare = await drawQuoted(identity)
+
+    expect(quoted.rows).toContain('~ IX: columns (org) → (org, store)')
+    // A name with a space keeps its quotes.
+    expect(quoted.rows).toContain('+ UQ (store, &quot;first name&quot;)')
+    expect(quoted.rows).toBe(bare.rows)
+    expect(quoted.keys).toEqual(['IX', '+UQ +IX', '+UQ'])
+    expect(quoted.keys).toEqual(bare.keys)
   })
 
   it('names a paired index by its kind, adding its columns when only its WHERE clause changed', async () => {
@@ -661,7 +715,7 @@ describe('buildDot', () => {
     expect(listRows(text, 'touched').some((row) => row.includes('>a<'))).toBe(true)
   })
 
-  it('draws another target twice (old dashed red, new green) and the same two tables once in yellow', () => {
+  it('draws another target twice (old dashed red, new green) and the same two tables once in amber', () => {
     const books = findNodeId(dot, 'books')
     const [publishers, imprints, authors] = ['publishers', 'imprints', 'authors'].map((table) =>
       findNodeId(dot, table),
@@ -737,7 +791,7 @@ describe('buildDot', () => {
     expect(findLine(old, gone)).toContain(`label="(a, b)", fontcolor="${COLORS.removed.line}"`)
   })
 
-  it('draws a moved foreign key as one yellow line to the new parent, naming the old parent below', async () => {
+  it('draws a moved foreign key as one amber line to the new parent, naming the old parent below', async () => {
     const sql = (key: string) => `
       CREATE TABLE organizations (id TEXT PRIMARY KEY);
       CREATE TABLE stores (id TEXT PRIMARY KEY,
@@ -850,7 +904,7 @@ describe('buildDot', () => {
     expect(text).toContain('<B>+ 表 </B>')
   })
 
-  it('draws a renamed table and column as one yellow header and row, naming the old name after the new', async () => {
+  it('draws a renamed table and column as one amber header and row, naming the old name after the new', async () => {
     const base = [
       {
         name: '001.sql',

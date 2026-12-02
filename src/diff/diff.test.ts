@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { DIALECT } from '../schema/const.ts'
 import { loadSchema } from '../schema/load.ts'
+import { createNameRules } from '../schema/name.ts'
 import type { Dialect, ForeignKey } from '../schema/type.ts'
+import { identity } from '../utils/function.ts'
 import { STATUS } from './const.ts'
 import { applyRenames, describeIndex, diffSchemas } from './diff.ts'
 import type { SchemaDiff, TableDiff } from './type.ts'
@@ -559,6 +561,62 @@ describe('diffSchemas', () => {
     })
   })
 
+  describe('index text', () => {
+    const sql = (quote: (name: string) => string, keys: string) => `
+      CREATE TABLE t (id INTEGER PRIMARY KEY, organization_id INT, store_id INT, "first name" TEXT, code TEXT);
+      CREATE INDEX t_org ON t (${keys.split(',').map(quote).join(',')});
+      CREATE UNIQUE INDEX t_code ON t (${quote('code')}, "first name") WHERE ${quote('code')} <> '"x"';`
+    const diffQuoted = async (quote: (name: string) => string) =>
+      getTableDiff(
+        diffSchemas(
+          await loadSqlite(sql(quote, 'organization_id')),
+          await loadSqlite(sql(quote, 'organization_id,store_id')),
+        ),
+        't',
+      )
+
+    it('shows names without the quotes the database wrote, and compares the text as written', async () => {
+      const quoted = await diffQuoted((name) => `\`${name}\``)
+      const bare = await diffQuoted(identity)
+      const [change] = quoted.indexes.changed
+      const unique = quoted.after?.indexes.find((index) => index.unique)
+
+      // A name that needs its quotes keeps them; the string literal stays as written.
+      expect(quoted.notes).toEqual([
+        'index (organization_id, store_id): columns (organization_id) → (organization_id, store_id)',
+      ])
+      expect(bare.notes).toEqual(quoted.notes)
+      expect(unique && describeIndex(unique, createNameRules(DIALECT.SQLITE))).toBe(
+        `partial unique index (code, "first name") WHERE code <> '"x"'`,
+      )
+      // The keys keep the database's text, and the signatures and the pairing are the same.
+      expect(change?.before.keys).toBe('`organization_id`')
+      expect(change?.after.keys).toBe('`organization_id`,`store_id`')
+      expect(quoted.indexes.changed.map((c) => c.after.signature)).toEqual(
+        bare.indexes.changed.map((c) => c.after.signature),
+      )
+      expect(quoted.columns).toEqual(bare.columns)
+    })
+
+    it('shows PostgreSQL names without quotes unless they need them', async () => {
+      const diff = diffSchemas(
+        await loadPostgres(
+          'CREATE TABLE t ("storeId" int, "order" int, "user" int, "first name" text);',
+        ),
+        await loadPostgres(
+          `CREATE TABLE t ("storeId" int, "order" int, "user" int, "first name" text);
+           CREATE INDEX t_x ON t ("storeId", "order", "user", "first name") WHERE "user" IS NOT NULL;`,
+        ),
+      )
+      const [index] = getTableDiff(diff, 't').indexes.added
+
+      expect(listIndexNotes(getTableDiff(diff, 't'))).toEqual([
+        'partial index (storeId, order, "user", "first name") WHERE "user" IS NOT NULL added',
+      ])
+      expect(index?.keys).toBe('"storeId", "order", "user", "first name"')
+    })
+  })
+
   it('diffs views, triggers and checks separately', async () => {
     const diff = diffSchemas(
       await loadSqlite('CREATE TABLE t (a INT); CREATE VIEW v AS SELECT 1;'),
@@ -648,7 +706,9 @@ describe('describeIndex', () => {
       CREATE UNIQUE INDEX u_lower ON u (lower(email));`)
     const indexes = schema.tables.get('u')?.indexes ?? []
 
-    expect(indexes.map(describeIndex).sort()).toEqual([
+    expect(
+      indexes.map((index) => describeIndex(index, createNameRules(DIALECT.SQLITE))).sort(),
+    ).toEqual([
       'index (email)',
       'partial unique index (email) WHERE deleted_at IS NULL',
       'unique index (lower(email))',

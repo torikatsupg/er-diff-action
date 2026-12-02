@@ -1,5 +1,6 @@
 import { deriveRelationEnds } from '../diff/cardinality.ts'
 import { EMPTY_MARK, STATUS } from '../diff/const.ts'
+import { describeIndexKeys, formatIndexParts } from '../diff/diff.ts'
 import type { Status, TableDiff } from '../diff/type.ts'
 import { ACTION } from '../schema/const.ts'
 import { compareNames, createNameRules } from '../schema/name.ts'
@@ -246,7 +247,7 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
 /**
  * One line, or null when the table it points at is not drawn. A relationship that
  * changed is a coloured line: dashed red (old) and green (new) when it points at
- * another table, one yellow line when it still connects the same two tables or
+ * another table, one amber line when it still connects the same two tables or
  * moved to a parent that leads back to the old one.
  */
 const drawEdge = (
@@ -377,9 +378,10 @@ const listLabels = (marks: readonly KeyMark[]) =>
 
 /**
  * The markers of both versions of a changed column, with keys matched by what they
- * are. Per marker: plain when a key with it stays, dark red when one was lost, dark
- * green when one was gained, so a yellow row always shows what changed in its keys,
- * at most as `FK FK FK`. The rows under the columns say which keys changed.
+ * are. Per marker: plain when a key with it stays, `-` in dark red when one was
+ * lost, `+` in dark green when one was gained, so an amber row always shows what
+ * changed in its keys, at most as `FK -FK +FK`, also without colour. The rows
+ * under the columns say which keys changed.
  */
 const drawKeyChanges = (marksBefore: readonly KeyMark[], marksAfter: readonly KeyMark[]) =>
   listLabels([...marksBefore, ...marksAfter])
@@ -394,11 +396,13 @@ const drawKeyChanges = (marksBefore: readonly KeyMark[], marksAfter: readonly Ke
         return match ? new Set(matched).add(match) : matched
       }, new Set<KeyMark>())
       const text = escapeLabel(label)
+      const lost = escapeLabel(`${COLORS[STATUS.REMOVED].mark}${label}`)
+      const gained = escapeLabel(`${COLORS[STATUS.ADDED].mark}${label}`)
 
       return [
         ...(kept.size > 0 ? [text] : []),
-        ...(before.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.REMOVED])] : []),
-        ...(after.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.ADDED])] : []),
+        ...(before.length > kept.size ? [drawFont(lost, KEY_CHANGE_TEXT[STATUS.REMOVED])] : []),
+        ...(after.length > kept.size ? [drawFont(gained, KEY_CHANGE_TEXT[STATUS.ADDED])] : []),
       ]
     })
     .join(' ')
@@ -441,21 +445,22 @@ const drawFooter = ({ before, after, diff }: TableNode, names: NameRules) => {
 
     return hasActions ? [drawFooterRow(listForeignKeyLines(fk), undefined)] : []
   })
-  // A paired index is one yellow row instead of a red and a green one.
+  // A paired index is one amber row instead of a red and a green one.
   const changedIndexes = diff?.indexes.changed ?? []
   const removedIndexes =
     tableStatus === STATUS.REMOVED
       ? []
       : (diff?.indexes.removed ?? [])
           .filter((index) => !changedIndexes.some((change) => change.before === index))
-          .map((index) => drawFooterRow(listIndexLines(index), STATUS.REMOVED))
+          .map((index) => drawFooterRow(listIndexLines(index, names), STATUS.REMOVED))
   const currentIndexes = (after?.indexes ?? []).flatMap((index) => {
     const change = changedIndexes.find((candidate) => candidate.after === index)
     // The columns tell the index apart, unless they are what stayed the same.
     if (change) {
+      const { keys } = formatIndexParts(index, names)
       const name =
-        change.before.keys === index.keys
-          ? `${toIndexLabel(index)} (${index.keys})`
+        formatIndexParts(change.before, names).keys === keys
+          ? `${toIndexLabel(index)} (${keys})`
           : toIndexLabel(index)
 
       return [
@@ -466,7 +471,7 @@ const drawFooter = ({ before, after, diff }: TableNode, names: NameRules) => {
       ]
     }
 
-    const lines = listIndexLines(index)
+    const lines = listIndexLines(index, names)
     if (diff?.indexes.added.includes(index)) {
       return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(lines, STATUS.ADDED)]
     }
@@ -503,11 +508,14 @@ const listForeignKeyLines = (fk: ForeignKey) =>
     ...listActions(fk),
   ])
 
-const listIndexLines = (index: Index) =>
-  fitLines(`${toIndexLabel(index)} ${describeKeys(index)}`, [
-    `${toIndexLabel(index)} (${index.keys})`,
-    ...(index.where ? [`WHERE ${index.where}`] : []),
+const listIndexLines = (index: Index, names: NameRules) => {
+  const { keys, where } = formatIndexParts(index, names)
+
+  return fitLines(`${toIndexLabel(index)} ${describeIndexKeys(index, names)}`, [
+    `${toIndexLabel(index)} (${keys})`,
+    ...(where ? [`WHERE ${where}`] : []),
   ])
+}
 
 // The key cells mark the primary key per column, so the whole key, in its order,
 // is written here when it was added, dropped or moved to other columns. A whole
@@ -578,9 +586,6 @@ const splitAtArrow = (line: string) => {
     ? [line]
     : [line.slice(0, at), `${FOOTER_INDENT}${line.slice(at + 1)}`]
 }
-
-const describeKeys = (index: Index) =>
-  `(${index.keys})${index.where ? ` WHERE ${index.where}` : ''}`
 
 const describeAttributes = ({ diff, before, after, current }: Row) => {
   if (diff?.status !== STATUS.CHANGED || !before || !after) {

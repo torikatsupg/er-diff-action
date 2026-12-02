@@ -1,10 +1,11 @@
 import { DIALECT } from './const.ts'
+import { unquoteNames } from './sql.ts'
 import type { Dialect, NameRules, Table } from './type.ts'
 
 /**
- * How a dialect compares identifiers. SQLite compares them case-insensitively;
- * PostgreSQL keeps quoted identifiers as written ("Users" and users are different
- * tables).
+ * How a dialect compares and shows identifiers. SQLite compares them
+ * case-insensitively; PostgreSQL keeps quoted identifiers as written ("Users"
+ * and users are different tables).
  */
 export const createNameRules = (dialect: Dialect) => {
   const isCaseSensitive = dialect === DIALECT.POSTGRES
@@ -24,6 +25,7 @@ export const createNameRules = (dialect: Dialect) => {
     },
     findTable: (tables: Map<string, Table>, name: string) =>
       tables.get(name) ?? [...tables.values()].find((t) => isSame(t.name, name)),
+    unquote: (sql: string) => unquoteNames(sql, dialect),
   } satisfies NameRules
 }
 
