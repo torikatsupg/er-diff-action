@@ -6,10 +6,8 @@ When a pull request changes SQL migrations, this action applies the migrations
 of the base and of the pull request to two empty databases, compares the
 schemas, and keeps one pull request comment with:
 
-1. a list of **changes to review** (drops, table and column renames, NOT NULL without a default, type
-   changes, primary key changes, new or changed unique constraints, new foreign keys,
-   ON DELETE CASCADE, dropped or changed indexes, and added, removed or changed
-   views, triggers and other objects),
+1. a list of **changes to review**: changes that lose data, can fail on existing
+   rows, or break code that uses the old schema, grouped by kind,
 2. **one ER diagram (PNG)**, shown in the comment, that overlays the schema
    before and after the change,
 3. a list of all changes.
@@ -29,13 +27,20 @@ to see it at full size.
 <a href="docs/images/demo-sqlite.png"><img src="docs/images/demo-sqlite.png" alt="ER diagram of the demo library schema with the changes of migration 003: removed tables, columns, indexes and relationships in red, added ones in green, changed columns and relationships and a renamed table in amber" width="640"></a>
 
 The comment on [demo pull request #4](https://github.com/torikatsupg/er-diff-action/pull/4)
-lists 16 changes to review. A few of them:
+lists 15 changes to review, of 12 kinds. The first ones:
 
-- Drops table reservations
-- Drops column loans.book_id
-- Adds NOT NULL column loans.branch_id without a default
-- Changes ON DELETE of loans(member_id) → members to CASCADE (was NO ACTION)
-- Changes the type of fines.amount: INTEGER → NUMERIC(10, 2)
+- Drops tables (1)
+  - reservations
+- Drops columns (2)
+  - loans.book_id
+  - members.phone
+- Adds NOT NULL columns without a default (2)
+  - loans.branch_id
+  - loans.copy_no
+- Makes columns NOT NULL (1)
+  - books.isbn
+- Changes column types (1)
+  - fines.amount: INTEGER → NUMERIC(10, 2)
 
 ## The diagram
 
@@ -198,7 +203,7 @@ Patterns use `/` as the separator, and `\` is an escape character. Files are app
 | --- | --- |
 | `changed` | `true` when the pull request changes the schema. |
 | `skipped` | `true` when the comment already showed these migrations, so nothing was done. |
-| `risky-changes` | Number of changes listed for review. |
+| `risky-changes` | Number of objects listed in the changes to review: the sum of the counts of its kinds, not the number of kinds. `0` when nothing is listed. |
 | `image-url` | URL of the PNG, when the diagram was drawn and stored. |
 | `comment-url` | URL of the comment, when one was written. |
 
@@ -209,7 +214,7 @@ its comment by a hidden marker, updates it when it exists, and creates it
 otherwise. Only comments written by a bot account are considered, so a marker
 pasted by a person cannot take over or suppress the comment.
 
-- **Changes**: the list of changes to review (when there are any), the
+- **Changes**: the [changes to review](#changes-to-review) (when there are any), the
   diagram (scaled down to fit 800 × 360 pixels; click it for the full size),
   and all changes in a collapsed section. Very long lists are cut with
   "and N more" to stay under GitHub's size limit. A column is listed there only
@@ -236,6 +241,48 @@ output from the marker. A comment that reports a failed migration or an image
 that could not be stored has no fingerprint, so the next run draws it again.
 Together with `on.pull_request.paths` and `concurrency` (see the example
 above), this avoids needless work.
+
+### Changes to review
+
+The changes to review are a nested list. Each kind of change is a top-level
+item with what the change does and the number of objects in parentheses, and
+each object is an item under it:
+
+```
+- Adds NOT NULL columns without a default (2)
+  - loans.branch_id
+  - loans.copy_no
+```
+
+Only tables that exist on both sides count, besides dropped tables, because a
+new table holds no rows. The kinds come in this order:
+
+1. Data loss: dropped tables and dropped columns.
+2. Changes that can fail on existing rows: new NOT NULL columns without a
+   default, columns made NOT NULL (a default does not fill the NULLs a column
+   already holds), type changes, primary key changes, new foreign keys, new or
+   changed unique keys, and new or changed CHECK constraints.
+3. The rest: table and column renames (code that uses the old name breaks),
+   ON DELETE changed to CASCADE, dropped unique keys (a foreign key may
+   reference them), and added, removed or changed views, triggers and other
+   objects the diagram does not draw.
+
+A foreign key is written as `table(columns) to target`, and a change as
+`old → new`. When the comment would be too long, the last kinds lose their
+objects first, from the end, and end with an item "and N more"; every kind
+keeps its line and its count.
+
+These changes cannot fail on existing data, so they are not listed. They stay
+in the diagram and in all changes:
+
+- non-unique indexes that are added, dropped or changed,
+- a new unique key or constraint that holds every primary key column of the
+  table after the change, because the primary key already makes those rows
+  unique. A unique key changed into such a key is listed as a dropped unique key.
+
+How long a change locks a table is not judged. For example, creating an index
+in PostgreSQL without `CONCURRENTLY` blocks writes to the table while it is
+built, and it is not listed.
 
 ## Where the image is stored
 

@@ -5,7 +5,7 @@ import { createNameRules } from '../schema/name.ts'
 import type { Dialect, ForeignKey } from '../schema/type.ts'
 import { identity } from '../utils/function.ts'
 import { STATUS } from './const.ts'
-import { applyRenames, describeIndex, diffSchemas } from './diff.ts'
+import { applyRenames, describeIndexKeys, diffSchemas } from './diff.ts'
 import type { SchemaDiff, TableDiff } from './type.ts'
 
 const loadFrom = (dialect: Dialect, sql: string[]) =>
@@ -601,8 +601,8 @@ describe('diffSchemas', () => {
         'index (organization_id, store_id): columns (organization_id) → (organization_id, store_id)',
       ])
       expect(bare.notes).toEqual(quoted.notes)
-      expect(unique && describeIndex(unique, createNameRules(DIALECT.SQLITE))).toBe(
-        `partial unique index (code, "first name") WHERE code <> '"x"'`,
+      expect(unique && describeIndexKeys(unique, createNameRules(DIALECT.SQLITE))).toBe(
+        `(code, "first name") WHERE code <> '"x"'`,
       )
       // The keys keep the database's text, and the signatures and the pairing are the same.
       expect(change?.before.keys).toBe('`organization_id`')
@@ -712,21 +712,21 @@ describe('applyRenames', () => {
   })
 })
 
-describe('describeIndex', () => {
-  it('describes unique, partial and expression indexes', async () => {
-    const schema = await loadSqlite(`
-      CREATE TABLE u (id INTEGER PRIMARY KEY, email TEXT, deleted_at TEXT);
-      CREATE INDEX u_email ON u (email);
-      CREATE UNIQUE INDEX u_live ON u (email) WHERE deleted_at IS NULL;
-      CREATE UNIQUE INDEX u_lower ON u (lower(email));`)
-    const indexes = schema.tables.get('u')?.indexes ?? []
+describe('index notes', () => {
+  it('describe unique, partial and expression indexes', async () => {
+    const table = 'CREATE TABLE u (id INTEGER PRIMARY KEY, email TEXT, deleted_at TEXT);'
+    const diff = diffSchemas(
+      await loadSqlite(table),
+      await loadSqlite(`${table}
+        CREATE INDEX u_email ON u (email);
+        CREATE UNIQUE INDEX u_live ON u (email) WHERE deleted_at IS NULL;
+        CREATE UNIQUE INDEX u_lower ON u (lower(email));`),
+    )
 
-    expect(
-      indexes.map((index) => describeIndex(index, createNameRules(DIALECT.SQLITE))).sort(),
-    ).toEqual([
-      'index (email)',
-      'partial unique index (email) WHERE deleted_at IS NULL',
-      'unique index (lower(email))',
+    expect([...getTableDiff(diff, 'u').notes].sort()).toEqual([
+      'index (email) added',
+      'partial unique index (email) WHERE deleted_at IS NULL added',
+      'unique index (lower(email)) added',
     ])
   })
 })

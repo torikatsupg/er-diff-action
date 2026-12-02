@@ -57,10 +57,10 @@ describe('compareMigrations', () => {
         changed: { name: true },
         before: { name: 'author_id', renamedFrom: 'author' },
       })
-      expect(comparison.risks.map((r) => r.text)).toEqual([
-        'Renames column authors.id to author_key',
-        'Renames column books.author to author_id',
-        'Renames column books.title to order',
+      expect(comparison.risks.map((r) => r.object)).toEqual([
+        'authors.id → author_key',
+        'books.author → author_id',
+        'books.title → order',
       ])
     },
   )
@@ -124,7 +124,7 @@ describe('compareMigrations', () => {
     )
 
     expect(listNotes(comparison)).toEqual({ ev: ['column label: renamed from time'] })
-    expect(comparison.risks.map((r) => r.text)).toEqual(['Renames column ev.time to label'])
+    expect(comparison.risks.map((r) => r.object)).toEqual(['ev.time → label'])
   })
 
   it('postgres: renames a column of a table outside the public schema, with names that need quotes', async () => {
@@ -160,10 +160,7 @@ describe('compareMigrations', () => {
       expect(listNotes(comparison)).toEqual({
         t: ['column b: renamed from a', 'column order: renamed from x y'],
       })
-      expect(comparison.risks.map((r) => r.text)).toEqual([
-        'Renames column t.a to b',
-        'Renames column t.x y to order',
-      ])
+      expect(comparison.risks.map((r) => r.object)).toEqual(['t.a → b', 't.x y → order'])
     },
   )
 
@@ -187,7 +184,7 @@ describe('compareMigrations', () => {
       )
 
       expect(listNotes(comparison)).toEqual({ p: ['column b: renamed from a'] })
-      expect(comparison.risks.map((r) => r.text)).toEqual(['Renames column p.a to b'])
+      expect(comparison.risks.map((r) => r.object)).toEqual(['p.a → b'])
     },
   )
 

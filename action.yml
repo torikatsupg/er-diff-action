@@ -46,7 +46,7 @@ outputs:
   skipped:
     description: '"true" when the comment already showed these migrations, so nothing was drawn.'
   risky-changes:
-    description: Number of changes listed for review.
+    description: Number of objects listed in the changes to review (the sum of the counts of its kinds, not the number of kinds).
   image-url:
     description: URL of the PNG, when the diagram was drawn and stored.
   comment-url:

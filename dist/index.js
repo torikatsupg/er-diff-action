@@ -32780,6 +32780,59 @@ function info2(message) {
   process.stdout.write(message + os4.EOL);
 }
 
+// src/diff/const.ts
+var STATUS = {
+  ADDED: "added",
+  REMOVED: "removed",
+  CHANGED: "changed"
+};
+var SIDE = {
+  BASE: "base",
+  PULL_REQUEST: "pull request"
+};
+var COMPARISON = {
+  COMPARED: "compared",
+  FAILED: "failed"
+};
+var SIDE_LOAD = {
+  LOADED: "loaded",
+  FAILED: "failed"
+};
+var CARDINALITY = {
+  ONE: "one",
+  ZERO_OR_ONE: "zeroOrOne",
+  ONE_OR_MORE: "oneOrMore",
+  ZERO_OR_MORE: "zeroOrMore"
+};
+var MULTIPLICITY = {
+  [CARDINALITY.ONE]: "1",
+  [CARDINALITY.ZERO_OR_ONE]: "0..1",
+  [CARDINALITY.ONE_OR_MORE]: "1..*",
+  [CARDINALITY.ZERO_OR_MORE]: "0..*"
+};
+var RISK_KIND = {
+  TABLE_REMOVED: "table removed",
+  COLUMN_REMOVED: "column removed",
+  NOT_NULL_ADDED: "not null added",
+  NOT_NULL_SET: "not null set",
+  TYPE_CHANGED: "type changed",
+  PRIMARY_KEY_CHANGED: "primary key changed",
+  FOREIGN_KEY_ADDED: "foreign key added",
+  UNIQUE_ADDED: "unique added",
+  UNIQUE_CHANGED: "unique changed",
+  CHECK_ADDED: "check added",
+  CHECK_CHANGED: "check changed",
+  TABLE_RENAMED: "table renamed",
+  COLUMN_RENAMED: "column renamed",
+  ON_DELETE_CASCADE: "on delete cascade",
+  UNIQUE_REMOVED: "unique removed",
+  OTHER_REMOVED: "other removed",
+  OTHER_ADDED: "other added",
+  OTHER_CHANGED: "other changed"
+};
+var EMPTY_MARK = "\u2014";
+var IDENTIFIER_QUOTE = /["`[\]]/g;
+
 // src/comment/const.ts
 var STORED_DIAGRAM = {
   STORED: "stored",
@@ -32794,7 +32847,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 25;
+var FORMAT = 26;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -32804,6 +32857,26 @@ var MILLISECONDS = /\.\d{3}Z$/;
 var MILLISECONDS_PER_DAY = 864e5;
 var MAX_BODY = 6e4;
 var HEADING = "### ER diagram of schema changes";
+var RISK_LABEL = {
+  [RISK_KIND.TABLE_REMOVED]: "Drops tables",
+  [RISK_KIND.COLUMN_REMOVED]: "Drops columns",
+  [RISK_KIND.NOT_NULL_ADDED]: "Adds NOT NULL columns without a default",
+  [RISK_KIND.NOT_NULL_SET]: "Makes columns NOT NULL",
+  [RISK_KIND.TYPE_CHANGED]: "Changes column types",
+  [RISK_KIND.PRIMARY_KEY_CHANGED]: "Changes primary keys",
+  [RISK_KIND.FOREIGN_KEY_ADDED]: "Adds foreign keys",
+  [RISK_KIND.UNIQUE_ADDED]: "Adds unique keys",
+  [RISK_KIND.UNIQUE_CHANGED]: "Changes unique keys",
+  [RISK_KIND.CHECK_ADDED]: "Adds CHECK constraints",
+  [RISK_KIND.CHECK_CHANGED]: "Changes CHECK constraints",
+  [RISK_KIND.TABLE_RENAMED]: "Renames tables",
+  [RISK_KIND.COLUMN_RENAMED]: "Renames columns",
+  [RISK_KIND.ON_DELETE_CASCADE]: "Changes ON DELETE to CASCADE",
+  [RISK_KIND.UNIQUE_REMOVED]: "Drops unique keys",
+  [RISK_KIND.OTHER_REMOVED]: "Drops views, triggers and other objects",
+  [RISK_KIND.OTHER_ADDED]: "Adds views, triggers and other objects",
+  [RISK_KIND.OTHER_CHANGED]: "Changes views, triggers and other objects"
+};
 var MAX_ERROR_DETAIL = 4e3;
 var MARKDOWN_SPECIAL_CHAR = /([\\`*_[\]#|~])/g;
 var BACKTICK = /`/g;
@@ -32870,57 +32943,6 @@ var HTML_ESCAPE = /* @__PURE__ */ new Map([
   ["'", "&#39;"],
   ["@", "&#64;"]
 ]);
-
-// src/diff/const.ts
-var STATUS = {
-  ADDED: "added",
-  REMOVED: "removed",
-  CHANGED: "changed"
-};
-var SIDE = {
-  BASE: "base",
-  PULL_REQUEST: "pull request"
-};
-var COMPARISON = {
-  COMPARED: "compared",
-  FAILED: "failed"
-};
-var SIDE_LOAD = {
-  LOADED: "loaded",
-  FAILED: "failed"
-};
-var CARDINALITY = {
-  ONE: "one",
-  ZERO_OR_ONE: "zeroOrOne",
-  ONE_OR_MORE: "oneOrMore",
-  ZERO_OR_MORE: "zeroOrMore"
-};
-var MULTIPLICITY = {
-  [CARDINALITY.ONE]: "1",
-  [CARDINALITY.ZERO_OR_ONE]: "0..1",
-  [CARDINALITY.ONE_OR_MORE]: "1..*",
-  [CARDINALITY.ZERO_OR_MORE]: "0..*"
-};
-var RISK_KIND = {
-  TABLE_REMOVED: "table removed",
-  TABLE_RENAMED: "table renamed",
-  COLUMN_RENAMED: "column renamed",
-  COLUMN_REMOVED: "column removed",
-  NOT_NULL: "not null",
-  TYPE_CHANGED: "type changed",
-  PRIMARY_KEY_CHANGED: "primary key changed",
-  UNIQUE_ADDED: "unique added",
-  UNIQUE_CHANGED: "unique changed",
-  FOREIGN_KEY_ADDED: "foreign key added",
-  ON_DELETE_CASCADE: "on delete cascade",
-  INDEX_REMOVED: "index removed",
-  INDEX_CHANGED: "index changed",
-  OTHER_ADDED: "other added",
-  OTHER_REMOVED: "other removed",
-  OTHER_CHANGED: "other changed"
-};
-var EMPTY_MARK = "\u2014";
-var IDENTIFIER_QUOTE = /["`[\]]/g;
 
 // src/diagram/const.ts
 var DIAGRAM = {
@@ -33483,10 +33505,6 @@ var applyRenames = (before, renames) => {
     }))
   };
 };
-var describeIndex = (index, names) => {
-  const kind = index.unique ? "unique index" : "index";
-  return `${index.partial ? "partial " : ""}${kind} ${describeIndexKeys(index, names)}`;
-};
 var listPrimaryKey = (table) => table.columns.filter((c4) => c4.pk > 0).sort((a3, b4) => a3.pk - b4.pk).map((c4) => c4.name);
 var describeIndexKeys = (index, names) => {
   const { keys, where } = formatIndexParts(index, names);
@@ -33836,6 +33854,10 @@ var describeIndexChanges = (old, now, names) => {
     ...oldParts.where === nowParts.where ? [] : [`WHERE ${oldParts.where ?? EMPTY_MARK} \u2192 ${nowParts.where ?? EMPTY_MARK}`]
   ];
   return what.length > 0 ? what : [`definition ${old.definition} \u2192 ${now.definition}`];
+};
+var describeIndex = (index, names) => {
+  const kind = index.unique ? "unique index" : "index";
+  return `${index.partial ? "partial " : ""}${kind} ${describeIndexKeys(index, names)}`;
 };
 var diffOthers = (before, after, names) => {
   const toKey = (o5) => names.toKey(`${o5.kind}|${o5.table ?? ""}|${o5.name}`);
@@ -38784,22 +38806,14 @@ var findRisks = (diff, dialect) => {
     (o5) => ({
       kind: RISK_KIND.OTHER_REMOVED,
       table: o5.table,
-      text: `Drops ${o5.kind} ${o5.name}`
+      object: `${o5.kind} ${o5.name}`
     })
   );
   const added = diff.others.added.map(
-    (o5) => ({
-      kind: RISK_KIND.OTHER_ADDED,
-      table: o5.table,
-      text: `Adds ${o5.kind} ${o5.name}`
-    })
+    (o5) => toOtherRisk(o5, RISK_KIND.OTHER_ADDED, RISK_KIND.CHECK_ADDED)
   );
   const changed = diff.others.changed.map(
-    (o5) => ({
-      kind: RISK_KIND.OTHER_CHANGED,
-      table: o5.table,
-      text: `Changes ${o5.kind} ${o5.name}`
-    })
+    (o5) => toOtherRisk(o5, RISK_KIND.OTHER_CHANGED, RISK_KIND.CHECK_CHANGED)
   );
   return [...tableRisks, ...removed, ...added, ...changed];
 };
@@ -38809,7 +38823,7 @@ var listTableRisks = (td, names) => {
       {
         kind: RISK_KIND.TABLE_REMOVED,
         table: td.name,
-        text: `Drops table ${td.name}`
+        object: td.name
       }
     ];
   }
@@ -38817,41 +38831,29 @@ var listTableRisks = (td, names) => {
     {
       kind: RISK_KIND.TABLE_RENAMED,
       table: td.name,
-      text: `Renames table ${td.renamedFrom} to ${td.name}`
+      object: `${td.renamedFrom} \u2192 ${td.name}`
     }
   ] : [];
   const { before, after } = td;
   if (!before || !after) {
     return renamed;
   }
-  const { changed } = td.indexes;
-  const describeChange = (c4) => `Changes ${describeIndex(c4.before, names)} on ${td.name} to ${describeIndexKeys(c4.after, names)}`;
   return [
     ...renamed,
     ...listPrimaryKeyRisks(td, before, after, names),
     ...listColumnRisks(td),
-    ...td.indexes.added.filter((idx) => idx.unique && !changed.some((c4) => c4.after === idx)).map((idx) => ({
-      kind: RISK_KIND.UNIQUE_ADDED,
-      table: td.name,
-      text: `Adds a unique constraint on ${td.name} ${describeIndexKeys(idx, names)}`
-    })),
-    ...changed.filter((c4) => c4.after.unique).map((c4) => ({
-      kind: RISK_KIND.UNIQUE_CHANGED,
-      table: td.name,
-      text: describeChange(c4)
-    })),
-    ...listForeignKeyRisks(td, before, after, names),
-    ...td.indexes.removed.filter((idx) => !changed.some((c4) => c4.before === idx)).map((idx) => ({
-      kind: RISK_KIND.INDEX_REMOVED,
-      table: td.name,
-      text: `Drops ${describeIndex(idx, names)} on ${td.name}`
-    })),
-    ...changed.filter((c4) => !c4.after.unique).map((c4) => ({
-      kind: RISK_KIND.INDEX_CHANGED,
-      table: td.name,
-      text: describeChange(c4)
-    }))
+    ...listUniqueRisks(td, after, names),
+    ...listForeignKeyRisks(td, before, after, names)
   ];
+};
+var toOtherRisk = (o5, kind, checkKind) => o5.kind === OTHER_KIND.CHECK ? {
+  kind: checkKind,
+  table: o5.table,
+  object: o5.name
+} : {
+  kind,
+  table: o5.table,
+  object: `${o5.kind} ${o5.name}`
 };
 var listPrimaryKeyRisks = (td, before, after, names) => {
   const old = listPrimaryKey(before);
@@ -38863,7 +38865,7 @@ var listPrimaryKeyRisks = (td, before, after, names) => {
     {
       kind: RISK_KIND.PRIMARY_KEY_CHANGED,
       table: td.name,
-      text: `Changes the primary key of ${td.name}: ${formatKey(old)} \u2192 ${formatKey(now)}`
+      object: `${td.name}: ${formatKey(old)} \u2192 ${formatKey(now)}`
     }
   ];
 };
@@ -38874,7 +38876,7 @@ var listColumnRisks = (td) => [...td.columns.values()].flatMap((cd) => {
       {
         kind: RISK_KIND.COLUMN_REMOVED,
         table: td.name,
-        text: `Drops column ${td.name}.${before.name}`
+        object: `${td.name}.${before.name}`
       }
     ] : [];
   }
@@ -38885,37 +38887,64 @@ var listColumnRisks = (td) => [...td.columns.values()].flatMap((cd) => {
     {
       kind: RISK_KIND.COLUMN_RENAMED,
       table: td.name,
-      text: `Renames column ${td.name}.${before.renamedFrom} to ${after.name}`
+      object: `${td.name}.${before.renamedFrom} \u2192 ${after.name}`
     }
   ] : [];
-  const notNull = describeNotNullRisks(td.name, cd, after).map(
-    (text) => ({
-      kind: RISK_KIND.NOT_NULL,
+  const notNull = findNotNullRisk(cd, after).map(
+    (kind) => ({
+      kind,
       table: td.name,
-      text
+      object: `${td.name}.${after.name}`
     })
   );
   const typeChanged = cd.status === STATUS.CHANGED && cd.changed.type && before ? [
     {
       kind: RISK_KIND.TYPE_CHANGED,
       table: td.name,
-      text: `Changes the type of ${td.name}.${after.name}: ${before.type || EMPTY_MARK} \u2192 ${after.type || EMPTY_MARK}`
+      object: `${td.name}.${after.name}: ${before.type || EMPTY_MARK} \u2192 ${after.type || EMPTY_MARK}`
     }
   ] : [];
   return [...renamed, ...notNull, ...typeChanged];
 });
-var describeNotNullRisks = (tableName, cd, col) => {
-  const name2 = `${tableName}.${col.name}`;
+var findNotNullRisk = (cd, col) => {
   if (!col.notNull) {
     return [];
   }
   if (cd.status === STATUS.ADDED) {
-    return col.default === null ? [`Adds NOT NULL column ${name2} without a default`] : [];
+    return col.default === null ? [RISK_KIND.NOT_NULL_ADDED] : [];
   }
-  if (!cd.changed.notNull) {
-    return [];
-  }
-  return col.default === null ? [`Makes column NOT NULL ${name2} without a default`] : [`Makes column NOT NULL ${name2}; its default does not fill existing NULLs`];
+  return cd.changed.notNull ? [RISK_KIND.NOT_NULL_SET] : [];
+};
+var listUniqueRisks = (td, after, names) => {
+  const { added, removed, changed } = td.indexes;
+  const describeKeys = (idx) => `${td.name}${describeIndexKeys(idx, names)}`;
+  const toDropped = (idx) => ({
+    kind: RISK_KIND.UNIQUE_REMOVED,
+    table: td.name,
+    object: describeKeys(idx)
+  });
+  return [
+    ...added.filter(
+      (idx) => idx.unique && !changed.some((c4) => c4.after === idx) && !isImpliedByPrimaryKey(idx, after, names)
+    ).map((idx) => ({
+      kind: RISK_KIND.UNIQUE_ADDED,
+      table: td.name,
+      object: describeKeys(idx)
+    })),
+    ...changed.filter((c4) => c4.after.unique).map(
+      (c4) => isImpliedByPrimaryKey(c4.after, after, names) ? toDropped(c4.before) : {
+        kind: RISK_KIND.UNIQUE_CHANGED,
+        table: td.name,
+        object: `${td.name}: ${describeIndexKeys(c4.before, names)} \u2192 ${describeIndexKeys(c4.after, names)}`
+      }
+    ),
+    ...removed.filter((idx) => idx.unique && !changed.some((c4) => c4.before === idx)).map(toDropped)
+  ];
+};
+var isImpliedByPrimaryKey = (idx, table, names) => {
+  const primaryKey = listPrimaryKey(table);
+  const columns = idx.columns ?? [];
+  return primaryKey.length > 0 && primaryKey.every((pk) => columns.some((c4) => names.isSame(c4, pk)));
 };
 var listForeignKeyRisks = (td, before, after, names) => {
   const added = after.foreignKeys.filter(
@@ -38925,7 +38954,7 @@ var listForeignKeyRisks = (td, before, after, names) => {
   ).map((fk) => ({
     kind: RISK_KIND.FOREIGN_KEY_ADDED,
     table: td.name,
-    text: `Adds a foreign key ${td.name}(${fk.columns.join(", ")}) \u2192 ${fk.refTable}(${fk.refColumns.join(", ")})`
+    object: `${td.name}(${fk.columns.join(", ")}) to ${fk.refTable}`
   }));
   const cascading = after.foreignKeys.flatMap((fk) => {
     const old = before.foreignKeys.find((o5) => hasSameColumns(o5, fk, names));
@@ -38933,7 +38962,7 @@ var listForeignKeyRisks = (td, before, after, names) => {
       {
         kind: RISK_KIND.ON_DELETE_CASCADE,
         table: td.name,
-        text: `Changes ON DELETE of ${td.name}(${fk.columns.join(", ")}) \u2192 ${fk.refTable} to CASCADE (was ${old.onDelete})`
+        object: `${td.name}(${fk.columns.join(", ")}) to ${fk.refTable} (was ${old.onDelete})`
       }
     ] : [];
   });
@@ -39437,13 +39466,13 @@ var buildChangesBody = ({
     ...describeOthers(diff.others.removed, STATUS.REMOVED),
     ...describeOthers(diff.others.changed, STATUS.CHANGED)
   ];
-  const riskItems = risks.map((risk) => escapeMarkdown(risk.text));
+  const riskGroups = groupRisks(risks);
   const render = (shownItems) => {
-    const riskLines = riskItems.length > 0 ? ["**Changes to review**", "", ...formatList(riskItems, shownItems), ""] : [];
+    const riskLines = risks.length > 0 ? ["**Changes to review**", "", ...formatRiskGroups(riskGroups, shownItems), ""] : [];
     const changeLines = changes.length > 0 ? [
       `<details><summary>All changes (${changes.length})</summary>`,
       "",
-      ...formatList(changes, shownItems - riskItems.length),
+      ...formatList(changes, shownItems - risks.length),
       "",
       "</details>",
       ""
@@ -39451,7 +39480,7 @@ var buildChangesBody = ({
     return `${[...head, ...riskLines, ...imageLines, ...changeLines, ...tail].join("\n")}
 `;
   };
-  return fitBody(render, riskItems.length + changes.length, maxLength);
+  return fitBody(render, risks.length + changes.length, maxLength);
 };
 var buildNoChangesBody = (marker) => `${marker}
 ${HEADING}
@@ -39487,6 +39516,17 @@ var embedImage = ({ url, width, height }) => {
 };
 var describeImageFailure = (reason) => reason === IMAGE_FAILURE.NO_PERMISSION ? "To show the diagram here, give the workflow `contents: write` permission." : "The diagram is missing: GitHub returned an error while storing it. Re-run the workflow.";
 var describeOthers = (objects, verb) => objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`));
+var groupRisks = (risks) => Object.values(RISK_KIND).flatMap((kind) => {
+  const objects = risks.filter((risk) => risk.kind === kind).map((risk) => escapeMarkdown(risk.object));
+  return objects.length === 0 ? [] : [{ label: RISK_LABEL[kind], objects }];
+});
+var formatRiskGroups = (groups, shown) => groups.flatMap(({ label, objects }, i2) => {
+  const earlier = groups.slice(0, i2).reduce((sum, group) => sum + group.objects.length, 0);
+  const listed = objects.slice(0, Math.max(0, shown - earlier));
+  const rest = objects.length - listed.length;
+  const items = rest > 0 ? [...listed, `and ${rest} more`] : listed;
+  return [`- ${label} (${objects.length})`, ...items.map((item) => `  - ${item}`)];
+});
 var formatList = (items, shown) => {
   const lines = items.slice(0, Math.max(0, shown)).map((item) => `- ${item}`);
   return lines.length < items.length ? [...lines, `- and ${items.length - lines.length} more`] : lines;

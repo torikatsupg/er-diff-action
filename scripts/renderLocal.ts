@@ -107,5 +107,5 @@ for (const [kind, objects] of Object.entries(diff.others)) {
 }
 
 for (const risk of risks) {
-  console.info('RISK', risk.text)
+  console.info('RISK', `${risk.kind}: ${risk.object}`)
 }

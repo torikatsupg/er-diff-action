@@ -104,12 +104,6 @@ export const applyRenames = (before: Schema, renames: Renames): Schema => {
   }
 }
 
-export const describeIndex = (index: Index, names: NameRules) => {
-  const kind = index.unique ? 'unique index' : 'index'
-
-  return `${index.partial ? 'partial ' : ''}${kind} ${describeIndexKeys(index, names)}`
-}
-
 /** The columns of a table's primary key, in the key's order. */
 export const listPrimaryKey = (table: Table) =>
   table.columns
@@ -612,6 +606,12 @@ const describeIndexChanges = (old: Index, now: Index, names: NameRules) => {
 
   // Anything else, such as the method of a PostgreSQL index, is only in the definition.
   return what.length > 0 ? what : [`definition ${old.definition} → ${now.definition}`]
+}
+
+const describeIndex = (index: Index, names: NameRules) => {
+  const kind = index.unique ? 'unique index' : 'index'
+
+  return `${index.partial ? 'partial ' : ''}${kind} ${describeIndexKeys(index, names)}`
 }
 
 const diffOthers = (

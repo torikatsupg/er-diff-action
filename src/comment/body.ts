@@ -1,4 +1,5 @@
-import { STATUS } from '../diff/const.ts'
+import { RISK_KIND, STATUS } from '../diff/const.ts'
+import type { Risk } from '../diff/type.ts'
 import type { OtherObject } from '../schema/type.ts'
 import { SHORT_SHA_LENGTH } from '../utils/const.ts'
 import { escapeHtml } from '../utils/escapeHtml.ts'
@@ -11,6 +12,7 @@ import {
   MARKDOWN_SPECIAL_CHAR,
   MAX_BODY,
   MAX_ERROR_DETAIL,
+  RISK_LABEL,
   STORED_DIAGRAM,
 } from './const.ts'
 import type {
@@ -18,6 +20,7 @@ import type {
   DiagramImage,
   ErrorBodyInput,
   ImageFailureReason,
+  RiskGroup,
   StoredDiagram,
 } from './type.ts'
 
@@ -58,20 +61,20 @@ export const buildChangesBody = ({
     ...describeOthers(diff.others.removed, STATUS.REMOVED),
     ...describeOthers(diff.others.changed, STATUS.CHANGED),
   ]
-  const riskItems = risks.map((risk) => escapeMarkdown(risk.text))
+  const riskGroups = groupRisks(risks)
 
   // The shown items fill the risks first and the full list after, so the full list is cut first.
   const render = (shownItems: number) => {
     const riskLines =
-      riskItems.length > 0
-        ? ['**Changes to review**', '', ...formatList(riskItems, shownItems), '']
+      risks.length > 0
+        ? ['**Changes to review**', '', ...formatRiskGroups(riskGroups, shownItems), '']
         : []
     const changeLines =
       changes.length > 0
         ? [
             `<details><summary>All changes (${changes.length})</summary>`,
             '',
-            ...formatList(changes, shownItems - riskItems.length),
+            ...formatList(changes, shownItems - risks.length),
             '',
             '</details>',
             '',
@@ -81,7 +84,7 @@ export const buildChangesBody = ({
     return `${[...head, ...riskLines, ...imageLines, ...changeLines, ...tail].join('\n')}\n`
   }
 
-  return fitBody(render, riskItems.length + changes.length, maxLength)
+  return fitBody(render, risks.length + changes.length, maxLength)
 }
 
 export const buildNoChangesBody = (marker: string) =>
@@ -124,6 +127,31 @@ const describeImageFailure = (reason: ImageFailureReason) =>
 
 const describeOthers = (objects: readonly OtherObject[], verb: string) =>
   objects.map((object) => escapeMarkdown(`${object.kind} ${object.name} ${verb}`))
+
+/** The risks by kind, in RISK_KIND's order of severity, with their objects escaped. */
+const groupRisks = (risks: readonly Risk[]) =>
+  Object.values(RISK_KIND).flatMap((kind) => {
+    const objects = risks
+      .filter((risk) => risk.kind === kind)
+      .map((risk) => escapeMarkdown(risk.object))
+
+    return objects.length === 0 ? [] : [{ label: RISK_LABEL[kind], objects }]
+  })
+
+/**
+ * One line per kind with its count, and its objects nested under it. The shown objects
+ * fill the kinds in order, so the last kinds lose theirs first; every kind keeps its line,
+ * and a kind that lost objects ends with "and N more".
+ */
+const formatRiskGroups = (groups: readonly RiskGroup[], shown: number) =>
+  groups.flatMap(({ label, objects }, i) => {
+    const earlier = groups.slice(0, i).reduce((sum, group) => sum + group.objects.length, 0)
+    const listed = objects.slice(0, Math.max(0, shown - earlier))
+    const rest = objects.length - listed.length
+    const items = rest > 0 ? [...listed, `and ${rest} more`] : listed
+
+    return [`- ${label} (${objects.length})`, ...items.map((item) => `  - ${item}`)]
+  })
 
 /** The first items as a Markdown list, and "and N more" for the rest. The items are already escaped. */
 const formatList = (items: readonly string[], shown: number) => {
