@@ -474,7 +474,7 @@ describe('buildDot', () => {
       const huge = `x${'y'.repeat(200)}`
       const text = await drawFooterText(
         `CREATE TABLE t (a INT, b INT, admin_name TEXT, display_name TEXT, ${huge} INT);
-         CREATE UNIQUE INDEX t_u ON t (a, ${expression}); CREATE INDEX t_h ON t (${huge}) WHERE a > 0;`,
+         CREATE UNIQUE INDEX t_u ON t (a, ${expression});`,
         `CREATE TABLE t (a INT, b INT, admin_name TEXT, display_name TEXT, ${huge} INT);
          CREATE UNIQUE INDEX t_u ON t (b, ${expression}); CREATE INDEX t_h ON t (${huge}) WHERE a > 0;`,
         't',
@@ -483,8 +483,8 @@ describe('buildDot', () => {
       const shown = `coalesce(nullif(admin_name, &#39;&#39;), display_name)`
 
       expect(text).toContain(`~ UQ<BR/>   columns (a, ${shown})<BR/>      → (b, ${shown}) `)
-      // The partial index is listed with its WHERE clause on its own line, its name cut.
-      expect(text).toMatch(/IX\* \(xy+\.\.\.<BR\/> {3}WHERE a &gt; 0/)
+      // The added partial index is listed with its WHERE clause on its own line, its name cut.
+      expect(text).toMatch(/\+ IX\* \(xy+\.\.\.<BR\/> {3}WHERE a &gt; 0/)
     })
   })
 
@@ -596,23 +596,50 @@ describe('buildDot', () => {
     ).toContain('~ IX* (a): WHERE b &gt; 0 → b &gt; 1')
   })
 
-  it('shows the text of partial and expression indexes that the column rows cannot show', async () => {
-    const next = await loadSqlite(
-      'CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, deleted_at TEXT);',
-      `CREATE INDEX users_email ON users (email) WHERE deleted_at IS NULL;
-       CREATE INDEX users_lower ON users (lower(email));`,
-    )
-    const unchanged = buildDot({
-      before: next,
-      after: next,
-      diff: diffSchemas(next, next),
-      selected: new Set(['users']),
-      title: 'T',
-      collapse: true,
-    })
+  it('lists no row under the columns for a foreign key or index that did not change', async () => {
+    const sql = (type: string, extra: string) => `
+      CREATE TABLE customers (id INTEGER PRIMARY KEY);
+      CREATE TABLE users (id INTEGER PRIMARY KEY, email ${type}, deleted_at TEXT,
+        customer_id INT REFERENCES customers ON DELETE CASCADE);
+      CREATE INDEX users_email ON users (email) WHERE deleted_at IS NULL;
+      CREATE INDEX users_lower ON users (lower(email));
+      ${extra}`
+    const draw = async (beforeSql: string, afterSql: string) => {
+      const prev = await loadSqlite(beforeSql)
+      const next = await loadSqlite(afterSql)
+      const text = buildDot({
+        before: prev,
+        after: next,
+        diff: diffSchemas(prev, next),
+        selected: new Set([...next.tables.keys()]),
+        title: 'T',
+        collapse: true,
+      })
 
-    expect(unchanged).toContain('IX* (email) WHERE deleted_at IS NULL')
-    expect(unchanged).toContain('IX (lower(email))')
+      return (table: string) => listRows(text, table).join('')
+    }
+    const unchanged = await draw(sql('TEXT', ''), sql('TEXT', ''))
+    const changed = await draw(sql('TEXT', ''), sql('INT', ''))
+    const added = await draw(
+      sql('TEXT', ''),
+      sql(
+        'TEXT',
+        `CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INT REFERENCES customers ON DELETE CASCADE,
+           note TEXT);
+         CREATE INDEX orders_note ON orders (note) WHERE note IS NOT NULL;`,
+      ),
+    )
+
+    for (const rows of [unchanged('users'), changed('users'), added('users')]) {
+      expect(rows).not.toContain('ON DELETE CASCADE')
+      expect(rows).not.toContain('WHERE deleted_at')
+      expect(rows).not.toContain('lower(email)')
+      expect(rows).not.toContain('BALIGN')
+      expect(rows).not.toContain(`HEIGHT="2"`)
+    }
+    // An added table lists its referential actions as before, but not its indexes.
+    expect(added('orders')).toContain('+ FK (customer_id) to customers ON DELETE CASCADE')
+    expect(added('orders')).not.toContain('IX* (note)')
   })
 
   it('collapses unchanged non-key columns of large tables', () => {

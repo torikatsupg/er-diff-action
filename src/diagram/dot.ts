@@ -377,8 +377,8 @@ const listLabels = (marks: readonly KeyMark[]) =>
 
 const drawFooter = ({ before, after, diff }: TableNode, names: NameRules) => {
   const tableStatus = diff?.status
-  // One row per foreign key whose relationship changed, or that has
-  // referential actions: what the line means and what changed.
+  // One row per foreign key whose relationship changed: what the line means and what
+  // changed. Nothing that stayed the same gets a row.
   const removedForeignKeys = (diff?.relations.removed ?? []).flatMap((fk) => {
     if (tableStatus === STATUS.REMOVED && listActions(fk).length === 0) {
       return []
@@ -404,14 +404,11 @@ const drawFooter = ({ before, after, diff }: TableNode, names: NameRules) => {
       return [drawFooterRow(fitLines(`${name}: ${moved}`, [name, moved]), STATUS.CHANGED)]
     }
 
-    const hasActions = listActions(fk).length > 0
-    if (diff?.relations.added.includes(fk)) {
-      return tableStatus !== STATUS.ADDED || hasActions
-        ? [drawFooterRow(listForeignKeyLines(fk), STATUS.ADDED)]
-        : []
-    }
+    const isShown =
+      diff?.relations.added.includes(fk) &&
+      (tableStatus !== STATUS.ADDED || listActions(fk).length > 0)
 
-    return hasActions ? [drawFooterRow(listForeignKeyLines(fk), undefined)] : []
+    return isShown ? [drawFooterRow(listForeignKeyLines(fk), STATUS.ADDED)] : []
   })
   // A paired index is one amber row instead of a red and a green one.
   const changedIndexes = diff?.indexes.changed ?? []
@@ -439,13 +436,9 @@ const drawFooter = ({ before, after, diff }: TableNode, names: NameRules) => {
       ]
     }
 
-    const lines = listIndexLines(index, names)
-    if (diff?.indexes.added.includes(index)) {
-      return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(lines, STATUS.ADDED)]
-    }
-    // Partial and expression indexes need their text: the "*" or the
-    // expression is not visible on the column rows.
-    return index.partial || !index.columns ? [drawFooterRow(lines, undefined)] : []
+    const isShown = diff?.indexes.added.includes(index) && tableStatus !== STATUS.ADDED
+
+    return isShown ? [drawFooterRow(listIndexLines(index, names), STATUS.ADDED)] : []
   })
 
   return [
@@ -528,18 +521,16 @@ const drawPrimaryKeyRows = (
  * it. A part longer than a line breaks before its arrow, so old and new each get a
  * line; only text that is still too long is cut.
  */
-const drawFooterRow = ([first = '', ...rest]: readonly string[], status: Status | undefined) => {
-  const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : ''
-  const mark = status ? `${COLORS[status].mark} ` : ''
+const drawFooterRow = ([first = '', ...rest]: readonly string[], status: Status) => {
   const lines = [
-    mark + first,
+    `${COLORS[status].mark} ${first}`,
     ...rest.flatMap(splitAtArrow).map((line) => `${FOOTER_INDENT}${line}`),
   ]
   const text = lines
     .map((line) => escapeLabel(truncate(line, MAX_FOOTER_LINE_LENGTH)))
     .join('<BR/>')
 
-  return `<TR><TD COLSPAN="4"${background} ALIGN="LEFT" BALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="${SMALL_FONT_SIZE}">${text}</FONT>`, status ? TEXT : undefined)}</TD></TR>`
+  return `<TR><TD COLSPAN="4" BGCOLOR="${COLORS[status].fill}" ALIGN="LEFT" BALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="${SMALL_FONT_SIZE}">${text}</FONT>`, TEXT)}</TD></TR>`
 }
 
 const splitAtArrow = (line: string) => {
