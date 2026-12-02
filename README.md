@@ -19,28 +19,26 @@ WebAssembly. No database server, Graphviz or fonts are needed on the runner.
 
 ## Example
 
-The diagram below is the SQLite demo schema (a fictional lending library) after
-[`003_branches_and_copies.sql`](https://github.com/torikatsupg/er-diff-action/pull/4)
-is added. Red is removed, green is added, and amber is changed. Click the image
-to see it at full size.
+A small SQLite schema has `users`, `products` and `orders`. A migration moves
+`orders.product_id` to a new `order_items` table, so an order can hold several
+products. Red is removed, green is added, and amber is changed.
 
-<a href="docs/images/demo-sqlite.png"><img src="docs/images/demo-sqlite.png" alt="ER diagram of the demo library schema with the changes of migration 003: removed tables, columns, indexes and relationships in red, added ones in green, changed columns and relationships and a renamed table in amber" width="640"></a>
+<img src="docs/images/demo-minimal.png" alt="ER diagram of the small demo schema: the added table order_items in green, the removed columns orders.product_id and users.phone in red, the changed type of orders.total and the changed ON DELETE of orders.user_id in amber" width="420">
 
-The comment on [demo pull request #4](https://github.com/torikatsupg/er-diff-action/pull/4)
-lists 15 changes to review, of 12 kinds. The first ones:
+The comment on the [demo pull request](https://github.com/torikatsupg/er-diff-action/pull/80) lists these changes to
+review:
 
-- Drops tables (1)
-  - reservations
 - Drops columns (2)
-  - loans.book_id
-  - members.phone
-- Adds NOT NULL columns without a default (2)
-  - loans.branch_id
-  - loans.copy_no
-- Makes columns NOT NULL (1)
-  - books.isbn
+  - orders.product_id
+  - users.phone
 - Changes column types (1)
-  - fines.amount: INTEGER → NUMERIC(10, 2)
+  - orders.total: INTEGER → NUMERIC(10, 2)
+- Changes ON DELETE to CASCADE (1)
+  - orders(user_id) to users (was NO ACTION)
+
+[Demo pull request #4](https://github.com/torikatsupg/er-diff-action/pull/4)
+shows a larger change: 12 tables of a fictional lending library and 15 changes
+to review.
 
 ## The diagram
 
@@ -439,17 +437,22 @@ PGlite and libpg-query, and the font. The coding standards are in
 
 ## Demo
 
-[`demo/sqlite/migrations`](demo/sqlite/migrations) and
-[`demo/postgres/migrations`](demo/postgres/migrations) hold the schema of a
-fictional lending library, and [`.github/workflows/demo.yml`](.github/workflows/demo.yml)
-runs the action on both for pull requests to this repository.
+[`.github/workflows/demo.yml`](.github/workflows/demo.yml) runs the action on
+pull requests to this repository, once for each demo schema:
 
-[Pull request #4](https://github.com/torikatsupg/er-diff-action/pull/4) is kept
-open and never merged, so its comment stays as a live example. It adds
-`003_branches_and_copies.sql` on the branch `claude/er-diff-action-demo`.
+- [`demo/minimal/migrations`](demo/minimal/migrations): the small SQLite schema
+  of the README example. The [demo pull request](https://github.com/torikatsupg/er-diff-action/pull/80) adds
+  `002_add_order_items.sql` on the branch `demo/minimal`.
+- [`demo/sqlite/migrations`](demo/sqlite/migrations) and
+  [`demo/postgres/migrations`](demo/postgres/migrations): a fictional lending
+  library. [Pull request #4](https://github.com/torikatsupg/er-diff-action/pull/4)
+  adds `003_branches_and_copies.sql` on the branch `claude/er-diff-action-demo`.
 
-To redraw the image in this README, check out that branch, copy the migrations
-without and with `003` into two directories, and run:
+Both demo pull requests are kept open and never merged, so their comments stay
+as live examples.
+
+To redraw the image in this README, check out the branch `demo/minimal`, copy
+the migrations without and with `002` into two directories, and run:
 
 ```sh
 pnpm run render-local [--dialect sqlite|postgres] <before dir> <after dir> <output dir>
