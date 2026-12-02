@@ -34127,11 +34127,8 @@ var drawFooter = ({ before, after, diff }, names) => {
       const moved = `moved from ${move.before.refTable}`;
       return [drawFooterRow(fitLines(`${name2}: ${moved}`, [name2, moved]), STATUS.CHANGED)];
     }
-    const hasActions = listActions(fk).length > 0;
-    if (diff?.relations.added.includes(fk)) {
-      return tableStatus !== STATUS.ADDED || hasActions ? [drawFooterRow(listForeignKeyLines(fk), STATUS.ADDED)] : [];
-    }
-    return hasActions ? [drawFooterRow(listForeignKeyLines(fk), void 0)] : [];
+    const isShown = diff?.relations.added.includes(fk) && (tableStatus !== STATUS.ADDED || listActions(fk).length > 0);
+    return isShown ? [drawFooterRow(listForeignKeyLines(fk), STATUS.ADDED)] : [];
   });
   const changedIndexes = diff?.indexes.changed ?? [];
   const removedIndexes = tableStatus === STATUS.REMOVED ? [] : (diff?.indexes.removed ?? []).filter((index) => !changedIndexes.some((change) => change.before === index)).map((index) => drawFooterRow(listIndexLines(index, names), STATUS.REMOVED));
@@ -34147,11 +34144,8 @@ var drawFooter = ({ before, after, diff }, names) => {
         )
       ];
     }
-    const lines = listIndexLines(index, names);
-    if (diff?.indexes.added.includes(index)) {
-      return tableStatus === STATUS.ADDED ? [] : [drawFooterRow(lines, STATUS.ADDED)];
-    }
-    return index.partial || !index.columns ? [drawFooterRow(lines, void 0)] : [];
+    const isShown = diff?.indexes.added.includes(index) && tableStatus !== STATUS.ADDED;
+    return isShown ? [drawFooterRow(listIndexLines(index, names), STATUS.ADDED)] : [];
   });
   return [
     ...drawPrimaryKeyRows(before, after, tableStatus, names),
@@ -34198,14 +34192,12 @@ var drawPrimaryKeyRows = (before, after, tableStatus, names) => {
   return [drawFooterRow(fitLines(`PK: ${change}`, ["PK", change]), STATUS.CHANGED)];
 };
 var drawFooterRow = ([first = "", ...rest], status) => {
-  const background = status ? ` BGCOLOR="${COLORS[status].fill}"` : "";
-  const mark = status ? `${COLORS[status].mark} ` : "";
   const lines = [
-    mark + first,
+    `${COLORS[status].mark} ${first}`,
     ...rest.flatMap(splitAtArrow).map((line) => `${FOOTER_INDENT}${line}`)
   ];
   const text = lines.map((line) => escapeLabel(truncate(line, MAX_FOOTER_LINE_LENGTH))).join("<BR/>");
-  return `<TR><TD COLSPAN="4"${background} ALIGN="LEFT" BALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="${SMALL_FONT_SIZE}">${text}</FONT>`, status ? TEXT : void 0)}</TD></TR>`;
+  return `<TR><TD COLSPAN="4" BGCOLOR="${COLORS[status].fill}" ALIGN="LEFT" BALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="${SMALL_FONT_SIZE}">${text}</FONT>`, TEXT)}</TD></TR>`;
 };
 var splitAtArrow = (line) => {
   const at3 = line.indexOf(ARROW);
