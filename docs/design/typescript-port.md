@@ -41,15 +41,17 @@ A failed migration is one branch: it publishes the error comment and then fails 
 
 ## 3. List of risky changes
 
-`findRisks` in `src/diff/risk.ts` returns the list of risky changes. It reports:
+`findRisks` in `src/diff/risk.ts` returns the list of risky changes, one `Risk` per object with its kind (`RISK_KIND`) and the object as the comment names it. The comment writes one line per kind with the count of objects, in the order of `RISK_KIND`, which is the order of severity: data loss (dropped tables and columns), then changes that can fail on existing rows (new NOT NULL columns without a default, columns made NOT NULL, type changes, primary key changes, new foreign keys, new or changed unique keys, new or changed CHECK constraints), then the rest (renames, ON DELETE changed to CASCADE, dropped unique keys, and views, triggers and other objects). The `risky-changes` output is the number of objects, which is the sum of the counts on the lines. It reports:
 
 - A change that makes an existing column NOT NULL is reported even when it has a default value. A default value does not fill the NULLs in existing rows.
 - A change of the primary key (the set of columns changes) is reported.
 - A renamed table or column is reported, because code that uses the old name breaks. A rename is not a removal, so it is not reported as one.
 - A foreign key whose columns changed is reported as an added foreign key, even when the diagram draws it as one changed line or as a moved one. Existing rows may not satisfy the new columns.
-- A removed index and an added one on the same table are reported as one change ("Changes unique index (a, b) on t to (c, b)") when the pairing is unique: the same kind (unique or not, partial or not), at least one key column or expression in common, and no other such candidate on either side. Otherwise they stay separate lines.
-- A paired unique key is still a risk ("unique changed"), because the new key can fail on existing rows. A paired non-unique index is reported as "index changed", in place of the dropped index.
-- A change to the definition of things the diagram does not draw, such as CHECK constraints, views, and triggers, is reported.
+- A removed unique key and an added one on the same table are reported as one change ("unique changed") when the pairing is unique: the same kind (partial or not), at least one key column or expression in common, and no other such candidate on either side. Otherwise they stay separate.
+- A new unique key whose columns hold every primary key column of the table after the change is not reported: the primary key already makes those rows unique, so it cannot fail. A unique key changed into such a key is reported as a dropped unique key. Only plain columns count, so an expression index is always reported. A dropped unique key is always reported, because a foreign key may reference it.
+- Non-unique indexes are not reported, whether added, dropped or changed: they cannot fail on existing rows.
+- How long a change locks a table is not judged, so creating an index in PostgreSQL without `CONCURRENTLY` is not reported.
+- A new or changed CHECK constraint can fail on existing rows, so it is its own kind. A change to the definition of other things the diagram does not draw, such as views and triggers, is reported in the rest.
 
 ## 4. Out of scope
 
