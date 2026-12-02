@@ -57,6 +57,12 @@ export type ChangesBodyInput = {
   maxLength?: number
 }
 
+/** The escaped objects of one kind of risk, under the line's label. */
+export type RiskGroup = {
+  label: string
+  objects: string[]
+}
+
 export type ErrorBodyInput = {
   marker: string
   side: Side

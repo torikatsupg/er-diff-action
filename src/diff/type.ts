@@ -17,7 +17,7 @@ export type Side = ValueOf<typeof SIDE>
 
 type Cardinality = ValueOf<typeof CARDINALITY>
 
-type RiskKind = ValueOf<typeof RISK_KIND>
+export type RiskKind = ValueOf<typeof RISK_KIND>
 
 /** Both ends of the relationship a foreign key expresses. */
 export type RelationEnds = {
@@ -106,10 +106,12 @@ export type SchemaDiff = {
   hasChanges: boolean
 }
 
+/** One risky object; the comment lists the objects of each kind on one line. */
 export type Risk = {
   kind: RiskKind
   table: string | null
-  text: string
+  /** The object as the comment names it, such as `categories.store_id`. */
+  object: string
 }
 
 /** A foreign key of the base paired with the one of the head that is the same constraint, or that it moved to. */
