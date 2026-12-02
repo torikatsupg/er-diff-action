@@ -15,8 +15,6 @@ import {
   DOT_SPECIAL_CHAR,
   ELLIPSIS,
   FONT,
-  FOOTER_HEADING,
-  FOOTER_HEADING_FONT_SIZE,
   FOOTER_INDENT,
   FOOTER_RULE_WIDTH,
   HEADER,
@@ -328,7 +326,6 @@ const drawTable = (node: TableNode, names: NameRules) => {
     ...(footer.length > 0
       ? [
           `<TR><TD COLSPAN="4" HEIGHT="${FOOTER_RULE_WIDTH}" CELLPADDING="0" BGCOLOR="${border}"></TD></TR>`,
-          `<TR><TD COLSPAN="4" ALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="${FOOTER_HEADING_FONT_SIZE}">${FOOTER_HEADING}</FONT>`, MUTED.text)}</TD></TR>`,
           ...footer,
         ]
       : []),

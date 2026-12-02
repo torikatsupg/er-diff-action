@@ -49,6 +49,8 @@ The diagram uses crow's foot notation and has no legend.
   Keys are not numbered: a column shows each marker once, even when it takes
   part in two foreign keys. Which columns a key spans is written under the
   columns and on its line, by column name.
+- The rows about keys, indexes and constraints sit under the columns,
+  separated from them by a thicker line.
 - `?` after a type means the column allows NULL. `→` always means old → new,
   and the text before it says what changed. Defaults are shown after the type only on added, removed and changed columns, cut to 20 characters with `...` (the notes keep the full text of a changed default).
 - A primary key that was added, dropped or moved to other columns is written

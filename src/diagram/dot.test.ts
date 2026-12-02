@@ -469,7 +469,7 @@ describe('buildDot', () => {
     expect(books).toContain('+ FK (pub_id) to imprints')
   })
 
-  it('sets the footer rows apart with a rule and a heading, and only on tables that have them', () => {
+  it('sets the footer rows apart with a rule, and only on tables that have them', () => {
     const books = listRows(dot, 'books')
     const rule = books.findIndex((row) =>
       row.includes(`HEIGHT="2" CELLPADDING="0" BGCOLOR="${BORDER}"`),
@@ -477,11 +477,9 @@ describe('buildDot', () => {
 
     // Row 7 is pub_id, the last column.
     expect(rule).toBe(8)
-    expect(books[rule + 1]).toContain('>constraints<')
     // Only footer rows set BALIGN.
-    expect(books.slice(rule + 2).every((row) => row.includes('BALIGN="LEFT"'))).toBe(true)
-    expect(books.slice(rule + 2).join('')).toContain('- IX (title)')
-    expect(listRows(dot, 'wide').join('')).not.toContain('constraints')
+    expect(books.slice(rule + 1).every((row) => row.includes('BALIGN="LEFT"'))).toBe(true)
+    expect(books.slice(rule + 1).join('')).toContain('- IX (title)')
     expect(listRows(dot, 'wide').join('')).not.toContain('HEIGHT=')
   })
 

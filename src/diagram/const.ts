@@ -84,9 +84,6 @@ export const SMALL_FONT_SIZE = ROW_FONT_SIZE - 2
  */
 export const FOOTER_RULE_WIDTH = 2
 
-export const FOOTER_HEADING = 'constraints'
-export const FOOTER_HEADING_FONT_SIZE = SMALL_FONT_SIZE - 1
-
 /** Rendered with Liberation Sans, which has the same metrics. */
 export const FONT = 'Helvetica'
 
