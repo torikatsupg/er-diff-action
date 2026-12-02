@@ -75,6 +75,15 @@ export const HEADER = '#dde3ea'
 /** The size of the text in the rows, which the labels on the lines match. */
 export const ROW_FONT_SIZE = 11
 
+/** Footer rows, the `+N unchanged columns` row and defaults, a step below the rows. */
+export const SMALL_FONT_SIZE = ROW_FONT_SIZE - 2
+
+/**
+ * The rule that closes the columns off from the footer rows, in points: thicker
+ * than the table's border, so the footer reads as a section of its own.
+ */
+export const FOOTER_RULE_WIDTH = 2
+
 /** Rendered with Liberation Sans, which has the same metrics. */
 export const FONT = 'Helvetica'
 

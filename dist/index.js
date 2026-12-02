@@ -32794,7 +32794,7 @@ var IMAGE_BOX = {
   WIDTH: 800,
   HEIGHT: 360
 };
-var FORMAT = 22;
+var FORMAT = 23;
 var MARKER_PREFIX = "er-diff-action";
 var MARKER_ID = /^(?!.*\.\.)[A-Za-z0-9._-]{1,64}$/;
 var MARKER_KEY = /^[0-9a-f]{64}$/;
@@ -32982,6 +32982,8 @@ var TEXT = "#1f2328";
 var BORDER = "#57606a";
 var HEADER = "#dde3ea";
 var ROW_FONT_SIZE = 11;
+var SMALL_FONT_SIZE = ROW_FONT_SIZE - 2;
+var FOOTER_RULE_WIDTH = 2;
 var FONT = "Helvetica";
 var MAX_TEXT_LENGTH = 80;
 var ELLIPSIS = "...";
@@ -33438,13 +33440,17 @@ var drawTable = (node, names) => {
   const mark = headStatus ? `${COLORS[headStatus].mark} ` : "";
   const title = diff?.renamedFrom ? `${table.name} (renamed from ${diff.renamedFrom})` : table.name;
   const hidden = rows.length - visible.size;
+  const footer = drawFooter(node, names);
   const lines = [
     `<TR><TD COLSPAN="4" BGCOLOR="${header}" ALIGN="CENTER">${drawFont(`<B>${escapeLabel(mark + title)}</B>`, diff ? TEXT : void 0)}</TD></TR>`,
     ...rows.flatMap((row, i2) => visible.has(i2) ? [drawRow(node, row, i2, names)] : []),
     ...hidden > 0 ? [
-      `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="9"><I>+${hidden} unchanged column${hidden > 1 ? "s" : ""}</I></FONT></TD></TR>`
+      `<TR><TD COLSPAN="4" ALIGN="LEFT"><FONT POINT-SIZE="${SMALL_FONT_SIZE}"><I>+${hidden} unchanged column${hidden > 1 ? "s" : ""}</I></FONT></TD></TR>`
     ] : [],
-    ...drawFooter(node, names)
+    ...footer.length > 0 ? [
+      `<TR><TD COLSPAN="4" HEIGHT="${FOOTER_RULE_WIDTH}" CELLPADDING="0" BGCOLOR="${border}"></TD></TR>`,
+      ...footer
+    ] : []
   ];
   return `<TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" BGCOLOR="white" COLOR="${border}">` + lines.join("") + "</TABLE>";
 };
@@ -33575,7 +33581,7 @@ var drawFooterRow = ([first = "", ...rest], status) => {
     ...rest.flatMap(splitAtArrow).map((line) => `${FOOTER_INDENT}${line}`)
   ];
   const text = lines.map((line) => escapeLabel(truncate(line, MAX_FOOTER_LINE_LENGTH))).join("<BR/>");
-  return `<TR><TD COLSPAN="4"${background} ALIGN="LEFT" BALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="9">${text}</FONT>`, status ? TEXT : void 0)}</TD></TR>`;
+  return `<TR><TD COLSPAN="4"${background} ALIGN="LEFT" BALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="${SMALL_FONT_SIZE}">${text}</FONT>`, status ? TEXT : void 0)}</TD></TR>`;
 };
 var splitAtArrow = (line) => {
   const at3 = line.indexOf(ARROW);
@@ -33602,7 +33608,7 @@ var toTypeText = (column) => `${column.type}${column.notNull ? "" : "?"}`;
 var describeType = (column) => toTypeText(column) ? [escapeLabel(toTypeText(column))] : [];
 var describeDefault = (column) => column.default === null ? [] : [drawSmall(`DEFAULT ${shortenDefault(column.default)}`)];
 var shortenDefault = (value) => value === null ? EMPTY_MARK : truncate(value, MAX_DEFAULT_LENGTH);
-var drawSmall = (text) => `<FONT POINT-SIZE="9">${escapeLabel(truncate(text))}</FONT>`;
+var drawSmall = (text) => `<FONT POINT-SIZE="${SMALL_FONT_SIZE}">${escapeLabel(truncate(text))}</FONT>`;
 var drawFont = (html, color) => !html || !color ? html : `<FONT COLOR="${color}">${html}</FONT>`;
 
 // src/diagram/render.ts
