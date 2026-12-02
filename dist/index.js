@@ -32984,8 +32984,6 @@ var HEADER = "#dde3ea";
 var ROW_FONT_SIZE = 11;
 var SMALL_FONT_SIZE = ROW_FONT_SIZE - 2;
 var FOOTER_RULE_WIDTH = 2;
-var FOOTER_HEADING = "constraints";
-var FOOTER_HEADING_FONT_SIZE = SMALL_FONT_SIZE - 1;
 var FONT = "Helvetica";
 var MAX_TEXT_LENGTH = 80;
 var ELLIPSIS = "...";
@@ -33451,7 +33449,6 @@ var drawTable = (node, names) => {
     ] : [],
     ...footer.length > 0 ? [
       `<TR><TD COLSPAN="4" HEIGHT="${FOOTER_RULE_WIDTH}" CELLPADDING="0" BGCOLOR="${border}"></TD></TR>`,
-      `<TR><TD COLSPAN="4" ALIGN="LEFT">${drawFont(`<FONT POINT-SIZE="${FOOTER_HEADING_FONT_SIZE}">${FOOTER_HEADING}</FONT>`, MUTED.text)}</TD></TR>`,
       ...footer
     ] : []
   ];
