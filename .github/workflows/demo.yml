@@ -1,5 +1,5 @@
 # Runs this action on the demo migrations, so pull requests to this repository
-# show what the comment looks like. One comment per database (input "id").
+# show what the comment looks like. One comment per demo schema (input "id").
 name: ER diff demo
 
 on:
@@ -24,7 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dialect: [sqlite, postgres]
+        include:
+          - { id: sqlite, dialect: sqlite }
+          - { id: postgres, dialect: postgres }
+          - { id: minimal, dialect: sqlite }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,7 +35,7 @@ jobs:
           persist-credentials: false
       - uses: ./
         with:
-          id: ${{ matrix.dialect }}
+          id: ${{ matrix.id }}
           dialect: ${{ matrix.dialect }}
-          migrations: demo/${{ matrix.dialect }}/migrations/*.sql
+          migrations: demo/${{ matrix.id }}/migrations/*.sql
           exclude: '*.down.sql'
