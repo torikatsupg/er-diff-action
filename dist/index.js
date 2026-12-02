@@ -39520,12 +39520,12 @@ var groupRisks = (risks) => Object.values(RISK_KIND).flatMap((kind) => {
   const objects = risks.filter((risk) => risk.kind === kind).map((risk) => escapeMarkdown(risk.object));
   return objects.length === 0 ? [] : [{ label: RISK_LABEL[kind], objects }];
 });
-var formatRiskGroups = (groups, shown) => groups.map(({ label, objects }, i2) => {
+var formatRiskGroups = (groups, shown) => groups.flatMap(({ label, objects }, i2) => {
   const earlier = groups.slice(0, i2).reduce((sum, group) => sum + group.objects.length, 0);
   const listed = objects.slice(0, Math.max(0, shown - earlier));
   const rest = objects.length - listed.length;
   const items = rest > 0 ? [...listed, `and ${rest} more`] : listed;
-  return `- ${label} (${objects.length})${listed.length > 0 ? `: ${items.join(", ")}` : ""}`;
+  return [`- ${label} (${objects.length})`, ...items.map((item) => `  - ${item}`)];
 });
 var formatList = (items, shown) => {
   const lines = items.slice(0, Math.max(0, shown)).map((item) => `- ${item}`);
