@@ -120,8 +120,8 @@ describe('buildChangesBody', () => {
 
     expect(riskAt).toBeGreaterThan(0)
     expect(imageAt).toBeGreaterThan(riskAt)
-    expect(body).toContain('- Drops columns (1): a.x')
-    expect(body).toContain('- Drops tables (1): gone')
+    expect(body).toContain('- Drops columns (1)\n  - a.x\n')
+    expect(body).toContain('- Drops tables (1)\n  - gone\n')
     expect(body).not.toMatch(/dashed red|available until/)
   })
 
@@ -166,11 +166,17 @@ describe('buildChangesBody', () => {
       [
         '**Changes to review**',
         '',
-        '- Drops tables (1): store\\_products',
-        '- Adds NOT NULL columns without a default (2): categories.store\\_id, options.store\\_id',
-        '- Adds foreign keys (1): categories(organization\\_id, store\\_id) to stores',
-        '- Changes unique keys (1): categories: (organization\\_id, name) → (store\\_id, name)',
-        '- Renames tables (1): staff → employees',
+        '- Drops tables (1)',
+        '  - store\\_products',
+        '- Adds NOT NULL columns without a default (2)',
+        '  - categories.store\\_id',
+        '  - options.store\\_id',
+        '- Adds foreign keys (1)',
+        '  - categories(organization\\_id, store\\_id) to stores',
+        '- Changes unique keys (1)',
+        '  - categories: (organization\\_id, name) → (store\\_id, name)',
+        '- Renames tables (1)',
+        '  - staff → employees',
         '',
       ].join('\n'),
     )
@@ -340,7 +346,9 @@ describe('buildChangesBody', () => {
     })
 
     expect(body.length).toBeLessThanOrEqual(20000)
-    expect(body).toMatch(/\n- Drops columns \(5000\): t.column\\_number\\_0, .*, and \d+ more\n/)
+    expect(body).toMatch(
+      /\n- Drops columns \(5000\)\n {2}- t.column\\_number\\_0\n(?: {2}- .*\n)* {2}- and \d+ more\n\n/,
+    )
     expect(body).toMatch(/- and \d+ more\n\n<\/details>/)
   })
 
@@ -370,8 +378,9 @@ describe('buildChangesBody', () => {
     })
 
     expect(body.length).toBeLessThanOrEqual(20000)
-    expect(body).toMatch(/\n- Drops columns \(3000\): t.column\\_number\\_0, .*, and \d+ more\n/)
-    expect(body).toContain('\n- Adds foreign keys (2)\n')
+    expect(body).toMatch(
+      /\n- Drops columns \(3000\)\n {2}- t.column\\_number\\_0\n(?: {2}- .*\n)* {2}- and \d+ more\n- Adds foreign keys \(2\)\n {2}- and 2 more\n\n/,
+    )
   })
 
   it('cuts the full list before the risks', () => {
@@ -386,7 +395,7 @@ describe('buildChangesBody', () => {
     })
 
     expect(body.length).toBeLessThanOrEqual(5000)
-    expect(body).toContain('- Drops tables (1): gone\n- Drops columns (1): a.x\n\n')
+    expect(body).toContain('- Drops tables (1)\n  - gone\n- Drops columns (1)\n  - a.x\n\n')
     expect(body.match(/- and \d+ more/g)).toHaveLength(1)
     expect(body).toMatch(/- and \d+ more\n\n<\/details>/)
   })

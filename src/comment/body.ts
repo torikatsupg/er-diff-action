@@ -139,17 +139,18 @@ const groupRisks = (risks: readonly Risk[]) =>
   })
 
 /**
- * One line per kind with its count. The shown objects fill the lines in order, so the
- * last lines lose theirs first, and a line keeps its count when its objects are cut.
+ * One line per kind with its count, and its objects nested under it. The shown objects
+ * fill the kinds in order, so the last kinds lose theirs first; every kind keeps its line,
+ * and a kind that lost objects ends with "and N more".
  */
 const formatRiskGroups = (groups: readonly RiskGroup[], shown: number) =>
-  groups.map(({ label, objects }, i) => {
+  groups.flatMap(({ label, objects }, i) => {
     const earlier = groups.slice(0, i).reduce((sum, group) => sum + group.objects.length, 0)
     const listed = objects.slice(0, Math.max(0, shown - earlier))
     const rest = objects.length - listed.length
     const items = rest > 0 ? [...listed, `and ${rest} more`] : listed
 
-    return `- ${label} (${objects.length})${listed.length > 0 ? `: ${items.join(', ')}` : ''}`
+    return [`- ${label} (${objects.length})`, ...items.map((item) => `  - ${item}`)]
   })
 
 /** The first items as a Markdown list, and "and N more" for the rest. The items are already escaped. */

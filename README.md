@@ -7,7 +7,7 @@ of the base and of the pull request to two empty databases, compares the
 schemas, and keeps one pull request comment with:
 
 1. a list of **changes to review**: changes that lose data, can fail on existing
-   rows, or break code that uses the old schema, one line per kind,
+   rows, or break code that uses the old schema, grouped by kind,
 2. **one ER diagram (PNG)**, shown in the comment, that overlays the schema
    before and after the change,
 3. a list of all changes.
@@ -27,13 +27,20 @@ to see it at full size.
 <a href="docs/images/demo-sqlite.png"><img src="docs/images/demo-sqlite.png" alt="ER diagram of the demo library schema with the changes of migration 003: removed tables, columns, indexes and relationships in red, added ones in green, changed columns and relationships and a renamed table in amber" width="640"></a>
 
 The comment on [demo pull request #4](https://github.com/torikatsupg/er-diff-action/pull/4)
-lists 15 changes to review, in 12 lines. The first ones:
+lists 15 changes to review, of 12 kinds. The first ones:
 
-- Drops tables (1): reservations
-- Drops columns (2): loans.book_id, members.phone
-- Adds NOT NULL columns without a default (2): loans.branch_id, loans.copy_no
-- Makes columns NOT NULL (1): books.isbn
-- Changes column types (1): fines.amount: INTEGER → NUMERIC(10, 2)
+- Drops tables (1)
+  - reservations
+- Drops columns (2)
+  - loans.book_id
+  - members.phone
+- Adds NOT NULL columns without a default (2)
+  - loans.branch_id
+  - loans.copy_no
+- Makes columns NOT NULL (1)
+  - books.isbn
+- Changes column types (1)
+  - fines.amount: INTEGER → NUMERIC(10, 2)
 
 ## The diagram
 
@@ -196,7 +203,7 @@ Patterns use `/` as the separator, and `\` is an escape character. Files are app
 | --- | --- |
 | `changed` | `true` when the pull request changes the schema. |
 | `skipped` | `true` when the comment already showed these migrations, so nothing was done. |
-| `risky-changes` | Number of objects listed in the changes to review: the sum of the counts on its lines, not the number of lines. `0` when nothing is listed. |
+| `risky-changes` | Number of objects listed in the changes to review: the sum of the counts of its kinds, not the number of kinds. `0` when nothing is listed. |
 | `image-url` | URL of the PNG, when the diagram was drawn and stored. |
 | `comment-url` | URL of the comment, when one was written. |
 
@@ -237,9 +244,16 @@ above), this avoids needless work.
 
 ### Changes to review
 
-The changes to review have one line per kind of change: what the change does,
-the number of objects in parentheses, and the objects
-(`- Adds NOT NULL columns without a default (2): loans.branch_id, loans.copy_no`).
+The changes to review are a nested list. Each kind of change is a top-level
+item with what the change does and the number of objects in parentheses, and
+each object is an item under it:
+
+```
+- Adds NOT NULL columns without a default (2)
+  - loans.branch_id
+  - loans.copy_no
+```
+
 Only tables that exist on both sides count, besides dropped tables, because a
 new table holds no rows. The kinds come in this order:
 
@@ -254,8 +268,9 @@ new table holds no rows. The kinds come in this order:
    objects the diagram does not draw.
 
 A foreign key is written as `table(columns) to target`, and a change as
-`old → new`. When the comment would be too long, the last lines lose their
-objects first and end with "and N more"; every line keeps its count.
+`old → new`. When the comment would be too long, the last kinds lose their
+objects first, from the end, and end with an item "and N more"; every kind
+keeps its line and its count.
 
 These changes cannot fail on existing data, so they are not listed. They stay
 in the diagram and in all changes:
