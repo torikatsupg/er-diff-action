@@ -247,7 +247,7 @@ const planCurrentEdges = (child: TableNode, table: Table, schema: Schema) =>
 /**
  * One line, or null when the table it points at is not drawn. A relationship that
  * changed is a coloured line: dashed red (old) and green (new) when it points at
- * another table, one yellow line when it still connects the same two tables or
+ * another table, one amber line when it still connects the same two tables or
  * moved to a parent that leads back to the old one.
  */
 const drawEdge = (
@@ -378,9 +378,10 @@ const listLabels = (marks: readonly KeyMark[]) =>
 
 /**
  * The markers of both versions of a changed column, with keys matched by what they
- * are. Per marker: plain when a key with it stays, dark red when one was lost, dark
- * green when one was gained, so a yellow row always shows what changed in its keys,
- * at most as `FK FK FK`. The rows under the columns say which keys changed.
+ * are. Per marker: plain when a key with it stays, `-` in dark red when one was
+ * lost, `+` in dark green when one was gained, so an amber row always shows what
+ * changed in its keys, at most as `FK -FK +FK`, also without colour. The rows
+ * under the columns say which keys changed.
  */
 const drawKeyChanges = (marksBefore: readonly KeyMark[], marksAfter: readonly KeyMark[]) =>
   listLabels([...marksBefore, ...marksAfter])
@@ -395,11 +396,13 @@ const drawKeyChanges = (marksBefore: readonly KeyMark[], marksAfter: readonly Ke
         return match ? new Set(matched).add(match) : matched
       }, new Set<KeyMark>())
       const text = escapeLabel(label)
+      const lost = escapeLabel(`${COLORS[STATUS.REMOVED].mark}${label}`)
+      const gained = escapeLabel(`${COLORS[STATUS.ADDED].mark}${label}`)
 
       return [
         ...(kept.size > 0 ? [text] : []),
-        ...(before.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.REMOVED])] : []),
-        ...(after.length > kept.size ? [drawFont(text, KEY_CHANGE_TEXT[STATUS.ADDED])] : []),
+        ...(before.length > kept.size ? [drawFont(lost, KEY_CHANGE_TEXT[STATUS.REMOVED])] : []),
+        ...(after.length > kept.size ? [drawFont(gained, KEY_CHANGE_TEXT[STATUS.ADDED])] : []),
       ]
     })
     .join(' ')
@@ -442,7 +445,7 @@ const drawFooter = ({ before, after, diff }: TableNode, names: NameRules) => {
 
     return hasActions ? [drawFooterRow(listForeignKeyLines(fk), undefined)] : []
   })
-  // A paired index is one yellow row instead of a red and a green one.
+  // A paired index is one amber row instead of a red and a green one.
   const changedIndexes = diff?.indexes.changed ?? []
   const removedIndexes =
     tableStatus === STATUS.REMOVED

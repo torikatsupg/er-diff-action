@@ -46,7 +46,7 @@ export type ColumnDiff = {
   changed: ColumnChanges
 }
 
-/** The same constraint on both sides that changed; drawn as one yellow line. */
+/** The same constraint on both sides that changed; drawn as one amber line. */
 export type RelationChange = {
   before: ForeignKey
   after: ForeignKey
