@@ -139,12 +139,7 @@ export const MIN_SCALE = 1
 export const SCALE_STEP = 0.01
 
 export const MIN_STEP = Math.round(MIN_SCALE / SCALE_STEP)
-
-/**
- * The PNG is drawn at most this many times: the size resvg draws differs from the measure
- * by a pixel at most, so the first try or the next one fits, and a render costs time and memory.
- */
-export const MAX_RENDER_ATTEMPTS = 3
+export const MAX_STEP = Math.round(MAX_SCALE / SCALE_STEP)
 
 /**
  * Graphviz lays text out with its own estimate of the font's widths. Drawing

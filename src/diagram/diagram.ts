@@ -1,14 +1,6 @@
 import type { Comparison } from '../diff/type.ts'
 import { SHORT_SHA_LENGTH } from '../utils/const.ts'
-import {
-  DIAGRAM,
-  MAX_PIXELS,
-  MAX_RENDER_ATTEMPTS,
-  MAX_SCALE,
-  MIN_SCALE,
-  MIN_STEP,
-  SCALE_STEP,
-} from './const.ts'
+import { DIAGRAM, MAX_PIXELS, MAX_STEP, MIN_SCALE, MIN_STEP, SCALE_STEP } from './const.ts'
 import { buildDot } from './dot.ts'
 import { createRenderer } from './render.ts'
 import { selectTables } from './select.ts'
@@ -54,32 +46,33 @@ export const renderDiagram = async (plan: DiagramPlan, assets: RendererAssets) =
   const renderer = await createRenderer(assets)
   const svg = renderer.renderSvg(plan.dot)
   const smallest = renderer.measurePng(svg, MIN_SCALE)
-  if (smallest.width * smallest.height > MAX_PIXELS) {
-    return omitTooLarge(smallest)
+  if (isTooLarge(smallest)) {
+    return omit(
+      `it would be ${smallest.width} × ${smallest.height} pixels at the smallest scale (more than ${MAX_PIXELS}).`,
+    )
   }
 
-  // resvg works in single precision, so the PNG it draws can differ from the measure by a
-  // pixel; the drawn size decides, and the next smaller zoom is tried.
-  const first = findLargestStep(smallest)
-  for (let attempt = 0; attempt < MAX_RENDER_ATTEMPTS && first - attempt >= MIN_STEP; attempt++) {
-    const image = renderer.renderPng(svg, (first - attempt) * SCALE_STEP)
-    if (image.width * image.height <= MAX_PIXELS) {
-      return { kind: DIAGRAM.RENDERED, ...image }
-    }
+  // The estimate comes from the size at 1.0, which is rounded up, so it can be a step too
+  // large. resvg draws the size measured or a pixel less, so measuring decides the zoom
+  // and the PNG is drawn once.
+  const fit = MIN_SCALE * Math.sqrt(MAX_PIXELS / (smallest.width * smallest.height))
+  let step = Math.max(MIN_STEP, Math.min(MAX_STEP, Math.floor(fit / SCALE_STEP + 1e-9)))
+  while (step > MIN_STEP && isTooLarge(renderer.measurePng(svg, step * SCALE_STEP))) {
+    step--
   }
 
-  return omitTooLarge(smallest)
+  const zoom = step * SCALE_STEP
+  const image = renderer.renderPng(svg, zoom)
+  if (isTooLarge(image)) {
+    return omit(
+      `it would be ${image.width} × ${image.height} pixels at zoom ${zoom} (more than ${MAX_PIXELS}).`,
+    )
+  }
+
+  return { kind: DIAGRAM.RENDERED, ...image }
 }
 
-/** In SCALE_STEP units. The epsilon absorbs float error in the division. */
-const findLargestStep = ({ width, height }: PngSize) => {
-  const fit = MIN_SCALE * Math.sqrt(MAX_PIXELS / (width * height))
-
-  return Math.max(MIN_STEP, Math.floor(Math.min(MAX_SCALE, fit) / SCALE_STEP + 1e-9))
-}
-
-const omitTooLarge = ({ width, height }: PngSize) =>
-  omit(`it would be ${width} × ${height} pixels at the smallest scale (more than ${MAX_PIXELS}).`)
+const isTooLarge = ({ width, height }: PngSize) => width * height > MAX_PIXELS
 
 const omit = (reason: string) => ({
   kind: DIAGRAM.OMITTED,
