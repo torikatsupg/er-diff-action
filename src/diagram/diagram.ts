@@ -65,7 +65,7 @@ export const renderDiagram = async (plan: DiagramPlan, assets: RendererAssets) =
   const image = renderer.renderPng(svg, zoom)
   if (isTooLarge(image)) {
     return omit(
-      `it would be ${image.width} × ${image.height} pixels at zoom ${zoom} (more than ${MAX_PIXELS}).`,
+      `it would be ${image.width} × ${image.height} pixels at zoom ${zoom.toFixed(2)} (more than ${MAX_PIXELS}).`,
     )
   }
 
