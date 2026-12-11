@@ -33018,6 +33018,8 @@ var PX_PER_PT = 4 / 3;
 var MAX_SCALE = 1.5;
 var MIN_SCALE = 1;
 var SCALE_STEP = 0.01;
+var MIN_STEP = Math.round(MIN_SCALE / SCALE_STEP);
+var MAX_RENDER_ATTEMPTS = 3;
 var TEXT_SHRINK = 0.92;
 var FONT_FAMILY = "Liberation Sans";
 var GRAPHVIZ_LEVEL = {
@@ -37996,23 +37998,22 @@ var renderDiagram = async (plan, assets) => {
   const svg = renderer.renderSvg(plan.dot);
   const smallest = renderer.measurePng(svg, MIN_SCALE);
   if (smallest.width * smallest.height > MAX_PIXELS) {
-    return omit(
-      `it would be ${smallest.width} \xD7 ${smallest.height} pixels at the smallest scale (more than ${MAX_PIXELS}).`
-    );
+    return omitTooLarge(smallest);
   }
-  for (let step = largestStep(smallest); step >= MIN_STEP; step--) {
-    const image = renderer.renderPng(svg, step * SCALE_STEP);
+  const first = findLargestStep(smallest);
+  for (let attempt = 0; attempt < MAX_RENDER_ATTEMPTS && first - attempt >= MIN_STEP; attempt++) {
+    const image = renderer.renderPng(svg, (first - attempt) * SCALE_STEP);
     if (image.width * image.height <= MAX_PIXELS) {
       return { kind: DIAGRAM.RENDERED, ...image };
     }
   }
-  return omit(`it would be more than ${MAX_PIXELS} pixels even at the smallest scale.`);
+  return omitTooLarge(smallest);
 };
-var MIN_STEP = Math.round(MIN_SCALE / SCALE_STEP);
-var largestStep = ({ width, height }) => {
+var findLargestStep = ({ width, height }) => {
   const fit = MIN_SCALE * Math.sqrt(MAX_PIXELS / (width * height));
-  return Math.floor(Math.min(MAX_SCALE, fit) / SCALE_STEP + 1e-9);
+  return Math.max(MIN_STEP, Math.floor(Math.min(MAX_SCALE, fit) / SCALE_STEP + 1e-9));
 };
+var omitTooLarge = ({ width, height }) => omit(`it would be ${width} \xD7 ${height} pixels at the smallest scale (more than ${MAX_PIXELS}).`);
 var omit = (reason) => ({
   kind: DIAGRAM.OMITTED,
   reason
