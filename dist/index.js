@@ -33014,8 +33014,12 @@ var MAX_DEFAULT_LENGTH = 20;
 var MAX_PIXELS = 4e7;
 var COLLAPSE_ABOVE = 8;
 var MIN_COLLAPSED = 2;
-var SCALE = 1.5;
-var PX_PER_PT = 4 / 3 * SCALE;
+var PX_PER_PT = 4 / 3;
+var MAX_SCALE = 1.5;
+var MIN_SCALE = 1;
+var SCALE_STEP = 0.01;
+var MIN_STEP = Math.round(MIN_SCALE / SCALE_STEP);
+var MAX_STEP = Math.round(MAX_SCALE / SCALE_STEP);
 var TEXT_SHRINK = 0.92;
 var FONT_FAMILY = "Liberation Sans";
 var GRAPHVIZ_LEVEL = {
@@ -37902,18 +37906,19 @@ var createRenderer = async ({
       return shrinkText(result.output);
     },
     measurePng: measureSvg,
-    renderPng: (svg) => {
+    renderPng: (svg, zoom) => {
       const resvg = new Resvg2(svg, {
         font,
-        fitTo: { mode: "zoom", value: SCALE },
+        fitTo: { mode: "zoom", value: zoom },
         // encodePng drops the alpha channel, so every pixel must be opaque.
         background: "white"
       });
       try {
         const image = resvg.render();
-        const png = encodePng(image.pixels, { width: image.width, height: image.height });
+        const size = { width: image.width, height: image.height };
+        const png = encodePng(image.pixels, size);
         image.free();
-        return png;
+        return { png, ...size };
       } finally {
         resvg.free();
       }
@@ -37924,14 +37929,14 @@ var shrinkText = (svg) => svg.replace(
   SVG_FONT_SIZE,
   (_3, size) => `font-size="${(Number(size) * TEXT_SHRINK).toFixed(2)}"`
 );
-var measureSvg = (svg) => {
+var measureSvg = (svg, zoom) => {
   const match = svg.match(SVG_SIZE);
   if (!match) {
     throw new Error("Graphviz returned an SVG without a size");
   }
   return {
-    width: Math.ceil(Number(match[1]) * PX_PER_PT),
-    height: Math.ceil(Number(match[2]) * PX_PER_PT)
+    width: Math.ceil(Number(match[1]) * PX_PER_PT * zoom),
+    height: Math.ceil(Number(match[2]) * PX_PER_PT * zoom)
   };
 };
 var resvgReady;
@@ -37991,21 +37996,31 @@ var renderDiagram = async (plan, assets) => {
   }
   const renderer = await createRenderer(assets);
   const svg = renderer.renderSvg(plan.dot);
-  const { width, height } = renderer.measurePng(svg);
-  if (width * height > MAX_PIXELS) {
-    return omit(`it would be ${width} \xD7 ${height} pixels (more than ${MAX_PIXELS}).`);
+  const smallest = renderer.measurePng(svg, MIN_SCALE);
+  if (isTooLarge(smallest)) {
+    return omit(
+      `it would be ${smallest.width} \xD7 ${smallest.height} pixels at the smallest scale (more than ${MAX_PIXELS}).`
+    );
   }
-  return {
-    kind: DIAGRAM.RENDERED,
-    png: renderer.renderPng(svg),
-    width,
-    height
-  };
+  const fit = MIN_SCALE * Math.sqrt(MAX_PIXELS / (smallest.width * smallest.height));
+  let step = Math.max(MIN_STEP, Math.min(MAX_STEP, Math.floor(fit / SCALE_STEP + 1e-9)));
+  while (step > MIN_STEP && isTooLarge(renderer.measurePng(svg, step * SCALE_STEP))) {
+    step--;
+  }
+  const zoom = step * SCALE_STEP;
+  const image = renderer.renderPng(svg, zoom);
+  if (isTooLarge(image)) {
+    return omit(
+      `it would be ${image.width} \xD7 ${image.height} pixels at zoom ${zoom.toFixed(2)} (more than ${MAX_PIXELS}).`
+    );
+  }
+  return { kind: DIAGRAM.RENDERED, ...image };
 };
 var omit = (reason) => ({
   kind: DIAGRAM.OMITTED,
   reason
 });
+var isTooLarge = ({ width, height }) => width * height > MAX_PIXELS;
 
 // src/utils/function.ts
 var always = (value) => (..._args) => value;

@@ -1,10 +1,10 @@
 import type { Comparison } from '../diff/type.ts'
 import { SHORT_SHA_LENGTH } from '../utils/const.ts'
-import { DIAGRAM, MAX_PIXELS } from './const.ts'
+import { DIAGRAM, MAX_PIXELS, MAX_STEP, MIN_SCALE, MIN_STEP, SCALE_STEP } from './const.ts'
 import { buildDot } from './dot.ts'
 import { createRenderer } from './render.ts'
 import { selectTables } from './select.ts'
-import type { DiagramPlan, PlanOptions, RendererAssets, TitleSource } from './type.ts'
+import type { DiagramPlan, PlanOptions, PngSize, RendererAssets, TitleSource } from './type.ts'
 
 export const buildDiagramTitle = ({ pullNumber, mergeSha, inputs }: TitleSource, baseSha: string) =>
   `PR #${pullNumber}: base ${baseSha.slice(0, SHORT_SHA_LENGTH)} → merge ${mergeSha.slice(0, SHORT_SHA_LENGTH)} (${inputs.dialect})`
@@ -45,20 +45,35 @@ export const renderDiagram = async (plan: DiagramPlan, assets: RendererAssets) =
 
   const renderer = await createRenderer(assets)
   const svg = renderer.renderSvg(plan.dot)
-  const { width, height } = renderer.measurePng(svg)
-  if (width * height > MAX_PIXELS) {
-    return omit(`it would be ${width} × ${height} pixels (more than ${MAX_PIXELS}).`)
+  const smallest = renderer.measurePng(svg, MIN_SCALE)
+  if (isTooLarge(smallest)) {
+    return omit(
+      `it would be ${smallest.width} × ${smallest.height} pixels at the smallest scale (more than ${MAX_PIXELS}).`,
+    )
   }
 
-  return {
-    kind: DIAGRAM.RENDERED,
-    png: renderer.renderPng(svg),
-    width,
-    height,
+  // Sizes are rounded up after zooming, so the estimate from 1.0 can be a step too large.
+  // resvg draws the measured size or a pixel less, so the PNG is drawn once.
+  const fit = MIN_SCALE * Math.sqrt(MAX_PIXELS / (smallest.width * smallest.height))
+  let step = Math.max(MIN_STEP, Math.min(MAX_STEP, Math.floor(fit / SCALE_STEP + 1e-9)))
+  while (step > MIN_STEP && isTooLarge(renderer.measurePng(svg, step * SCALE_STEP))) {
+    step--
   }
+
+  const zoom = step * SCALE_STEP
+  const image = renderer.renderPng(svg, zoom)
+  if (isTooLarge(image)) {
+    return omit(
+      `it would be ${image.width} × ${image.height} pixels at zoom ${zoom.toFixed(2)} (more than ${MAX_PIXELS}).`,
+    )
+  }
+
+  return { kind: DIAGRAM.RENDERED, ...image }
 }
 
 const omit = (reason: string) => ({
   kind: DIAGRAM.OMITTED,
   reason,
 })
+
+const isTooLarge = ({ width, height }: PngSize) => width * height > MAX_PIXELS

@@ -62,8 +62,10 @@ export type PngSize = {
 export type Renderer = {
   /** Throws on Graphviz errors. */
   renderSvg: (dot: string) => string
-  measurePng: (svg: string) => PngSize
-  renderPng: (svg: string) => Uint8Array
+  /** The PNG size at this zoom, as Graphviz's size says it. */
+  measurePng: (svg: string, zoom: number) => PngSize
+  /** The PNG with the size resvg actually drew. */
+  renderPng: (svg: string, zoom: number) => PngSize & { png: Uint8Array }
 }
 
 type KeyKind = ValueOf<typeof KEY_LABEL>

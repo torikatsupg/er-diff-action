@@ -118,7 +118,7 @@ export const ARROW = ' →'
  */
 export const MAX_DEFAULT_LENGTH = 20
 
-/** The diagram is left out when its PNG would have more pixels (width × height) than this. */
+/** The diagram is left out when its PNG would have more pixels (width × height) than this even at MIN_SCALE. */
 export const MAX_PIXELS = 40_000_000
 
 /** Changed tables with more columns than this show only changed and key columns when collapsing. */
@@ -127,9 +127,19 @@ export const COLLAPSE_ABOVE = 8
 /** Collapsing is worth a "+N unchanged columns" row only when it hides at least this many columns. */
 export const MIN_COLLAPSED = 2
 
-/** Zoom applied by resvg. Graphviz sizes the SVG in points and resvg reads a point as 4/3 pixels. */
-export const SCALE = 1.5
-export const PX_PER_PT = (4 / 3) * SCALE
+/** Graphviz sizes the SVG in points and resvg reads a point as 4/3 pixels at zoom 1. */
+export const PX_PER_PT = 4 / 3
+
+/** A diagram is drawn at the largest zoom from MIN_SCALE to this that keeps it within MAX_PIXELS. */
+const MAX_SCALE = 1.5
+
+/** Below this zoom the SMALL_FONT_SIZE text is hard to read, so the diagram is left out instead. */
+export const MIN_SCALE = 1
+
+export const SCALE_STEP = 0.01
+
+export const MIN_STEP = Math.round(MIN_SCALE / SCALE_STEP)
+export const MAX_STEP = Math.round(MAX_SCALE / SCALE_STEP)
 
 /**
  * Graphviz lays text out with its own estimate of the font's widths. Drawing
