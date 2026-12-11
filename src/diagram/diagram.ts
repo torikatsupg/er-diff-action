@@ -52,9 +52,8 @@ export const renderDiagram = async (plan: DiagramPlan, assets: RendererAssets) =
     )
   }
 
-  // The estimate comes from the size at 1.0, which is rounded up, so it can be a step too
-  // large. resvg draws the size measured or a pixel less, so measuring decides the zoom
-  // and the PNG is drawn once.
+  // Sizes are rounded up after zooming, so the estimate from 1.0 can be a step too large.
+  // resvg draws the measured size or a pixel less, so the PNG is drawn once.
   const fit = MIN_SCALE * Math.sqrt(MAX_PIXELS / (smallest.width * smallest.height))
   let step = Math.max(MIN_STEP, Math.min(MAX_STEP, Math.floor(fit / SCALE_STEP + 1e-9)))
   while (step > MIN_STEP && isTooLarge(renderer.measurePng(svg, step * SCALE_STEP))) {

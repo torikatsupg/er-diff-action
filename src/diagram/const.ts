@@ -133,7 +133,7 @@ export const PX_PER_PT = 4 / 3
 /** A diagram is drawn at the largest zoom from MIN_SCALE to this that keeps it within MAX_PIXELS. */
 const MAX_SCALE = 1.5
 
-/** Below this zoom the 9pt notes are hard to read, so the diagram is left out instead. */
+/** Below this zoom the SMALL_FONT_SIZE text is hard to read, so the diagram is left out instead. */
 export const MIN_SCALE = 1
 
 export const SCALE_STEP = 0.01
