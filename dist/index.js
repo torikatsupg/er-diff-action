@@ -33019,7 +33019,7 @@ var MAX_SCALE = 1.5;
 var MIN_SCALE = 1;
 var SCALE_STEP = 0.01;
 var MIN_STEP = Math.round(MIN_SCALE / SCALE_STEP);
-var MAX_RENDER_ATTEMPTS = 3;
+var MAX_STEP = Math.round(MAX_SCALE / SCALE_STEP);
 var TEXT_SHRINK = 0.92;
 var FONT_FAMILY = "Liberation Sans";
 var GRAPHVIZ_LEVEL = {
@@ -37997,23 +37997,26 @@ var renderDiagram = async (plan, assets) => {
   const renderer = await createRenderer(assets);
   const svg = renderer.renderSvg(plan.dot);
   const smallest = renderer.measurePng(svg, MIN_SCALE);
-  if (smallest.width * smallest.height > MAX_PIXELS) {
-    return omitTooLarge(smallest);
+  if (isTooLarge(smallest)) {
+    return omit(
+      `it would be ${smallest.width} \xD7 ${smallest.height} pixels at the smallest scale (more than ${MAX_PIXELS}).`
+    );
   }
-  const first = findLargestStep(smallest);
-  for (let attempt = 0; attempt < MAX_RENDER_ATTEMPTS && first - attempt >= MIN_STEP; attempt++) {
-    const image = renderer.renderPng(svg, (first - attempt) * SCALE_STEP);
-    if (image.width * image.height <= MAX_PIXELS) {
-      return { kind: DIAGRAM.RENDERED, ...image };
-    }
+  const fit = MIN_SCALE * Math.sqrt(MAX_PIXELS / (smallest.width * smallest.height));
+  let step = Math.max(MIN_STEP, Math.min(MAX_STEP, Math.floor(fit / SCALE_STEP + 1e-9)));
+  while (step > MIN_STEP && isTooLarge(renderer.measurePng(svg, step * SCALE_STEP))) {
+    step--;
   }
-  return omitTooLarge(smallest);
+  const zoom = step * SCALE_STEP;
+  const image = renderer.renderPng(svg, zoom);
+  if (isTooLarge(image)) {
+    return omit(
+      `it would be ${image.width} \xD7 ${image.height} pixels at zoom ${zoom} (more than ${MAX_PIXELS}).`
+    );
+  }
+  return { kind: DIAGRAM.RENDERED, ...image };
 };
-var findLargestStep = ({ width, height }) => {
-  const fit = MIN_SCALE * Math.sqrt(MAX_PIXELS / (width * height));
-  return Math.max(MIN_STEP, Math.floor(Math.min(MAX_SCALE, fit) / SCALE_STEP + 1e-9));
-};
-var omitTooLarge = ({ width, height }) => omit(`it would be ${width} \xD7 ${height} pixels at the smallest scale (more than ${MAX_PIXELS}).`);
+var isTooLarge = ({ width, height }) => width * height > MAX_PIXELS;
 var omit = (reason) => ({
   kind: DIAGRAM.OMITTED,
   reason
