@@ -136,8 +136,15 @@ export const MAX_SCALE = 1.5
 /** Below this zoom the 9pt notes are hard to read, so the diagram is left out instead. */
 export const MIN_SCALE = 1
 
-/** Zoom is chosen in steps of this size. */
 export const SCALE_STEP = 0.01
+
+export const MIN_STEP = Math.round(MIN_SCALE / SCALE_STEP)
+
+/**
+ * The PNG is drawn at most this many times: the size resvg draws differs from the measure
+ * by a pixel at most, so the first try or the next one fits, and a render costs time and memory.
+ */
+export const MAX_RENDER_ATTEMPTS = 3
 
 /**
  * Graphviz lays text out with its own estimate of the font's widths. Drawing

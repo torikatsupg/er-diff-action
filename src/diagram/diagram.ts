@@ -1,6 +1,14 @@
 import type { Comparison } from '../diff/type.ts'
 import { SHORT_SHA_LENGTH } from '../utils/const.ts'
-import { DIAGRAM, MAX_PIXELS, MAX_SCALE, MIN_SCALE, SCALE_STEP } from './const.ts'
+import {
+  DIAGRAM,
+  MAX_PIXELS,
+  MAX_RENDER_ATTEMPTS,
+  MAX_SCALE,
+  MIN_SCALE,
+  MIN_STEP,
+  SCALE_STEP,
+} from './const.ts'
 import { buildDot } from './dot.ts'
 import { createRenderer } from './render.ts'
 import { selectTables } from './select.ts'
@@ -47,31 +55,31 @@ export const renderDiagram = async (plan: DiagramPlan, assets: RendererAssets) =
   const svg = renderer.renderSvg(plan.dot)
   const smallest = renderer.measurePng(svg, MIN_SCALE)
   if (smallest.width * smallest.height > MAX_PIXELS) {
-    return omit(
-      `it would be ${smallest.width} × ${smallest.height} pixels at the smallest scale (more than ${MAX_PIXELS}).`,
-    )
+    return omitTooLarge(smallest)
   }
 
-  // resvg rounds in single precision, so a zoom that fits by measure can draw a pixel more;
-  // the size of the PNG drawn decides, and the next smaller zoom is tried.
-  for (let step = largestStep(smallest); step >= MIN_STEP; step--) {
-    const image = renderer.renderPng(svg, step * SCALE_STEP)
+  // resvg works in single precision, so the PNG it draws can differ from the measure by a
+  // pixel; the drawn size decides, and the next smaller zoom is tried.
+  const first = findLargestStep(smallest)
+  for (let attempt = 0; attempt < MAX_RENDER_ATTEMPTS && first - attempt >= MIN_STEP; attempt++) {
+    const image = renderer.renderPng(svg, (first - attempt) * SCALE_STEP)
     if (image.width * image.height <= MAX_PIXELS) {
       return { kind: DIAGRAM.RENDERED, ...image }
     }
   }
 
-  return omit(`it would be more than ${MAX_PIXELS} pixels even at the smallest scale.`)
+  return omitTooLarge(smallest)
 }
 
-const MIN_STEP = Math.round(MIN_SCALE / SCALE_STEP)
-
-/** The largest zoom, in SCALE_STEP units, that fits by measure; the epsilon absorbs float error. */
-const largestStep = ({ width, height }: PngSize) => {
+/** In SCALE_STEP units. The epsilon absorbs float error in the division. */
+const findLargestStep = ({ width, height }: PngSize) => {
   const fit = MIN_SCALE * Math.sqrt(MAX_PIXELS / (width * height))
 
-  return Math.floor(Math.min(MAX_SCALE, fit) / SCALE_STEP + 1e-9)
+  return Math.max(MIN_STEP, Math.floor(Math.min(MAX_SCALE, fit) / SCALE_STEP + 1e-9))
 }
+
+const omitTooLarge = ({ width, height }: PngSize) =>
+  omit(`it would be ${width} × ${height} pixels at the smallest scale (more than ${MAX_PIXELS}).`)
 
 const omit = (reason: string) => ({
   kind: DIAGRAM.OMITTED,
