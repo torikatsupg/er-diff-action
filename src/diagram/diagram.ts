@@ -72,9 +72,9 @@ export const renderDiagram = async (plan: DiagramPlan, assets: RendererAssets) =
   return { kind: DIAGRAM.RENDERED, ...image }
 }
 
-const isTooLarge = ({ width, height }: PngSize) => width * height > MAX_PIXELS
-
 const omit = (reason: string) => ({
   kind: DIAGRAM.OMITTED,
   reason,
 })
+
+const isTooLarge = ({ width, height }: PngSize) => width * height > MAX_PIXELS
