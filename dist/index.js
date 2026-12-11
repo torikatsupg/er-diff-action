@@ -38016,11 +38016,11 @@ var renderDiagram = async (plan, assets) => {
   }
   return { kind: DIAGRAM.RENDERED, ...image };
 };
-var isTooLarge = ({ width, height }) => width * height > MAX_PIXELS;
 var omit = (reason) => ({
   kind: DIAGRAM.OMITTED,
   reason
 });
+var isTooLarge = ({ width, height }) => width * height > MAX_PIXELS;
 
 // src/utils/function.ts
 var always = (value) => (..._args) => value;
