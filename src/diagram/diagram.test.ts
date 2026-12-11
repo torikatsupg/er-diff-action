@@ -118,7 +118,7 @@ describe('renderDiagram', () => {
 
     expect(result).toEqual({
       kind: DIAGRAM.OMITTED,
-      reason: `it would be 42000 × 1000 pixels at zoom 1.5 (more than ${MAX_PIXELS}).`,
+      reason: `it would be 42000 × 1000 pixels at zoom 1.50 (more than ${MAX_PIXELS}).`,
     })
   })
 
