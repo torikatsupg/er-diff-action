@@ -6,7 +6,6 @@ import {
   GRAPHVIZ_LEVEL,
   GRAPHVIZ_STATUS,
   PX_PER_PT,
-  SCALE,
   SVG_FONT_SIZE,
   SVG_SIZE,
   TEXT_SHRINK,
@@ -50,19 +49,20 @@ export const createRenderer = async ({
       return shrinkText(result.output)
     },
     measurePng: measureSvg,
-    renderPng: (svg) => {
+    renderPng: (svg, zoom) => {
       const resvg = new Resvg(svg, {
         font,
-        fitTo: { mode: 'zoom', value: SCALE },
+        fitTo: { mode: 'zoom', value: zoom },
         // encodePng drops the alpha channel, so every pixel must be opaque.
         background: 'white',
       })
       try {
         const image = resvg.render()
-        const png = encodePng(image.pixels, { width: image.width, height: image.height })
+        const size = { width: image.width, height: image.height }
+        const png = encodePng(image.pixels, size)
         image.free()
 
-        return png
+        return { png, ...size }
       } finally {
         resvg.free()
       }
@@ -80,15 +80,15 @@ const shrinkText = (svg: string) =>
     (_, size: string) => `font-size="${(Number(size) * TEXT_SHRINK).toFixed(2)}"`,
   )
 
-const measureSvg = (svg: string): PngSize => {
+const measureSvg = (svg: string, zoom: number): PngSize => {
   const match = svg.match(SVG_SIZE)
   if (!match) {
     throw new Error('Graphviz returned an SVG without a size')
   }
 
   return {
-    width: Math.ceil(Number(match[1]) * PX_PER_PT),
-    height: Math.ceil(Number(match[2]) * PX_PER_PT),
+    width: Math.ceil(Number(match[1]) * PX_PER_PT * zoom),
+    height: Math.ceil(Number(match[2]) * PX_PER_PT * zoom),
   }
 }
 

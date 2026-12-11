@@ -228,8 +228,10 @@ pasted by a person cannot take over or suppress the comment.
 - **Conflicts**: GitHub does not run `pull_request` workflows while the pull
   request has conflicts, so the comment keeps the last result until they are
   resolved.
-- **Too large**: when the diagram would have more than `max-tables` tables or
-  more than 40 million pixels, it is left out and the comment keeps the lists.
+- **Too large**: when the diagram would have more than `max-tables` tables, it
+  is left out and the comment keeps the lists. A diagram of more than 40
+  million pixels at the default 1.5x zoom is drawn at a lower zoom, down to
+  1.0x; it is left out only when it is over 40 million pixels even at 1.0x.
 
 The marker records a fingerprint of the migration files compared (paths and
 contents on both sides) and of the inputs, whether the schema changed, and

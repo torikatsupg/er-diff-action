@@ -30,14 +30,23 @@ beforeAll(async () => {
 describe('createRenderer', () => {
   it('renders a PNG whose size is the one measured beforehand', () => {
     const svg = renderer.renderSvg(DOT)
-    const { width, height } = renderer.measurePng(svg)
-    const png = Buffer.from(renderer.renderPng(svg))
+    const { width, height } = renderer.measurePng(svg, 1.5)
+    const image = renderer.renderPng(svg, 1.5)
+    const png = Buffer.from(image.png)
 
     expect([...png.subarray(0, PNG_SIGNATURE.length)]).toEqual(PNG_SIGNATURE)
     expect(width).toBeGreaterThan(0)
     // The measure rounds up and resvg rounds to the nearest pixel.
     expect(Math.abs(png.readUInt32BE(WIDTH_OFFSET) - width)).toBeLessThanOrEqual(1)
     expect(Math.abs(png.readUInt32BE(HEIGHT_OFFSET) - height)).toBeLessThanOrEqual(1)
+    expect(png.readUInt32BE(WIDTH_OFFSET)).toBe(image.width)
+    expect(png.readUInt32BE(HEIGHT_OFFSET)).toBe(image.height)
+  })
+
+  it('draws a smaller PNG at a lower zoom', () => {
+    const svg = renderer.renderSvg(DOT)
+
+    expect(renderer.renderPng(svg, 1).width).toBeLessThan(renderer.renderPng(svg, 1.5).width)
   })
 
   it('draws text smaller than Graphviz laid it out, so it never gets cut at a cell edge', () => {
@@ -55,6 +64,6 @@ describe('createRenderer', () => {
   })
 
   it('refuses an SVG without a size', () => {
-    expect(() => renderer.measurePng('<svg></svg>')).toThrow('without a size')
+    expect(() => renderer.measurePng('<svg></svg>', 1)).toThrow('without a size')
   })
 })
