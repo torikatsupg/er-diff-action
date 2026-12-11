@@ -33014,8 +33014,10 @@ var MAX_DEFAULT_LENGTH = 20;
 var MAX_PIXELS = 4e7;
 var COLLAPSE_ABOVE = 8;
 var MIN_COLLAPSED = 2;
-var SCALE = 1.5;
-var PX_PER_PT = 4 / 3 * SCALE;
+var PX_PER_PT = 4 / 3;
+var MAX_SCALE = 1.5;
+var MIN_SCALE = 1;
+var SCALE_STEP = 0.01;
 var TEXT_SHRINK = 0.92;
 var FONT_FAMILY = "Liberation Sans";
 var GRAPHVIZ_LEVEL = {
@@ -37902,18 +37904,19 @@ var createRenderer = async ({
       return shrinkText(result.output);
     },
     measurePng: measureSvg,
-    renderPng: (svg) => {
+    renderPng: (svg, zoom) => {
       const resvg = new Resvg2(svg, {
         font,
-        fitTo: { mode: "zoom", value: SCALE },
+        fitTo: { mode: "zoom", value: zoom },
         // encodePng drops the alpha channel, so every pixel must be opaque.
         background: "white"
       });
       try {
         const image = resvg.render();
-        const png = encodePng(image.pixels, { width: image.width, height: image.height });
+        const size = { width: image.width, height: image.height };
+        const png = encodePng(image.pixels, size);
         image.free();
-        return png;
+        return { png, ...size };
       } finally {
         resvg.free();
       }
@@ -37924,14 +37927,14 @@ var shrinkText = (svg) => svg.replace(
   SVG_FONT_SIZE,
   (_3, size) => `font-size="${(Number(size) * TEXT_SHRINK).toFixed(2)}"`
 );
-var measureSvg = (svg) => {
+var measureSvg = (svg, zoom) => {
   const match = svg.match(SVG_SIZE);
   if (!match) {
     throw new Error("Graphviz returned an SVG without a size");
   }
   return {
-    width: Math.ceil(Number(match[1]) * PX_PER_PT),
-    height: Math.ceil(Number(match[2]) * PX_PER_PT)
+    width: Math.ceil(Number(match[1]) * PX_PER_PT * zoom),
+    height: Math.ceil(Number(match[2]) * PX_PER_PT * zoom)
   };
 };
 var resvgReady;
@@ -37991,16 +37994,24 @@ var renderDiagram = async (plan, assets) => {
   }
   const renderer = await createRenderer(assets);
   const svg = renderer.renderSvg(plan.dot);
-  const { width, height } = renderer.measurePng(svg);
-  if (width * height > MAX_PIXELS) {
-    return omit(`it would be ${width} \xD7 ${height} pixels (more than ${MAX_PIXELS}).`);
+  const smallest = renderer.measurePng(svg, MIN_SCALE);
+  if (smallest.width * smallest.height > MAX_PIXELS) {
+    return omit(
+      `it would be ${smallest.width} \xD7 ${smallest.height} pixels at the smallest scale (more than ${MAX_PIXELS}).`
+    );
   }
-  return {
-    kind: DIAGRAM.RENDERED,
-    png: renderer.renderPng(svg),
-    width,
-    height
-  };
+  for (let step = largestStep(smallest); step >= MIN_STEP; step--) {
+    const image = renderer.renderPng(svg, step * SCALE_STEP);
+    if (image.width * image.height <= MAX_PIXELS) {
+      return { kind: DIAGRAM.RENDERED, ...image };
+    }
+  }
+  return omit(`it would be more than ${MAX_PIXELS} pixels even at the smallest scale.`);
+};
+var MIN_STEP = Math.round(MIN_SCALE / SCALE_STEP);
+var largestStep = ({ width, height }) => {
+  const fit = MIN_SCALE * Math.sqrt(MAX_PIXELS / (width * height));
+  return Math.floor(Math.min(MAX_SCALE, fit) / SCALE_STEP + 1e-9);
 };
 var omit = (reason) => ({
   kind: DIAGRAM.OMITTED,
